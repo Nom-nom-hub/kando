@@ -434,20 +434,28 @@ export function getTemplate(templateId: string): BoardTemplate | null {
 export function createBoardFromTemplate(
   templateId: string,
   now: Date = new Date(),
+  member?: Member | null,
 ): Board | null {
   const template = getTemplate(templateId);
   if (!template) return null;
   const iso = now.toISOString();
   const labels = defaultLabels();
-  const me: Member = {
-    id: makeId('member'),
-    name: 'You',
-    color: '#2F6B55',
-    initials: makeInitials('You'),
-  };
+  const me: Member = member
+    ? { ...member }
+    : {
+        id: makeId('member'),
+        name: 'You',
+        color: '#2F6B55',
+        initials: makeInitials('You'),
+      };
   const lists: BoardList[] = template.lists.map((list) => ({
     id: makeId('list'),
     title: list.title,
+    description: '',
+    wipLimit: null,
+    collapsed: false,
+    isDoneList: list.title === 'Done',
+    sort: null,
     archived: false,
     archivedAt: null,
     cards: list.cards.map((input) => {
@@ -475,6 +483,15 @@ export function createBoardFromTemplate(
             ? null
             : shiftISODate(now, input.dueOffset),
         dueDone: false,
+        priority: 'none',
+        customFields: {},
+        recurrence: { frequency: 'none', endDate: null },
+        links: [],
+        parentId: null,
+        subtaskDone: false,
+        votes: [],
+        watchers: [],
+        time: { estimateMinutes: null, trackedMinutes: 0, timerStartedAt: null },
         checklists,
         comments: [],
         attachments: [],
@@ -499,12 +516,28 @@ export function createBoardFromTemplate(
 
   return {
     id: makeId('board'),
+    workspaceId: '',
+    collectionId: null,
     title: template.name,
     description: template.description,
+    visibility: 'workspace',
     background: template.background,
     starred: false,
     labels,
     members: [me],
+    permissions: { roles: { [me.id]: 'admin' } },
+    customFields: [],
+    cardTemplates: [],
+    savedFilters: [],
+    activity: [
+      {
+        id: makeId('activity'),
+        type: 'board-created',
+        message: `created from the ${template.name} template`,
+        author: 'You',
+        createdAt: iso,
+      },
+    ],
     lists,
     view: 'board',
     archived: false,

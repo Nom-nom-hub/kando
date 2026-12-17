@@ -1,15 +1,21 @@
 import type { ReactNode } from 'react';
 import {
+  Check,
+  ChevronDown,
   ChevronLeft,
   Command,
+  FolderKanban,
   Inbox,
   Keyboard,
+  LayoutGrid,
   Plus,
   Redo2,
   Settings2,
   Undo2,
 } from 'lucide-react';
 import type { Board, CardSearchResult, KandoState } from '../types';
+import { getActiveWorkspace } from '../lib/roles';
+import { ActionMenu, type MenuAction } from './ActionMenu';
 import { Wordmark } from './Brand';
 import { EditableTitle } from './EditableTitle';
 import { SearchBox } from './SearchBox';
@@ -91,6 +97,8 @@ function HeaderIconButton({
 interface AppHeaderProps {
   workspace: KandoState;
   board: Board | null;
+  activeView: 'home' | 'board' | 'my-cards';
+  readOnly: boolean;
   canUndo: boolean;
   canRedo: boolean;
   undoLabel: string | null;
@@ -107,12 +115,18 @@ interface AppHeaderProps {
   onOpenInbox: () => void;
   onOpenCommandPalette: () => void;
   onOpenShortcuts: () => void;
+  onSwitchWorkspace: (workspaceId: string) => void;
+  onOpenWorkspaceSettings: () => void;
+  onNewWorkspace: () => void;
+  onOpenMyCards: () => void;
   searchFocusRef: { current: HTMLInputElement | null };
 }
 
 export function AppHeader({
   workspace,
   board,
+  activeView,
+  readOnly,
   canUndo,
   canRedo,
   undoLabel,
@@ -129,10 +143,70 @@ export function AppHeader({
   onOpenInbox,
   onOpenCommandPalette,
   onOpenShortcuts,
+  onSwitchWorkspace,
+  onOpenWorkspaceSettings,
+  onNewWorkspace,
+  onOpenMyCards,
   searchFocusRef,
 }: AppHeaderProps) {
   const undoTitle = undoLabel ? `Undo: ${undoLabel}` : 'Undo';
   const redoTitle = redoLabel ? `Redo: ${redoLabel}` : 'Redo';
+  const activeWorkspace = getActiveWorkspace(workspace);
+  const workspaceOptions = workspace.workspaces.filter((item) => !item.archived);
+
+  const workspaceActions: MenuAction[] = [
+    ...workspaceOptions.map((item) => ({
+      label: item.name,
+      icon:
+        item.id === activeWorkspace.id ? (
+          <Check size={15} strokeWidth={3} />
+        ) : (
+          <FolderKanban size={15} />
+        ),
+      onSelect: () => onSwitchWorkspace(item.id),
+    })),
+    {
+      label: 'Workspace settings',
+      icon: <Settings2 size={15} />,
+      separatorBefore: true,
+      onSelect: onOpenWorkspaceSettings,
+    },
+    {
+      label: 'New workspace',
+      icon: <Plus size={15} />,
+      onSelect: onNewWorkspace,
+    },
+  ];
+
+  const workspaceSwitcher = (
+    <ActionMenu
+      label={`Switch workspace: ${activeWorkspace.name}`}
+      actions={workspaceActions}
+      align="start"
+      buttonClassName="inline-flex h-10 min-w-0 max-w-[132px] items-center gap-1.5 rounded-full border border-ink/10 bg-surface/80 px-3 text-[12.5px] font-bold text-ink transition hover:bg-surface sm:max-w-[200px]"
+    >
+      <FolderKanban size={15} aria-hidden="true" className="shrink-0 text-ember-strong" />
+      <span className="truncate">{activeWorkspace.name}</span>
+      <ChevronDown size={14} aria-hidden="true" className="shrink-0 text-muted" />
+    </ActionMenu>
+  );
+
+  const myCardsButton = (
+    <button
+      type="button"
+      onClick={onOpenMyCards}
+      aria-label="My cards"
+      aria-current={activeView === 'my-cards' ? 'page' : undefined}
+      className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-bold transition ${
+        activeView === 'my-cards'
+          ? 'border-ink bg-ink text-paper'
+          : 'border-ink/10 bg-surface/80 text-ink hover:bg-surface'
+      }`}
+    >
+      <LayoutGrid size={15} aria-hidden="true" />
+      <span className="hidden sm:inline">My cards</span>
+    </button>
+  );
 
   const undoRedo = (
     <>
@@ -145,7 +219,7 @@ export function AppHeader({
     </>
   );
 
-  const captureButton = (
+  const captureButton = readOnly ? null : (
     <HeaderIconButton label="Quick capture a card (Q)" onClick={onOpenQuickCapture}>
       <Plus size={18} aria-hidden="true" />
     </HeaderIconButton>
@@ -167,6 +241,8 @@ export function AppHeader({
     </HeaderIconButton>
   );
 
+  const showBack = activeView !== 'home';
+
   return (
     <header
       className={`sticky top-0 z-30 flex-none border-b border-ink/[0.06] backdrop-blur-xl ${
@@ -175,7 +251,7 @@ export function AppHeader({
     >
       <div className="mx-auto flex w-full max-w-[1440px] flex-col px-4 pb-3 pt-3 sm:px-6 lg:h-[72px] lg:flex-row lg:items-center lg:gap-3 lg:px-8 lg:py-0">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
-          {board ? (
+          {showBack ? (
             <button
               type="button"
               onClick={onGoHome}
@@ -223,23 +299,36 @@ export function AppHeader({
             </>
           ) : (
             <>
-              <span className="ml-1 hidden rounded-full border border-ink/10 bg-surface/60 px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-[0.16em] text-ink-soft sm:inline-flex">
-                Workspace
-              </span>
+              <div className="ml-0.5 flex min-w-0 items-center sm:ml-1">{workspaceSwitcher}</div>
               <div className="flex-1" />
             </>
           )}
 
           <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
             {!board ? (
-              <button
-                type="button"
-                onClick={onNewBoard}
-                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink pl-3 pr-3.5 text-[13px] font-bold text-paper transition hover:bg-[#2b352f]"
-              >
-                <Plus size={16} aria-hidden="true" />
-                New
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={onOpenMyCards}
+                  aria-label="My cards"
+                  aria-current={activeView === 'my-cards' ? 'page' : undefined}
+                  className={`grid h-10 w-10 place-items-center rounded-full border transition ${
+                    activeView === 'my-cards'
+                      ? 'border-ink bg-ink text-paper'
+                      : 'border-ink/10 bg-surface/80 text-ink-soft hover:bg-surface hover:text-ink'
+                  }`}
+                >
+                  <LayoutGrid size={17} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onNewBoard}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink pl-3 pr-3.5 text-[13px] font-bold text-paper transition hover:bg-[#2b352f]"
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  New
+                </button>
+              </>
             ) : null}
             <ProfileButton displayName={workspace.settings.displayName} onClick={onOpenSettings} compact />
           </div>
@@ -273,6 +362,8 @@ export function AppHeader({
         </div>
 
         <div className="hidden shrink-0 items-center gap-1 lg:flex">
+          {board ? workspaceSwitcher : null}
+          {myCardsButton}
           <span
             title={undoTitle}
             className="hidden h-10 max-w-[150px] items-center truncate rounded-full bg-surface/60 px-3 text-[11px] font-semibold text-muted xl:inline-flex"

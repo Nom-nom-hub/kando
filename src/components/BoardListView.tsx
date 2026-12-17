@@ -1,14 +1,20 @@
-import { CalendarDays, Check, ListChecks } from 'lucide-react';
+import { CalendarDays, Check, Flag, ListChecks } from 'lucide-react';
 import type { Board, BoardFilters } from '../types';
 import { formatDueDate, getDueBadgeState } from '../lib/date';
 import { getLabelStyle } from '../lib/labels';
+import { PRIORITY_LABELS } from '../lib/listSort';
 import { buildListRows } from '../lib/views';
+import { priorityBadgeClass } from './CardExtras';
 import { MemberAvatar } from './MemberAvatar';
 
 interface BoardListViewProps {
   board: Board;
   filters: BoardFilters;
   now: Date;
+  readOnly: boolean;
+  selectedIds: Set<string>;
+  onToggleSelect: (cardId: string) => void;
+  onToggleSelectAll: (cardIds: string[]) => void;
   onOpenCard: (cardId: string) => void;
 }
 
@@ -19,8 +25,18 @@ function dueClasses(state: ReturnType<typeof getDueBadgeState>): string {
   return 'bg-canvas text-ink-soft';
 }
 
-export function BoardListView({ board, filters, now, onOpenCard }: BoardListViewProps) {
+export function BoardListView({
+  board,
+  filters,
+  now,
+  readOnly,
+  selectedIds,
+  onToggleSelect,
+  onToggleSelectAll,
+  onOpenCard,
+}: BoardListViewProps) {
   const rows = buildListRows(board, filters, now);
+  const allSelected = rows.length > 0 && rows.every((row) => selectedIds.has(row.cardId));
 
   if (rows.length === 0) {
     return (
@@ -39,15 +55,28 @@ export function BoardListView({ board, filters, now, onOpenCard }: BoardListView
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1180px]">
+    <div className="mx-auto w-full max-w-[1240px]">
       {/* Desktop table */}
       <div className="hidden overflow-hidden rounded-[24px] border border-ink/[0.08] bg-surface shadow-card md:block">
         <table className="w-full border-collapse text-left">
           <caption className="sr-only">All cards on {board.title}</caption>
           <thead>
             <tr className="border-b border-line bg-canvas/70 text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
+              {!readOnly ? (
+                <th scope="col" className="w-10 px-4 py-3.5">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all cards"
+                    checked={allSelected}
+                    onChange={() => onToggleSelectAll(rows.map((row) => row.cardId))}
+                    className="h-4 w-4 accent-[#D4522D]"
+                  />
+                </th>
+              ) : null}
               <th scope="col" className="px-5 py-3.5">Card</th>
               <th scope="col" className="px-4 py-3.5">List</th>
+              <th scope="col" className="px-4 py-3.5">Priority</th>
+              <th scope="col" className="px-4 py-3.5">Fields</th>
               <th scope="col" className="px-4 py-3.5">Labels</th>
               <th scope="col" className="px-4 py-3.5">Members</th>
               <th scope="col" className="px-5 py-3.5">Due date</th>
@@ -56,12 +85,26 @@ export function BoardListView({ board, filters, now, onOpenCard }: BoardListView
           <tbody>
             {rows.map((row) => {
               const badge = getDueBadgeState(row.dueDate, row.dueDone, now);
+              const selected = selectedIds.has(row.cardId);
               return (
                 <tr
                   key={row.cardId}
                   onClick={() => onOpenCard(row.cardId)}
-                  className="cursor-pointer border-b border-line/70 transition last:border-b-0 hover:bg-canvas/60"
+                  className={`cursor-pointer border-b border-line/70 transition last:border-b-0 hover:bg-canvas/60 ${
+                    selected ? 'bg-ember-soft/40' : ''
+                  }`}
                 >
+                  {!readOnly ? (
+                    <td className="px-4 py-3.5" onClick={(event) => event.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        aria-label={selected ? `Deselect card ${row.title}` : `Select card ${row.title}`}
+                        checked={selected}
+                        onChange={() => onToggleSelect(row.cardId)}
+                        className="h-4 w-4 accent-[#D4522D]"
+                      />
+                    </td>
+                  ) : null}
                   <td className="px-5 py-3.5">
                     <button
                       type="button"
@@ -78,6 +121,35 @@ export function BoardListView({ board, filters, now, onOpenCard }: BoardListView
                     <span className="inline-flex rounded-full bg-canvas px-2.5 py-1 text-[11.5px] font-bold text-ink-soft">
                       {row.listTitle}
                     </span>
+                  </td>
+                  <td className="px-4 py-3.5">
+                    {row.priority !== 'none' ? (
+                      <span
+                        className={`inline-flex h-6 items-center gap-1 rounded-lg px-2 text-[11px] font-bold ${priorityBadgeClass(row.priority)}`}
+                      >
+                        <Flag size={11} aria-hidden="true" />
+                        {PRIORITY_LABELS[row.priority]}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-muted">—</span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3.5">
+                    {row.fields.length === 0 ? (
+                      <span className="text-xs text-muted">—</span>
+                    ) : (
+                      <div className="flex flex-wrap gap-1">
+                        {row.fields.map((item) => (
+                          <span
+                            key={item.field.id}
+                            className="inline-flex h-6 max-w-[180px] items-center gap-1 truncate rounded-lg bg-canvas px-2 text-[10.5px] font-bold text-ink-soft"
+                          >
+                            <span className="text-muted">{item.field.name}:</span>
+                            {item.label}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </td>
                   <td className="px-4 py-3.5">
                     <div className="flex flex-wrap gap-1">
@@ -146,59 +218,96 @@ export function BoardListView({ board, filters, now, onOpenCard }: BoardListView
       <ul className="space-y-2.5 md:hidden" aria-label={`All cards on ${board.title}`}>
         {rows.map((row) => {
           const badge = getDueBadgeState(row.dueDate, row.dueDone, now);
+          const selected = selectedIds.has(row.cardId);
           return (
             <li key={row.cardId}>
-              <button
-                type="button"
-                onClick={() => onOpenCard(row.cardId)}
-                className="block w-full rounded-[20px] border border-ink/[0.08] bg-surface p-4 text-left shadow-card transition hover:shadow-lift"
+              <div
+                className={`flex items-start gap-2.5 rounded-[20px] border border-ink/[0.08] bg-surface p-4 shadow-card transition ${
+                  selected ? 'ring-2 ring-ember-strong' : ''
+                }`}
               >
-                <span className="flex items-start justify-between gap-3">
-                  <span className="min-w-0 flex-1 text-[14px] font-bold leading-snug text-ink">
-                    {row.title}
+                {!readOnly ? (
+                  <input
+                    type="checkbox"
+                    aria-label={selected ? `Deselect card ${row.title}` : `Select card ${row.title}`}
+                    checked={selected}
+                    onChange={() => onToggleSelect(row.cardId)}
+                    className="mt-1 h-4 w-4 shrink-0 accent-[#D4522D]"
+                  />
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => onOpenCard(row.cardId)}
+                  className="block min-w-0 flex-1 text-left"
+                >
+                  <span className="flex items-start justify-between gap-3">
+                    <span className="min-w-0 flex-1 text-[14px] font-bold leading-snug text-ink">
+                      {row.title}
+                    </span>
+                    {row.dueDate ? (
+                      <span
+                        className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-lg px-2 text-[10.5px] font-bold ${dueClasses(badge)}`}
+                      >
+                        {formatDueDate(row.dueDate, now)}
+                      </span>
+                    ) : null}
                   </span>
-                  {row.dueDate ? (
-                    <span
-                      className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-lg px-2 text-[10.5px] font-bold ${dueClasses(badge)}`}
-                    >
-                      {formatDueDate(row.dueDate, now)}
+                  <span className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex rounded-full bg-canvas px-2.5 py-1 text-[11px] font-bold text-ink-soft">
+                      {row.listTitle}
+                    </span>
+                    {row.priority !== 'none' ? (
+                      <span
+                        className={`inline-flex h-6 items-center gap-1 rounded-lg px-2 text-[10.5px] font-bold ${priorityBadgeClass(row.priority)}`}
+                      >
+                        <Flag size={10} aria-hidden="true" />
+                        {PRIORITY_LABELS[row.priority]}
+                      </span>
+                    ) : null}
+                    {row.labels.map((label) => {
+                      const style = getLabelStyle(label.color);
+                      return (
+                        <span
+                          key={label.id}
+                          className="inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-[10.5px] font-bold"
+                          style={{
+                            backgroundColor: style.bg,
+                            color: style.text,
+                            borderColor: style.border,
+                          }}
+                        >
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: label.color }}
+                            aria-hidden="true"
+                          />
+                          {label.name}
+                        </span>
+                      );
+                    })}
+                  </span>
+                  {row.fields.length > 0 ? (
+                    <span className="mt-2 flex flex-wrap gap-1">
+                      {row.fields.map((item) => (
+                        <span
+                          key={item.field.id}
+                          className="inline-flex h-6 items-center gap-1 rounded-lg bg-canvas px-2 text-[10.5px] font-bold text-ink-soft"
+                        >
+                          <span className="text-muted">{item.field.name}:</span>
+                          {item.label}
+                        </span>
+                      ))}
                     </span>
                   ) : null}
-                </span>
-                <span className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <span className="inline-flex rounded-full bg-canvas px-2.5 py-1 text-[11px] font-bold text-ink-soft">
-                    {row.listTitle}
-                  </span>
-                  {row.labels.map((label) => {
-                    const style = getLabelStyle(label.color);
-                    return (
-                      <span
-                        key={label.id}
-                        className="inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-[10.5px] font-bold"
-                        style={{
-                          backgroundColor: style.bg,
-                          color: style.text,
-                          borderColor: style.border,
-                        }}
-                      >
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: label.color }}
-                          aria-hidden="true"
-                        />
-                        {label.name}
-                      </span>
-                    );
-                  })}
-                </span>
-                {row.members.length > 0 ? (
-                  <span className="mt-2.5 flex -space-x-1.5">
-                    {row.members.map((member) => (
-                      <MemberAvatar key={member.id} member={member} size="sm" />
-                    ))}
-                  </span>
-                ) : null}
-              </button>
+                  {row.members.length > 0 ? (
+                    <span className="mt-2.5 flex -space-x-1.5">
+                      {row.members.map((member) => (
+                        <MemberAvatar key={member.id} member={member} size="sm" />
+                      ))}
+                    </span>
+                  ) : null}
+                </button>
+              </div>
             </li>
           );
         })}

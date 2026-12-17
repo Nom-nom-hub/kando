@@ -354,6 +354,174 @@ async function openBoard(page, boardId = 'board-product-launch') {
   await context.close();
 }
 
+// 14. Local-pro: workspace home with collections, switcher and workspace settings.
+{
+  const { context, page } = await openPage({ width: 1440, height: 900 });
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Open board: Product launch' }).waitFor();
+  await settle(page);
+  await shot(page, 'workspace-home-collections-1440.png', { fullPage: true });
+
+  await page.getByRole('button', { name: 'Switch workspace: My workspace' }).click();
+  await page.getByRole('menu', { name: /Switch workspace/ }).waitFor();
+  await settle(page, 250);
+  await shot(page, 'workspace-switcher-1440.png');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Workspace settings' }).click();
+  const ws = page.getByRole('dialog', { name: 'Workspace settings' });
+  await ws.waitFor();
+  await settle(page, 450);
+  await shot(page, 'workspace-settings-1440.png');
+  await ws.locator('.kando-scroll').evaluate((el) => el.scrollTo({ top: 430 }));
+  await settle(page, 300);
+  await shot(page, 'workspace-members-collections-1440.png');
+  await ws.locator('.kando-scroll').evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  await settle(page, 300);
+  await shot(page, 'workspace-collections-viewas-1440.png');
+  await context.close();
+}
+
+// 15. Local-pro board: activity, board info, card extras, board settings sections and list WIP/collapse.
+{
+  const { context, page } = await openPage({ width: 1440, height: 1000 });
+  await openBoard(page);
+
+  await page.getByRole('button', { name: 'Board menu' }).click();
+  await page.getByRole('menuitem', { name: 'Board activity' }).click();
+  const activity = page.getByRole('dialog', { name: 'Board activity' });
+  await activity.waitFor();
+  await settle(page, 400);
+  await shot(page, 'board-activity-1440.png');
+  await activity.getByRole('button', { name: 'Done' }).click();
+  await activity.waitFor({ state: 'hidden' });
+
+  await page.getByRole('button', { name: 'Board info' }).click();
+  await page.getByRole('region', { name: 'Board info panel' }).waitFor();
+  await settle(page, 350);
+  await shot(page, 'board-info-1440.png');
+  await page.getByRole('button', { name: 'Close board info' }).click();
+
+  await page.getByRole('button', { name: 'Open card: Refresh the pricing page' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Card: Refresh the pricing page' });
+  await dialog.waitFor();
+  await dialog.getByRole('button', { name: 'Vote for this card' }).click();
+  await dialog.getByRole('button', { name: 'Watch this card' }).click();
+  await dialog.getByRole('textbox', { name: 'New subtask title' }).fill('QA the tier comparison table');
+  await dialog.getByRole('button', { name: 'Add subtask' }).click();
+  await dialog.getByRole('combobox', { name: 'Link type' }).selectOption('related');
+  await dialog.getByRole('textbox', { name: 'Search cards to link' }).fill('interview');
+  await dialog.getByRole('button', { name: /Link as Related/ }).click();
+  await dialog.getByRole('combobox', { name: 'Repeat' }).selectOption('weekly');
+  const estimate = dialog.getByLabel('Time estimate in hours');
+  await estimate.fill('2');
+  await estimate.press('Enter');
+  await dialog.getByLabel('Add minutes').fill('125');
+  await dialog.getByRole('button', { name: 'Add time' }).click();
+  await dialog.getByRole('button', { name: 'Start timer' }).click();
+  await dialog.locator('.kando-scroll').evaluate((el) => el.scrollTo({ top: 600 }));
+  await settle(page, 450);
+  await shot(page, 'card-pro-1440.png');
+  await dialog.getByRole('heading', { name: 'Time tracking' }).scrollIntoViewIfNeeded();
+  await settle(page, 350);
+  await shot(page, 'card-pro-time-1440.png');
+  await dialog.locator('.kando-scroll').evaluate((el) => el.scrollTo({ top: 0 }));
+  await settle(page, 300);
+  await shot(page, 'card-pro-top-1440.png');
+  await page.getByRole('button', { name: 'Close card' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+  await settle(page, 350);
+  await shot(page, 'board-badges-1440.png');
+
+  await page.getByRole('button', { name: 'Board settings' }).click();
+  const boardSettings = page.getByRole('dialog', { name: 'Board settings' });
+  await boardSettings.waitFor();
+  await settle(page, 400);
+  await shot(page, 'board-settings-1440.png');
+  await boardSettings.getByRole('heading', { name: /Board permissions/ }).scrollIntoViewIfNeeded();
+  await settle(page, 300);
+  await shot(page, 'board-settings-permissions-fields-1440.png');
+  await boardSettings.getByRole('heading', { name: /Custom fields/ }).scrollIntoViewIfNeeded();
+  await settle(page, 250);
+  await shot(page, 'custom-fields-manager-1440.png');
+  await boardSettings.getByRole('heading', { name: /Card templates/ }).scrollIntoViewIfNeeded();
+  await settle(page, 250);
+  await shot(page, 'board-settings-templates-1440.png');
+  await page.keyboard.press('Escape');
+  await boardSettings.waitFor({ state: 'hidden' });
+  await page.waitForTimeout(250);
+
+  const backlog = listByTitle(page, 'Backlog');
+  await backlog.getByRole('button', { name: 'List actions for Backlog' }).click();
+  await page.getByRole('menuitem', { name: 'Set WIP limit' }).click();
+  await backlog.getByRole('spinbutton', { name: 'WIP limit for Backlog' }).fill('2');
+  await backlog.getByRole('button', { name: 'Save WIP' }).click();
+  await page.getByRole('button', { name: 'Collapse list Ready to ship' }).click();
+  await settle(page, 400);
+  await shot(page, 'board-wip-collapse-1440.png');
+  await context.close();
+}
+
+// 16. Local-pro list view bulk bar and saved filters.
+{
+  const { context, page } = await openPage({ width: 1440, height: 900 });
+  await openBoard(page);
+  await page.getByRole('tab', { name: 'List view' }).click();
+  await page.getByRole('table').waitFor();
+  await page.getByRole('checkbox', { name: 'Select card Beta feedback round-up' }).check();
+  await page.getByRole('checkbox', { name: 'Select card Press kit illustrations' }).check();
+  await settle(page, 350);
+  await shot(page, 'list-bulk-1440.png');
+  await page.getByRole('button', { name: 'Clear selection' }).click();
+  await page.getByRole('tab', { name: 'Board view' }).click();
+  await page.getByRole('combobox', { name: 'Filter by priority' }).selectOption('high');
+  await page.getByRole('button', { name: 'Save this filter' }).click();
+  await page.getByRole('textbox', { name: 'Saved filter name' }).fill('High priority picks');
+  await page.getByRole('button', { name: 'Save filter' }).click();
+  const savedPanel = page.getByRole('button', { name: 'Apply saved filter High priority picks' });
+  await savedPanel.waitFor();
+  await settle(page, 350);
+  await shot(page, 'saved-filters-1440.png');
+  await context.close();
+}
+
+// 17. My cards at 1440 and phone views at 390.
+{
+  const { context, page } = await openPage({ width: 1440, height: 900 });
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Open board: Product launch' }).waitFor();
+  await page.locator('header').getByRole('button', { name: 'My cards' }).click();
+  await page.getByRole('heading', { name: 'My cards' }).waitFor();
+  await settle(page, 450);
+  await shot(page, 'my-cards-1440.png', { fullPage: true });
+  await context.close();
+}
+
+{
+  const { context, page } = await openPage({ width: 390, height: 844 }, { mobile: true, dpr: 2 });
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Open board: Product launch' }).waitFor();
+  await page.locator('header').getByRole('button', { name: 'My cards' }).click();
+  await page.getByRole('heading', { name: 'My cards' }).waitFor();
+  await settle(page, 450);
+  await shot(page, 'my-cards-390.png', { fullPage: true });
+
+  await openBoard(page);
+  await settle(page, 350);
+  await shot(page, 'board-badges-390.png');
+
+  await page.getByRole('button', { name: 'Open card: Refresh the pricing page' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Card: Refresh the pricing page' });
+  await dialog.waitFor();
+  await dialog.locator('.kando-scroll').evaluate((el) => {
+    const target = Array.from(el.querySelectorAll('h3')).find((node) => node.textContent?.includes('Priority'));
+    target?.scrollIntoView({ block: 'start' });
+  });
+  await page.waitForTimeout(450);
+  await shot(page, 'card-pro-390.png');
+  await context.close();
+}
+
 await browser.close();
 
 if (errors.length > 0) {

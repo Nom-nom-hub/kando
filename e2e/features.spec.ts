@@ -276,7 +276,9 @@ test('appearance, board settings, backup export/import, CSV and board archive', 
   const jsonPath = await jsonDownload.path();
   const backupText = readFileSync(jsonPath!, 'utf8');
   const backup = JSON.parse(backupText);
-  expect(backup.version).toBe(2);
+  expect(backup.version).toBe(3);
+  expect(backup.workspaces).toHaveLength(1);
+  expect(backup.workspaces[0].name).toBe('My workspace');
   expect(backup.boards).toHaveLength(3);
 
   await settings2

@@ -3,15 +3,20 @@ import {
   Archive,
   Copy,
   Download,
+  Eye,
+  Globe,
+  LayoutTemplate,
+  Lock,
   Plus,
   Save,
   Settings2,
+  SlidersHorizontal,
   Tag,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
-import type { Board, KandoState } from '../types';
+import type { Board, BoardVisibility, CustomField, CustomFieldType, KandoState, Workspace } from '../types';
 import {
   addLabel,
   addMember,
@@ -23,13 +28,24 @@ import {
   renameLabel,
   renameMember,
   setBoardDescription,
+  setBoardVisibility,
 } from '../lib/boardState';
+import { CUSTOM_FIELD_TYPE_LABELS } from '../lib/customFields';
 import { LABEL_COLORS, nextMemberColor } from '../lib/labels';
+import {
+  addCustomField,
+  deleteCardTemplate,
+  deleteCustomField,
+  setBoardMemberRole,
+  updateCustomField,
+} from '../lib/pro';
+import { BOARD_ROLE_LABELS } from '../lib/roles';
 import { MemberAvatar } from './MemberAvatar';
-import { Modal } from './Modal';
+import { ConfirmDialog, Modal } from './Modal';
 
 interface BoardSettingsDialogProps {
   board: Board;
+  workspace: Workspace;
   onClose: () => void;
   onChange: (updater: (state: KandoState) => KandoState, label?: string) => void;
   onDuplicate: () => void;
@@ -39,6 +55,7 @@ interface BoardSettingsDialogProps {
 
 export function BoardSettingsDialog({
   board,
+  workspace,
   onClose,
   onChange,
   onDuplicate,
@@ -53,6 +70,33 @@ export function BoardSettingsDialog({
   const [newMemberColor, setNewMemberColor] = useState<string>(
     nextMemberColor(board.members.length),
   );
+  const [newFieldName, setNewFieldName] = useState('');
+  const [newFieldType, setNewFieldType] = useState<CustomFieldType>('text');
+  const [newFieldOptions, setNewFieldOptions] = useState('');
+  const [pendingFieldDelete, setPendingFieldDelete] = useState<CustomField | null>(null);
+
+  const addFieldSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = newFieldName.trim();
+    if (!name) return;
+    onChange(
+      (state) =>
+        addCustomField(
+          state,
+          board.id,
+          {
+            name,
+            type: newFieldType,
+            options: newFieldOptions.split(',').map((option) => option.trim()).filter(Boolean),
+          },
+          'You',
+        ),
+      `Add custom field “${name}”`,
+    );
+    setNewFieldName('');
+    setNewFieldType('text');
+    setNewFieldOptions('');
+  };
 
   const detailsChanged =
     title.trim().length > 0 &&
@@ -86,6 +130,7 @@ export function BoardSettingsDialog({
   };
 
   return (
+    <>
     <Modal
       onClose={onClose}
       labelledBy="board-settings-title"
@@ -158,6 +203,333 @@ export function BoardSettingsDialog({
                 Save details
               </button>
             </form>
+          </section>
+
+          {/* Visibility */}
+          <section aria-labelledby="board-visibility-heading">
+            <div className="flex items-center gap-2">
+              {board.visibility === 'private' ? (
+                <Lock size={15} aria-hidden="true" className="text-ink-soft" />
+              ) : board.visibility === 'public' ? (
+                <Globe size={15} aria-hidden="true" className="text-ink-soft" />
+              ) : (
+                <Users size={15} aria-hidden="true" className="text-ink-soft" />
+              )}
+              <h3
+                id="board-visibility-heading"
+                className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted"
+              >
+                Visibility
+              </h3>
+            </div>
+            <label className="mt-2.5 block">
+              <span className="text-[12px] font-bold text-ink-soft">Who can see this board</span>
+              <select
+                aria-label="Board visibility"
+                value={board.visibility}
+                onChange={(event) => {
+                  const visibility = event.target.value as BoardVisibility;
+                  onChange(
+                    (state) => setBoardVisibility(state, board.id, visibility, 'You'),
+                    `Set visibility to ${visibility}`,
+                  );
+                }}
+                className="mt-1 h-10 w-full rounded-xl border border-line bg-surface px-3 text-[13px] font-semibold text-ink transition focus:border-ember-strong sm:w-auto sm:min-w-[220px]"
+              >
+                <option value="private">Private</option>
+                <option value="workspace">Workspace</option>
+                <option value="public">Public link</option>
+              </select>
+            </label>
+            <p className="mt-2 text-xs leading-relaxed text-muted">
+              Stored locally for now. Sharing and public links arrive with the team server.
+            </p>
+          </section>
+
+          {/* Permissions */}
+          <section aria-labelledby="board-permissions-heading">
+            <div className="flex items-center gap-2">
+              <Eye size={15} aria-hidden="true" className="text-ink-soft" />
+              <h3
+                id="board-permissions-heading"
+                className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted"
+              >
+                Board permissions ({workspace.members.length})
+              </h3>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Choose what each workspace member can do on this board. Observers and guests are
+              view-only. Use “View as” in settings to preview their view.
+            </p>
+            {workspace.members.length === 0 ? (
+              <p className="mt-2.5 rounded-2xl border border-dashed border-ink/10 bg-canvas/40 px-4 py-3 text-xs text-muted">
+                No workspace members yet. Add members in workspace settings.
+              </p>
+            ) : (
+              <ul className="mt-2.5 space-y-1.5">
+                {workspace.members.map((member) => {
+                  const role = board.permissions.roles[member.id] ?? '';
+                  return (
+                    <li
+                      key={member.id}
+                      className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-paper p-2"
+                    >
+                      <MemberAvatar member={member} size="md" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px] font-bold text-ink">{member.name}</p>
+                        <p className="text-[11px] font-semibold text-muted">
+                          Workspace role: {member.role}
+                        </p>
+                      </div>
+                      <label className="sr-only" htmlFor={`board-role-${member.id}`}>
+                        Board role for {member.name}
+                      </label>
+                      <select
+                        id={`board-role-${member.id}`}
+                        aria-label={`Board role for ${member.name}`}
+                        value={role}
+                        onChange={(event) => {
+                          const nextRole = event.target.value;
+                          onChange(
+                            (state) =>
+                              setBoardMemberRole(
+                                state,
+                                board.id,
+                                member.id,
+                                nextRole === '' ? null : (nextRole as keyof typeof BOARD_ROLE_LABELS),
+                                'You',
+                              ),
+                            `Set board role for ${member.name}`,
+                          );
+                        }}
+                        className="h-9 rounded-full border border-line bg-surface px-3 text-[12px] font-bold text-ink transition focus:border-ember-strong"
+                      >
+                        <option value="">No access</option>
+                        <option value="admin">Admin</option>
+                        <option value="member">Member</option>
+                        <option value="observer">Observer (view only)</option>
+                        <option value="guest">Guest (view only)</option>
+                      </select>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          {/* Custom fields */}
+          <section aria-labelledby="board-fields-heading">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal size={15} aria-hidden="true" className="text-ink-soft" />
+              <h3
+                id="board-fields-heading"
+                className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted"
+              >
+                Custom fields ({board.customFields.length})
+              </h3>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Add fields that fit this board. Values are edited in card detail and shown as chips
+              on cards. Deleting a field removes its values from every card.
+            </p>
+            {board.customFields.length === 0 ? (
+              <p className="mt-2.5 rounded-2xl border border-dashed border-ink/10 bg-canvas/40 px-4 py-3 text-xs text-muted">
+                No custom fields yet. Add one below.
+              </p>
+            ) : (
+              <ul className="mt-2.5 space-y-1.5">
+                {board.customFields.map((field) => (
+                  <li
+                    key={field.id}
+                    className="rounded-2xl border border-line bg-paper p-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <input
+                        key={`${field.id}-${field.name}`}
+                        defaultValue={field.name}
+                        aria-label={`Custom field name: ${field.name}`}
+                        maxLength={40}
+                        onBlur={(event) => {
+                          const next = event.target.value.trim();
+                          if (next && next !== field.name) {
+                            onChange(
+                              (state) => updateCustomField(state, board.id, field.id, { name: next }),
+                              `Rename custom field ${field.name}`,
+                            );
+                          } else {
+                            event.target.value = field.name;
+                          }
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            event.currentTarget.blur();
+                          }
+                        }}
+                        className="h-9 min-w-0 flex-1 rounded-xl border border-transparent bg-transparent px-2.5 text-[13px] font-semibold text-ink transition hover:border-line focus:border-line focus:bg-surface"
+                      />
+                      <span className="shrink-0 rounded-full bg-canvas px-2 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-muted">
+                        {CUSTOM_FIELD_TYPE_LABELS[field.type]}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Delete custom field ${field.name}`}
+                        onClick={() => setPendingFieldDelete(field)}
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-[#FCE8E2] hover:text-[#9F2C16]"
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                      </button>
+                    </div>
+                    {field.type === 'dropdown' ? (
+                      <div className="mt-1.5 flex items-center gap-2 px-1">
+                        <label
+                          htmlFor={`field-options-${field.id}`}
+                          className="shrink-0 text-[11px] font-bold text-muted"
+                        >
+                          Options
+                        </label>
+                        <input
+                          key={`${field.id}-${field.options.join('|')}`}
+                          id={`field-options-${field.id}`}
+                          defaultValue={field.options.join(', ')}
+                          aria-label={`Options for ${field.name}`}
+                          placeholder="Comma separated"
+                          onBlur={(event) => {
+                            const options = event.target.value
+                              .split(',')
+                              .map((option) => option.trim())
+                              .filter(Boolean);
+                            if (options.join('|') !== field.options.join('|')) {
+                              onChange(
+                                (state) => updateCustomField(state, board.id, field.id, { options }),
+                                `Edit options for ${field.name}`,
+                              );
+                            }
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault();
+                              event.currentTarget.blur();
+                            }
+                          }}
+                          className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 text-[12px] font-semibold text-ink transition focus:border-ember-strong"
+                        />
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form onSubmit={addFieldSubmit} className="mt-2.5 space-y-2 rounded-2xl border border-line bg-paper p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="new-field-name" className="sr-only">
+                  New field name
+                </label>
+                <input
+                  id="new-field-name"
+                  value={newFieldName}
+                  onChange={(event) => setNewFieldName(event.target.value)}
+                  maxLength={40}
+                  placeholder="New field name…"
+                  autoComplete="off"
+                  className="h-10 min-w-[140px] flex-1 rounded-full border border-line bg-surface px-3.5 text-[13px] font-semibold text-ink transition placeholder:font-medium focus:border-ember-strong"
+                />
+                <label htmlFor="new-field-type" className="sr-only">
+                  New field type
+                </label>
+                <select
+                  id="new-field-type"
+                  aria-label="New field type"
+                  value={newFieldType}
+                  onChange={(event) => setNewFieldType(event.target.value as CustomFieldType)}
+                  className="h-10 rounded-full border border-line bg-surface px-3 text-[12.5px] font-bold text-ink transition focus:border-ember-strong"
+                >
+                  <option value="text">Text</option>
+                  <option value="number">Number</option>
+                  <option value="date">Date</option>
+                  <option value="dropdown">Dropdown</option>
+                  <option value="checkbox">Checkbox</option>
+                </select>
+              </div>
+              {newFieldType === 'dropdown' ? (
+                <div>
+                  <label htmlFor="new-field-options" className="sr-only">
+                    Dropdown options
+                  </label>
+                  <input
+                    id="new-field-options"
+                    value={newFieldOptions}
+                    onChange={(event) => setNewFieldOptions(event.target.value)}
+                    placeholder="Options, comma separated (e.g. Small, Medium, Large)"
+                    autoComplete="off"
+                    className="h-10 w-full rounded-full border border-line bg-surface px-3.5 text-[12.5px] font-semibold text-ink transition placeholder:font-medium focus:border-ember-strong"
+                  />
+                </div>
+              ) : null}
+              <button
+                type="submit"
+                disabled={!newFieldName.trim()}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
+              >
+                <Plus size={14} aria-hidden="true" />
+                Add field
+              </button>
+            </form>
+          </section>
+
+          {/* Templates */}
+          <section aria-labelledby="board-templates-heading">
+            <div className="flex items-center gap-2">
+              <LayoutTemplate size={15} aria-hidden="true" className="text-ink-soft" />
+              <h3
+                id="board-templates-heading"
+                className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted"
+              >
+                Card templates ({board.cardTemplates.length})
+              </h3>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Templates keep the title, description, labels, priority, checklists and custom field
+              defaults of a saved card. Use “Save as template” on any card.
+            </p>
+            {board.cardTemplates.length === 0 ? (
+              <p className="mt-2.5 rounded-2xl border border-dashed border-ink/10 bg-canvas/40 px-4 py-3 text-xs text-muted">
+                No templates yet. Open a card menu and choose “Save as template”.
+              </p>
+            ) : (
+              <ul className="mt-2.5 space-y-1.5">
+                {board.cardTemplates.map((template) => (
+                  <li
+                    key={template.id}
+                    className="flex items-center gap-2 rounded-2xl border border-line bg-paper p-2.5"
+                  >
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-canvas text-ink-soft">
+                      <LayoutTemplate size={16} aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13px] font-bold text-ink">{template.name}</p>
+                      <p className="truncate text-[11px] font-semibold text-muted">
+                        {template.title} · {template.labels.length} labels ·{' '}
+                        {template.checklists.length} checklists
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Delete template ${template.name}`}
+                      onClick={() =>
+                        onChange(
+                          (state) => deleteCardTemplate(state, board.id, template.id, 'You'),
+                          `Delete template ${template.name}`,
+                        )
+                      }
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-[#FCE8E2] hover:text-[#9F2C16]"
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
 
           {/* Labels */}
@@ -429,5 +801,23 @@ export function BoardSettingsDialog({
         </div>
       </div>
     </Modal>
+    {pendingFieldDelete ? (
+      <ConfirmDialog
+        title={`Delete “${pendingFieldDelete.name}”?`}
+        description="This removes the field and all of its values from every card on this board. Undo still works if you change your mind."
+        confirmLabel="Delete field"
+        tone="danger"
+        onConfirm={() => {
+          const field = pendingFieldDelete;
+          setPendingFieldDelete(null);
+          onChange(
+            (state) => deleteCustomField(state, board.id, field.id, 'You'),
+            `Delete custom field ${field.name}`,
+          );
+        }}
+        onClose={() => setPendingFieldDelete(null)}
+      />
+    ) : null}
+    </>
   );
 }

@@ -3,6 +3,7 @@ import {
   Archive,
   Columns3,
   Download,
+  FolderKanban,
   Home,
   Inbox,
   Keyboard,
@@ -68,6 +69,18 @@ import {
 } from './lib/history';
 import { nextIso } from './lib/ids';
 import { migrateState } from './lib/migration';
+import {
+  createCardFromTemplate,
+  recordRecentBoard,
+  setViewAsMember,
+  switchWorkspace,
+} from './lib/pro';
+import {
+  getActiveWorkspace,
+  getViewAsMember,
+  getViewerKey,
+  isReadOnlyForViewer,
+} from './lib/roles';
 import { createSampleWorkspace } from './lib/sampleData';
 import { loadWorkspace, saveWorkspace } from './lib/storage';
 import { openSyncChannel, pickNewerState, type SyncHandle } from './lib/sync';
@@ -87,15 +100,21 @@ import { HomeView } from './components/HomeView';
 import { InboxDialog } from './components/InboxDialog';
 import { ConfirmDialog } from './components/Modal';
 import { MoveCardDialog } from './components/MoveCardDialog';
+import { MyCardsView } from './components/MyCardsView';
 import { QuickCaptureDialog } from './components/QuickCaptureDialog';
 import { SettingsDialog } from './components/SettingsDialog';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { TemplatesDialog } from './components/TemplatesDialog';
 import { Toast, type ToastData } from './components/Toast';
+import { WorkspaceDialog } from './components/WorkspaceDialog';
 
-type Route = { name: 'home' } | { name: 'board'; boardId: string };
+type Route =
+  | { name: 'home' }
+  | { name: 'board'; boardId: string }
+  | { name: 'my-cards' };
 
 function parseHash(hash: string): Route {
+  if (/^#\/my-cards\/?$/.test(hash)) return { name: 'my-cards' };
   const match = /^#\/board\/([^/?#]+)/.exec(hash);
   if (match) {
     try {
@@ -180,6 +199,8 @@ export default function App() {
   const [inboxOpen, setInboxOpen] = useState(false);
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
   const [moveCard, setMoveCard] = useState<{ boardId: string; cardId: string } | null>(null);
+  const [workspaceDialogOpen, setWorkspaceDialogOpen] = useState(false);
+  const [workspaceDialogNew, setWorkspaceDialogNew] = useState(false);
 
   const [focusRequest, setFocusRequest] = useState<{ cardId: string; nonce: number } | null>(null);
   const focusCounterRef = useRef(0);
@@ -207,6 +228,14 @@ export default function App() {
     const nextHash = `#/board/${encodeURIComponent(boardId)}`;
     if (window.location.hash !== nextHash) {
       window.location.hash = `/board/${encodeURIComponent(boardId)}`;
+    }
+  }, []);
+
+  const navigateMyCards = useCallback(() => {
+    setFocusRequest(null);
+    setRoute({ name: 'my-cards' });
+    if (window.location.hash !== '#/my-cards') {
+      window.location.hash = '/my-cards';
     }
   }, []);
 
@@ -309,16 +338,40 @@ export default function App() {
     document.documentElement.dataset.density = density;
   }, [density]);
 
+  const activeWorkspace = workspace ? getActiveWorkspace(workspace) : null;
   const currentBoard =
     workspace && route.name === 'board'
-      ? (workspace.boards.find((board) => board.id === route.boardId && !board.archived) ?? null)
+      ? (workspace.boards.find(
+          (board) =>
+            board.id === route.boardId &&
+            !board.archived &&
+            board.workspaceId === activeWorkspace?.id,
+        ) ?? null)
       : null;
+  const readOnly = workspace && currentBoard ? isReadOnlyForViewer(workspace, currentBoard) : false;
+  const viewerKey = workspace ? getViewerKey(workspace) : 'user';
+  const viewAsMember = workspace ? getViewAsMember(workspace) : null;
+  const readOnlyName = viewAsMember?.name ?? null;
 
   useEffect(() => {
     document.title = currentBoard
       ? `${currentBoard.title} · Kando`
-      : 'Kando — Make room for the work that matters';
-  }, [currentBoard]);
+      : route.name === 'my-cards'
+        ? 'My cards · Kando'
+        : 'Kando — Make room for the work that matters';
+  }, [currentBoard, route.name]);
+
+  // Remember recently viewed boards without adding an undo step.
+  useEffect(() => {
+    if (!currentBoard) return;
+    const current = workspaceRef.current;
+    if (!current) return;
+    const next = recordRecentBoard(current, currentBoard.id);
+    if (next === current) return;
+    workspaceRef.current = next;
+    setWorkspace(next);
+    syncRef.current?.broadcast(next);
+  }, [currentBoard?.id]);
 
   useEffect(() => {
     setFocusedListId(null);
@@ -462,12 +515,36 @@ export default function App() {
     openCardCounterRef.current += 1;
     setOpenCardRequest({ cardId, nonce: openCardCounterRef.current });
     const targetBoard = workspaceRef.current?.boards.find((board) => board.id === boardId);
-    if (targetBoard && targetBoard.view !== 'board') {
-      commit((state) => setBoardView(state, boardId, 'board'), 'Switch to Board view');
+    if (targetBoard) {
+      const targetWorkspace = workspaceRef.current?.workspaces.find(
+        (item) => item.id === targetBoard.workspaceId,
+      );
+      if (targetWorkspace && targetWorkspace.id !== workspaceRef.current?.activeWorkspaceId) {
+        commit((state) => switchWorkspace(state, targetWorkspace.id), 'Switch workspace');
+      }
+      if (targetBoard.view !== 'board') {
+        commit((state) => setBoardView(state, boardId, 'board'), 'Switch to Board view');
+      }
     }
     if (route.name !== 'board' || route.boardId !== boardId) {
       navigateBoard(boardId);
     }
+  };
+
+  const handleSwitchWorkspace = (workspaceId: string) => {
+    setFocusRequest(null);
+    setFiltersByBoard({});
+    commit((state) => switchWorkspace(state, workspaceId), 'Switch workspace');
+  };
+
+  const openWorkspaceSettings = () => {
+    setWorkspaceDialogNew(false);
+    setWorkspaceDialogOpen(true);
+  };
+
+  const openNewWorkspace = () => {
+    setWorkspaceDialogNew(true);
+    setWorkspaceDialogOpen(true);
   };
 
   const handleRenameBoard = (title: string) => {
@@ -564,7 +641,18 @@ export default function App() {
     showToast(`Captured “${truncate(title, 40)}”.`, undefined, 3000);
   };
 
+  const handleCaptureFromTemplate = (templateId: string, boardId: string, listId: string) => {
+    const displayName = workspaceRef.current?.settings.displayName ?? 'You';
+    commit(
+      (state) => createCardFromTemplate(state, boardId, listId, templateId, displayName),
+      'Capture card from template',
+    );
+    setQuickCaptureOpen(null);
+    showToast('Captured a card from a template.', undefined, 3000);
+  };
+
   const openQuickCapture = () => {
+    if (readOnly) return;
     const board = currentBoard;
     const listId = board
       ? (board.lists.find((list) => !list.archived && list.id === focusedListId)?.id ??
@@ -574,6 +662,7 @@ export default function App() {
   };
 
   const triggerNewCard = () => {
+    if (readOnly) return;
     const board = currentBoard;
     if (!board) {
       setQuickCaptureOpen({});
@@ -594,6 +683,7 @@ export default function App() {
   };
 
   const triggerNewList = () => {
+    if (readOnly) return;
     const board = currentBoard;
     if (!board) {
       setCreateOpen(true);
@@ -619,6 +709,7 @@ export default function App() {
     quickCaptureOpen !== null ||
     inboxOpen ||
     archiveDialogOpen ||
+    workspaceDialogOpen ||
     moveCard !== null;
 
   // Global keyboard shortcuts. They never fire while typing in a field or
@@ -713,7 +804,9 @@ export default function App() {
   const boardSettingsBoard = boardSettingsBoardId
     ? (workspace.boards.find((board) => board.id === boardSettingsBoardId) ?? null)
     : null;
-  const suggestedBackground = BACKGROUNDS[workspace.boards.length % BACKGROUNDS.length].id;
+  const suggestedBackground = activeWorkspace
+    ? activeWorkspace.defaultBackground
+    : BACKGROUNDS[workspace.boards.length % BACKGROUNDS.length].id;
   const currentFilters = currentBoard
     ? (filtersByBoard[currentBoard.id] ?? EMPTY_FILTERS)
     : EMPTY_FILTERS;
@@ -814,8 +907,41 @@ export default function App() {
       icon: <LayoutTemplate size={15} />,
       run: () => setTemplatesOpen(true),
     },
+    {
+      id: 'my-cards',
+      label: 'Open My cards',
+      keywords: 'assigned to me workspace due overdue today',
+      icon: <LayoutGrid size={15} />,
+      run: navigateMyCards,
+    },
+    {
+      id: 'workspace-settings',
+      label: 'Open workspace settings',
+      keywords: 'members roles collections rename archive duplicate workspace',
+      icon: <FolderKanban size={15} />,
+      run: openWorkspaceSettings,
+    },
+    {
+      id: 'new-workspace',
+      label: 'Create a new workspace',
+      keywords: 'add workspace switch',
+      icon: <Plus size={15} />,
+      run: openNewWorkspace,
+    },
   );
-  for (const board of workspace.boards.filter((item) => !item.archived)) {
+  for (const item of workspace.workspaces.filter((entry) => !entry.archived)) {
+    if (item.id === activeWorkspace?.id) continue;
+    commandActions.push({
+      id: `switch-workspace-${item.id}`,
+      label: `Switch to workspace: ${item.name}`,
+      keywords: 'workspace switch',
+      icon: <FolderKanban size={15} />,
+      run: () => handleSwitchWorkspace(item.id),
+    });
+  }
+  for (const board of workspace.boards.filter(
+    (item) => !item.archived && item.workspaceId === activeWorkspace?.id,
+  )) {
     commandActions.push({
       id: `switch-${board.id}`,
       label: `Switch to board: ${board.title}`,
@@ -911,6 +1037,8 @@ export default function App() {
       <AppHeader
         workspace={workspace}
         board={currentBoard}
+        activeView={currentBoard ? 'board' : route.name === 'my-cards' ? 'my-cards' : 'home'}
+        readOnly={readOnly}
         canUndo={canUndo}
         canRedo={canRedo}
         undoLabel={undoText}
@@ -927,6 +1055,10 @@ export default function App() {
         onOpenInbox={() => setInboxOpen(true)}
         onOpenCommandPalette={() => setCommandOpen(true)}
         onOpenShortcuts={() => setShortcutsOpen(true)}
+        onSwitchWorkspace={handleSwitchWorkspace}
+        onOpenWorkspaceSettings={openWorkspaceSettings}
+        onNewWorkspace={openNewWorkspace}
+        onOpenMyCards={navigateMyCards}
         searchFocusRef={searchFocusRef}
       />
 
@@ -960,6 +1092,18 @@ export default function App() {
           onFocusList={setFocusedListId}
           openCardRequest={openCardRequest}
           onOpenCardRequestConsumed={() => setOpenCardRequest(null)}
+          readOnly={readOnly}
+          readOnlyName={readOnlyName}
+          viewerKey={viewerKey}
+        />
+      ) : route.name === 'my-cards' ? (
+        <MyCardsView
+          workspace={workspace}
+          now={now}
+          onJump={handleDigestJump}
+          onSetViewAs={(memberId) =>
+            commit((state) => setViewAsMember(state, memberId), 'Change view as member')
+          }
         />
       ) : (
         <HomeView
@@ -973,6 +1117,8 @@ export default function App() {
           onRequestReset={() => setResetOpen(true)}
           onOpenArchive={() => setArchiveDialogOpen(true)}
           onExportCsv={exportBoardCsv}
+          onOpenWorkspaceSettings={openWorkspaceSettings}
+          onOpenMyCards={navigateMyCards}
         />
       )}
 
@@ -1008,6 +1154,9 @@ export default function App() {
           onSetDensity={(next) =>
             commit((state) => setDensity(state, next), `Switch to ${next} density`)
           }
+          onSetViewAs={(memberId) =>
+            commit((state) => setViewAsMember(state, memberId), 'Change view as member')
+          }
           onExportJson={handleExportJson}
           onImportJson={handleImportJson}
           onRequestReset={() => {
@@ -1017,9 +1166,10 @@ export default function App() {
         />
       ) : null}
 
-      {boardSettingsBoard ? (
+      {boardSettingsBoard && activeWorkspace ? (
         <BoardSettingsDialog
           board={boardSettingsBoard}
+          workspace={activeWorkspace}
           onClose={() => setBoardSettingsBoardId(null)}
           onChange={commit}
           onDuplicate={() => {
@@ -1055,6 +1205,7 @@ export default function App() {
           defaultListId={quickCaptureOpen.listId}
           onClose={() => setQuickCaptureOpen(null)}
           onCapture={handleCapture}
+          onCaptureFromTemplate={handleCaptureFromTemplate}
         />
       ) : null}
 
@@ -1141,6 +1292,18 @@ export default function App() {
           cancelLabel="Keep my boards"
           onConfirm={handleConfirmReset}
           onClose={() => setResetOpen(false)}
+        />
+      ) : null}
+
+      {workspaceDialogOpen ? (
+        <WorkspaceDialog
+          workspace={workspace}
+          focusNewWorkspace={workspaceDialogNew}
+          onClose={() => {
+            setWorkspaceDialogOpen(false);
+            setWorkspaceDialogNew(false);
+          }}
+          onChange={commit}
         />
       ) : null}
 

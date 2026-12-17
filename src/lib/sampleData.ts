@@ -3,14 +3,25 @@ import type {
   BackgroundId,
   Board,
   BoardList,
+  BoardPermissions,
   Card,
   CardComment,
   CardCover,
+  CardLink,
+  CardTemplate,
   Checklist,
   ChecklistItem,
+  CustomField,
+  CustomFieldValue,
   KandoState,
   LabelDef,
   Member,
+  Priority,
+  Recurrence,
+  SavedFilter,
+  TimeTracking,
+  Workspace,
+  WorkspaceMember,
 } from '../types';
 import { shiftISODate } from './date';
 import { defaultLabels, makeInitials } from './labels';
@@ -27,6 +38,15 @@ interface SampleCardInput {
   steps?: Array<[string, boolean]>;
   comments?: Array<[string, string, number]>;
   cover?: CardCover | null;
+  priority?: Priority;
+  customFields?: Record<string, CustomFieldValue>;
+  recurrence?: Recurrence;
+  links?: CardLink[];
+  parentId?: string | null;
+  subtaskDone?: boolean;
+  votes?: string[];
+  watchers?: string[];
+  time?: TimeTracking;
 }
 
 function hoursAgo(now: Date, hours: number): string {
@@ -94,6 +114,15 @@ function makeCard(now: Date, input: SampleCardInput, createdDaysAgo: number): Ca
     startDate,
     dueDate,
     dueDone: input.dueDone ?? false,
+    priority: input.priority ?? 'none',
+    customFields: input.customFields ?? {},
+    recurrence: input.recurrence ?? { frequency: 'none', endDate: null },
+    links: input.links ?? [],
+    parentId: input.parentId ?? null,
+    subtaskDone: input.subtaskDone ?? false,
+    votes: input.votes ?? [],
+    watchers: input.watchers ?? [],
+    time: input.time ?? { estimateMinutes: null, trackedMinutes: 0, timerStartedAt: null },
     checklists,
     comments,
     attachments: [],
@@ -106,38 +135,77 @@ function makeCard(now: Date, input: SampleCardInput, createdDaysAgo: number): Ca
   };
 }
 
-function makeList(id: string, title: string, cards: Card[]): BoardList {
-  return { id, title, cards, archived: false, archivedAt: null };
+function makeList(
+  id: string,
+  title: string,
+  cards: Card[],
+  options: { description?: string; wipLimit?: number | null; isDoneList?: boolean } = {},
+): BoardList {
+  return {
+    id,
+    title,
+    description: options.description ?? '',
+    wipLimit: options.wipLimit ?? null,
+    collapsed: false,
+    isDoneList: options.isDoneList ?? false,
+    sort: null,
+    cards,
+    archived: false,
+    archivedAt: null,
+  };
 }
 
 function makeBoard(
   now: Date,
   input: {
     id: string;
+    workspaceId: string;
+    collectionId: string | null;
     title: string;
     description: string;
     background: BackgroundId;
     starred: boolean;
     labels: LabelDef[];
     members: Member[];
+    permissions: BoardPermissions;
+    customFields?: CustomField[];
+    cardTemplates?: CardTemplate[];
+    savedFilters?: SavedFilter[];
     lists: BoardList[];
     createdDaysAgo: number;
     updatedHoursAgo: number;
   },
 ): Board {
+  const createdAt = daysAgo(now, input.createdDaysAgo);
   return {
     id: input.id,
+    workspaceId: input.workspaceId,
+    collectionId: input.collectionId,
     title: input.title,
     description: input.description,
+    visibility: 'workspace',
     background: input.background,
     starred: input.starred,
     labels: input.labels,
     members: input.members,
+    permissions: input.permissions,
+    customFields: input.customFields ?? [],
+    cardTemplates: input.cardTemplates ?? [],
+    savedFilters: input.savedFilters ?? [],
+    activity: [
+      {
+        id: `${input.id}-board-activity-1`,
+        type: 'board-created',
+        message: 'created this board',
+        author: 'You',
+        createdAt,
+      },
+    ],
     lists: input.lists,
     view: 'board',
     archived: false,
     archivedAt: null,
-    createdAt: daysAgo(now, input.createdDaysAgo),
+    createdAt,
     updatedAt: hoursAgo(now, input.updatedHoursAgo),
   };
 }
@@ -150,15 +218,55 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
   const you = makeMember('member-you', 'You', '#2F6B55');
   const mira = makeMember('member-mira', 'Mira', '#C55A83');
   const sam = makeMember('member-sam', 'Sam', '#4A86C2');
+  const riley = makeMember('member-riley', 'Riley', '#1F8D97');
+  const workspaceId = 'workspace-default';
+  const workspaceMembers: WorkspaceMember[] = [
+    { ...you, email: 'you@example.com', role: 'Admin' },
+    { ...mira, email: 'mira@example.com', role: 'Member' },
+    { ...sam, email: 'sam@example.com', role: 'Member' },
+    { ...riley, email: 'riley@example.com', role: 'Observer' },
+  ];
+  const launchFields: CustomField[] = [
+    { id: 'field-effort', name: 'Effort', type: 'number', options: [] },
+    { id: 'field-channel', name: 'Channel', type: 'dropdown', options: ['Blog', 'Email', 'Social'] },
+    { id: 'field-review', name: 'Ready for review', type: 'checkbox', options: [] },
+  ];
+  const launchTemplate: CardTemplate = {
+    id: 'template-launch-card',
+    name: 'Launch checklist',
+    title: 'Launch checklist',
+    description: 'A reusable launch card.\n\n- Confirm the owner\n- Check the dates\n- Share the update',
+    labels: ['coral', 'amber'],
+    priority: 'high',
+    checklists: [
+      { title: 'Before launch', items: ['Confirm the owner', 'Check the dates', 'Share the update'] },
+    ],
+    customFields: { 'field-effort': 3, 'field-channel': 'Email' },
+    createdAt: daysAgo(now, 4),
+  };
+  const launchSavedFilter: SavedFilter = {
+    id: 'filter-high-priority',
+    name: 'High priority',
+    filters: { labels: [], members: [], due: 'any', text: '', priority: 'high', custom: {} },
+    createdAt: daysAgo(now, 3),
+  };
 
   const launch = makeBoard(now, {
     id: 'board-product-launch',
+    workspaceId,
+    collectionId: 'collection-product',
     title: 'Product launch',
     description: 'Everything we need for the autumn release, from first draft to launch day.',
     background: 'sunset',
     starred: true,
     labels: defaultLabels(),
-    members: [you, mira],
+    members: [you, mira, riley],
+    permissions: {
+      roles: { 'member-you': 'admin', 'member-mira': 'member', 'member-riley': 'observer' },
+    },
+    customFields: launchFields,
+    cardTemplates: [launchTemplate],
+    savedFilters: [launchSavedFilter],
     createdDaysAgo: 18,
     updatedHoursAgo: 2,
     lists: [
@@ -173,6 +281,8 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
             labels: ['sky', 'amber'],
             members: ['member-mira'],
             dueOffset: 5,
+            priority: 'high',
+            customFields: { 'field-effort': 5, 'field-channel': 'Blog' },
             steps: [
               ['Audit the current plan copy', true],
               ['Draft the new tier blurb', true],
@@ -206,7 +316,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
           },
           12,
         ),
-      ]),
+      ], { description: 'Ideas and next-up work for the launch.' }),
       makeList('list-launch-progress', 'In progress', [
         makeCard(
           now,
@@ -219,6 +329,11 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
             members: ['member-you'],
             dueOffset: 2,
             startOffset: -2,
+            priority: 'urgent',
+            customFields: { 'field-effort': 8, 'field-channel': 'Email', 'field-review': true },
+            votes: ['member-you'],
+            watchers: ['member-you'],
+            time: { estimateMinutes: 120, trackedMinutes: 45, timerStartedAt: null },
             steps: [
               ['Map the happy path', true],
               ['Sketch the empty states', true],
@@ -247,6 +362,8 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
             labels: ['coral', 'rose'],
             members: ['member-you'],
             dueOffset: -1,
+            priority: 'high',
+            links: [{ id: 'link-launch-email', type: 'blocked_by', cardId: 'card-release-notes' }],
             steps: [
               ['Write subject line options', true],
               ['Pick a favourite', false],
@@ -271,6 +388,8 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
               'Cover board covers, the new card activity feed, and faster search. Add one screenshot per highlight.',
             labels: ['fern'],
             dueOffset: 3,
+            priority: 'medium',
+            links: [{ id: 'link-release-notes', type: 'blocking', cardId: 'card-launch-email' }],
             steps: [
               ['List the highlights', true],
               ['Capture screenshots', false],
@@ -282,7 +401,39 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
           },
           6,
         ),
-      ]),
+        makeCard(
+          now,
+          {
+            id: 'card-onboarding-subtask-1',
+            title: 'Sketch the empty states',
+            description: 'Two calm empty states for the first-run checklist.',
+            labels: ['coral'],
+            members: ['member-you'],
+            dueOffset: 1,
+            parentId: 'card-onboarding-checklist',
+            subtaskDone: true,
+            steps: [],
+            comments: [],
+          },
+          4,
+        ),
+        makeCard(
+          now,
+          {
+            id: 'card-onboarding-subtask-2',
+            title: 'Write the in-product tips',
+            description: 'One sentence per tip, friendly and short.',
+            labels: ['coral'],
+            members: ['member-you'],
+            dueOffset: 2,
+            parentId: 'card-onboarding-checklist',
+            subtaskDone: false,
+            steps: [],
+            comments: [],
+          },
+          3,
+        ),
+      ], { description: 'Work that is actively moving this week.', wipLimit: 4 }),
       makeList('list-launch-ready', 'Ready to ship', [
         makeCard(
           now,
@@ -294,6 +445,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
             labels: ['teal'],
             members: ['member-you'],
             dueOffset: 1,
+            priority: 'low',
             steps: [
               ['Read all 24 responses', true],
               ['Tag the recurring themes', true],
@@ -325,6 +477,8 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
 
   const studio = makeBoard(now, {
     id: 'board-studio-ops',
+    workspaceId,
+    collectionId: 'collection-studio',
     title: 'Studio ops',
     description:
       'The quiet engine room: schedules, invoices, and the small things that keep the studio humming.',
@@ -332,6 +486,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
     starred: false,
     labels: defaultLabels(),
     members: [you, sam],
+    permissions: { roles: { 'member-you': 'admin', 'member-sam': 'member' } },
     createdDaysAgo: 34,
     updatedHoursAgo: 21,
     lists: [
@@ -366,6 +521,8 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
             labels: ['sky'],
             members: ['member-you'],
             dueOffset: 1,
+            priority: 'medium',
+            recurrence: { frequency: 'monthly', endDate: null },
             steps: [['Check the hours log', true]],
             comments: [],
           },
@@ -410,18 +567,21 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
           },
           16,
         ),
-      ]),
+      ], { isDoneList: true }),
     ],
   });
 
   const reading = makeBoard(now, {
     id: 'board-reading-shelf',
+    workspaceId,
+    collectionId: 'collection-personal',
     title: 'Reading shelf',
     description: 'Books worth slowing down for. A small, living shelf of ideas to come back to.',
     background: 'grove',
     starred: false,
     labels: defaultLabels(),
     members: [you],
+    permissions: { roles: { 'member-you': 'admin' } },
     createdDaysAgo: 52,
     updatedHoursAgo: 72,
     lists: [
@@ -497,12 +657,33 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
     ],
   });
 
+  const workspace: Workspace = {
+    id: workspaceId,
+    name: 'My workspace',
+    description: 'A calm home for the launch, the studio, and a small reading shelf.',
+    defaultBackground: 'sunset',
+    members: workspaceMembers,
+    collections: [
+      { id: 'collection-product', name: 'Product', boardIds: ['board-product-launch'] },
+      { id: 'collection-studio', name: 'Studio', boardIds: ['board-studio-ops'] },
+      { id: 'collection-personal', name: 'Personal', boardIds: ['board-reading-shelf'] },
+    ],
+    archived: false,
+    archivedAt: null,
+    createdAt: daysAgo(now, 60),
+    updatedAt: now.toISOString(),
+  };
+
   return {
-    version: 2,
+    version: 3,
+    workspaces: [workspace],
+    activeWorkspaceId: workspaceId,
+    recentBoardIds: [],
     boards: [launch, studio, reading],
     settings: {
       displayName: 'You',
       appearance: { theme: 'light', density: 'comfortable' },
+      viewAsMemberId: null,
     },
     updatedAt: now.toISOString(),
   };

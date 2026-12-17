@@ -42,11 +42,32 @@ import { searchCards } from './search';
 const NOW = new Date(2026, 11, 17, 10, 0, 0);
 
 function emptyState(): KandoState {
+  const nowIso = NOW.toISOString();
   return {
-    version: 2,
+    version: 3,
+    workspaces: [
+      {
+        id: 'workspace-default',
+        name: 'My workspace',
+        description: '',
+        defaultBackground: 'sunset',
+        members: [],
+        collections: [],
+        archived: false,
+        archivedAt: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ],
+    activeWorkspaceId: 'workspace-default',
+    recentBoardIds: [],
     boards: [],
-    settings: { displayName: 'You', appearance: { theme: 'light', density: 'comfortable' } },
-    updatedAt: NOW.toISOString(),
+    settings: {
+      displayName: 'You',
+      appearance: { theme: 'light', density: 'comfortable' },
+      viewAsMemberId: null,
+    },
+    updatedAt: nowIso,
   };
 }
 
@@ -397,8 +418,14 @@ describe('search and dates', () => {
       boardTitle: 'Product launch',
       listTitle: 'Backlog',
       cardTitle: 'Refresh the pricing page',
+      matchField: 'title',
     });
-    expect(results[0].snippet).toContain('plan comparison');
+    const descriptionHit = searchCards(sample, 'plan comparison');
+    expect(descriptionHit[0]).toMatchObject({
+      cardTitle: 'Refresh the pricing page',
+      matchField: 'description',
+    });
+    expect(descriptionHit[0].snippet).toContain('plan comparison');
   });
 
   it('computes due states and local due labels', () => {
@@ -438,7 +465,7 @@ describe('search and dates', () => {
 describe('sample workspace', () => {
   it('ships a friendly, valid first-run workspace with varied content', () => {
     const state = createSampleWorkspace(NOW);
-    expect(state.version).toBe(2);
+    expect(state.version).toBe(3);
     expect(state.boards.length).toBeGreaterThanOrEqual(3);
     expect(state.boards.some((board) => board.starred)).toBe(true);
     expect(state.settings.displayName).toBe('You');
@@ -446,7 +473,7 @@ describe('sample workspace', () => {
 
     const launch = state.boards.find((board) => board.id === 'board-product-launch')!;
     expect(launch.lists).toHaveLength(3);
-    expect(getBoardCardCount(launch)).toBe(7);
+    expect(getBoardCardCount(launch)).toBe(9);
     expect(launch.labels).toHaveLength(8);
     expect(launch.members.length).toBeGreaterThan(0);
 

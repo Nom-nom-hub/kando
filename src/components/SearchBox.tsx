@@ -1,7 +1,36 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Search, SearchX, StickyNote, X } from 'lucide-react';
 import type { CardSearchResult, KandoState } from '../types';
 import { searchCards } from '../lib/search';
+
+const MATCH_FIELD_LABELS: Record<CardSearchResult['matchField'], string> = {
+  title: 'Title',
+  description: 'Description',
+  comment: 'Comment',
+  attachment: 'Attachment',
+};
+
+function Highlight({ text, query }: { text: string; query: string }) {
+  const q = query.trim().toLowerCase();
+  if (!q) return <>{text}</>;
+  const lower = text.toLowerCase();
+  const parts: ReactNode[] = [];
+  let start = 0;
+  let index = lower.indexOf(q, start);
+  let key = 0;
+  while (index !== -1) {
+    if (index > start) parts.push(text.slice(start, index));
+    parts.push(
+      <mark key={key++} className="rounded bg-[#FBE08A] px-0.5 text-ink">
+        {text.slice(index, index + q.length)}
+      </mark>,
+    );
+    start = index + q.length;
+    index = lower.indexOf(q, start);
+  }
+  if (start < text.length) parts.push(text.slice(start));
+  return <>{parts}</>;
+}
 
 interface SearchBoxProps {
   workspace: KandoState;
@@ -177,16 +206,23 @@ export function SearchBox({ workspace, currentBoardId, onSelectResult, focusRef 
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13.5px] font-bold text-ink">
-                        {result.cardTitle}
+                        <Highlight text={result.cardTitle} query={trimmedQuery} />
                       </span>
-                      <span className="mt-0.5 block truncate text-[11.5px] font-semibold text-muted">
-                        {currentBoardId
-                          ? result.listTitle
-                          : `${result.boardTitle} · ${result.listTitle}`}
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold text-muted">
+                        <span className="truncate">
+                          {currentBoardId
+                            ? result.listTitle
+                            : `${result.boardTitle} · ${result.listTitle}`}
+                        </span>
+                        {result.matchField !== 'title' ? (
+                          <span className="shrink-0 rounded-full bg-canvas px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em] text-ink-soft">
+                            {MATCH_FIELD_LABELS[result.matchField]}
+                          </span>
+                        ) : null}
                       </span>
                       {result.snippet ? (
                         <span className="mt-1 block line-clamp-2 text-xs leading-relaxed text-ink-soft">
-                          {result.snippet}
+                          <Highlight text={result.snippet} query={trimmedQuery} />
                         </span>
                       ) : null}
                     </span>

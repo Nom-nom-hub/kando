@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Density, KandoState, ThemeMode } from '../types';
+import { getActiveWorkspace, getCurrentUserMember } from '../lib/roles';
 import { Modal } from './Modal';
 
 interface SettingsDialogProps {
@@ -20,6 +21,7 @@ interface SettingsDialogProps {
   onSaveName: (name: string) => void;
   onSetTheme: (theme: ThemeMode) => void;
   onSetDensity: (density: Density) => void;
+  onSetViewAs: (memberId: string | null) => void;
   onExportJson: () => void;
   onImportJson: (text: string, mode: 'replace' | 'merge') => void;
   onRequestReset: () => void;
@@ -42,6 +44,7 @@ export function SettingsDialog({
   onSaveName,
   onSetTheme,
   onSetDensity,
+  onSetViewAs,
   onExportJson,
   onImportJson,
   onRequestReset,
@@ -55,6 +58,10 @@ export function SettingsDialog({
   const nameRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const { theme, density } = workspace.settings.appearance;
+  const activeWorkspace = getActiveWorkspace(workspace);
+  const currentUser = getCurrentUserMember(workspace);
+  const viewAsId = workspace.settings.viewAsMemberId ?? '';
+  const viewAsOptions = activeWorkspace.members.filter((member) => member.id !== currentUser?.id);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -157,6 +164,38 @@ export function SettingsDialog({
             <p className="mt-1.5 text-xs leading-relaxed text-muted">
               Comments, activity, and reactions use this name. Leave it blank to use “You”.
               Existing comments keep the name they were written with.
+            </p>
+          </section>
+
+          {/* View as */}
+          <section aria-labelledby="settings-viewas-heading">
+            <h3
+              id="settings-viewas-heading"
+              className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted"
+            >
+              View as
+            </h3>
+            <label className="mt-2 block">
+              <span className="sr-only">View as member</span>
+              <select
+                aria-label="View as member"
+                value={viewAsId}
+                onChange={(event) => onSetViewAs(event.target.value || null)}
+                className="h-12 w-full rounded-2xl border border-line bg-surface px-4 text-[14px] font-semibold text-ink transition focus:border-ember-strong"
+              >
+                <option value="">
+                  {workspace.settings.displayName || 'You'} (current user, Admin)
+                </option>
+                {viewAsOptions.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.name} ({member.role})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="mt-1.5 text-xs leading-relaxed text-muted">
+              Preview Kando as another member of {activeWorkspace.name}. On boards where they are an
+              Observer or Guest, editing controls are hidden and a read-only banner is shown.
             </p>
           </section>
 

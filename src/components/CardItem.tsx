@@ -9,20 +9,29 @@ import {
   ArrowRight,
   ArrowRightLeft,
   ArrowUp,
+  Ban,
   CalendarDays,
   Check,
   Copy,
+  Eye,
+  Flag,
   GripVertical,
+  LayoutTemplate,
   ListChecks,
+  ListTree,
   Maximize2,
   MessageSquare,
   Paperclip,
   PencilLine,
+  Repeat,
+  ThumbsUp,
+  Timer,
   Trash2,
 } from 'lucide-react';
 import type { Board, Card, LabelDef, Member } from '../types';
 import type { MoveDirection } from '../lib/boardState';
 import { getChecklistProgress } from '../lib/boardState';
+import { hasCustomFieldValue } from '../lib/customFields';
 import {
   describeDueDate,
   formatDueDate,
@@ -30,7 +39,12 @@ import {
   type DueBadgeState,
 } from '../lib/date';
 import { getLabel, getLabelStyle } from '../lib/labels';
+import { isCardBlocked, isCardBlocking } from '../lib/links';
+import { PRIORITY_LABELS } from '../lib/listSort';
+import { getCardSubtaskProgress } from '../lib/pro';
+import { isOvertime } from '../lib/time';
 import { ActionMenu, type MenuAction } from './ActionMenu';
+import { CardFieldChips, priorityBadgeClass } from './CardExtras';
 import { EditableTitle, type EditableTitleHandle } from './EditableTitle';
 import { MemberAvatar } from './MemberAvatar';
 
@@ -97,8 +111,17 @@ function duePillClasses(state: DueBadgeState | null): string {
   return 'bg-canvas text-ink-soft';
 }
 
-export function CardBadges({ card, now = new Date() }: { card: Card; now?: Date }) {
+export function CardBadges({
+  card,
+  board,
+  now = new Date(),
+}: {
+  card: Card;
+  board: Board;
+  now?: Date;
+}) {
   const progress = getChecklistProgress(card);
+  const subtaskProgress = getCardSubtaskProgress(board, card.id);
   const hasDescription = card.description.trim().length > 0;
   const dueState = getDueBadgeState(card.dueDate, card.dueDone, now);
   const dueLabel = card.dueDate
@@ -107,13 +130,29 @@ export function CardBadges({ card, now = new Date() }: { card: Card; now?: Date 
       : formatDueDate(card.dueDate, now)
     : '';
   const allStepsDone = progress.total > 0 && progress.done === progress.total;
+  const blocked = isCardBlocked(board, card);
+  const blocking = isCardBlocking(board, card);
+  const overtime = isOvertime(card, now);
+  const hasFields = board.customFields.some((field) =>
+    hasCustomFieldValue(card.customFields[field.id]),
+  );
+  const repeating = card.recurrence.frequency !== 'none';
 
   if (
     !card.dueDate &&
     progress.total === 0 &&
+    subtaskProgress.total === 0 &&
     card.comments.length === 0 &&
     card.attachments.length === 0 &&
-    !hasDescription
+    !hasDescription &&
+    card.priority === 'none' &&
+    !hasFields &&
+    card.votes.length === 0 &&
+    card.watchers.length === 0 &&
+    !repeating &&
+    !blocked &&
+    !blocking &&
+    !overtime
   ) {
     return null;
   }
@@ -131,6 +170,94 @@ export function CardBadges({ card, now = new Date() }: { card: Card; now?: Date 
             <CalendarDays size={12} aria-hidden="true" />
           )}
           {dueLabel}
+        </span>
+      ) : null}
+
+      {card.priority !== 'none' ? (
+        <span
+          title={`Priority: ${PRIORITY_LABELS[card.priority]}`}
+          className={`inline-flex h-6 items-center gap-1 rounded-lg px-1.5 text-[11px] font-bold ${priorityBadgeClass(card.priority)}`}
+        >
+          <Flag size={11} aria-hidden="true" />
+          {PRIORITY_LABELS[card.priority]}
+        </span>
+      ) : null}
+
+      {blocked ? (
+        <span
+          title="Blocked by another card"
+          className="inline-flex h-6 items-center gap-1 rounded-lg bg-[#FCE5DF] px-1.5 text-[11px] font-bold text-[#9F2C16] ring-1 ring-inset ring-[#F3C0B3]"
+        >
+          <Ban size={11} aria-hidden="true" />
+          Blocked
+        </span>
+      ) : blocking ? (
+        <span
+          title="This card blocks another card"
+          className="inline-flex h-6 items-center gap-1 rounded-lg bg-[#FBF0D2] px-1.5 text-[11px] font-bold text-[#71500A] ring-1 ring-inset ring-[#F0D79A]"
+        >
+          <Ban size={11} aria-hidden="true" />
+          Blocking
+        </span>
+      ) : null}
+
+      {repeating ? (
+        <span
+          title={`Repeats ${card.recurrence.frequency}`}
+          className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-canvas text-ink-soft"
+        >
+          <Repeat size={12} aria-hidden="true" />
+          <span className="sr-only">Repeats {card.recurrence.frequency}</span>
+        </span>
+      ) : null}
+
+      {subtaskProgress.total > 0 ? (
+        <span
+          title={`Subtasks: ${subtaskProgress.done} of ${subtaskProgress.total} done`}
+          className={`inline-flex h-6 items-center gap-1.5 rounded-lg px-1.5 text-[11px] font-bold ${
+            subtaskProgress.done === subtaskProgress.total
+              ? 'bg-fern-soft text-fern'
+              : 'bg-canvas text-ink-soft'
+          }`}
+        >
+          <ListTree size={12} aria-hidden="true" />
+          {subtaskProgress.done}/{subtaskProgress.total}
+          <span className="h-1 w-8 overflow-hidden rounded-full bg-ink/10" aria-hidden="true">
+            <span
+              className="block h-full rounded-full bg-fern"
+              style={{ width: `${(subtaskProgress.done / subtaskProgress.total) * 100}%` }}
+            />
+          </span>
+        </span>
+      ) : null}
+
+      {card.votes.length > 0 ? (
+        <span
+          title={`${card.votes.length} ${card.votes.length === 1 ? 'vote' : 'votes'}`}
+          className="inline-flex h-6 items-center gap-1 rounded-lg bg-canvas px-1.5 text-[11px] font-bold text-ink-soft"
+        >
+          <ThumbsUp size={11} aria-hidden="true" />
+          {card.votes.length}
+        </span>
+      ) : null}
+
+      {card.watchers.length > 0 ? (
+        <span
+          title="Watching"
+          className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-canvas text-ink-soft"
+        >
+          <Eye size={12} aria-hidden="true" />
+          <span className="sr-only">Watching</span>
+        </span>
+      ) : null}
+
+      {overtime ? (
+        <span
+          title="Tracked time is over the estimate"
+          className="inline-flex h-6 items-center gap-1 rounded-lg bg-[#FCE5DF] px-1.5 text-[11px] font-bold text-[#9F2C16]"
+        >
+          <Timer size={11} aria-hidden="true" />
+          Over estimate
         </span>
       ) : null}
 
@@ -229,7 +356,8 @@ export function CardOverlayPreview({
             <MemberAvatars members={members} />
           </div>
         ) : null}
-        <CardBadges card={card} />
+        <CardFieldChips board={board} card={card} />
+        <CardBadges card={card} board={board} />
       </div>
     </article>
   );
@@ -244,10 +372,15 @@ interface SortableCardProps {
   cardIndex: number;
   cardCount: number;
   highlighted: boolean;
+  selected: boolean;
+  selectMode: boolean;
+  readOnly: boolean;
+  onToggleSelect: (cardId: string) => void;
   onOpen: (cardId: string) => void;
   onRename: (cardId: string, title: string) => void;
   onDelete: (cardId: string) => void;
   onDuplicate: (cardId: string) => void;
+  onSaveAsTemplate: (cardId: string) => void;
   onMove: (cardId: string) => void;
   onArchive: (cardId: string) => void;
   onShift: (cardId: string, direction: MoveDirection) => void;
@@ -262,10 +395,15 @@ export function SortableCard({
   cardIndex,
   cardCount,
   highlighted,
+  selected,
+  selectMode,
+  readOnly,
+  onToggleSelect,
   onOpen,
   onRename,
   onDelete,
   onDuplicate,
+  onSaveAsTemplate,
   onMove,
   onArchive,
   onShift,
@@ -277,7 +415,7 @@ export function SortableCard({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: card.id, data: { type: 'card', listId } });
+  } = useSortable({ id: card.id, disabled: readOnly, data: { type: 'card', listId } });
 
   const titleRef = useRef<EditableTitleHandle>(null);
   const openTimerRef = useRef<number | null>(null);
@@ -296,6 +434,12 @@ export function SortableCard({
     if (editingTitle) return;
     const target = event.target as HTMLElement | null;
     if (target?.closest('[data-card-control]')) return;
+    if (!readOnly && (selectMode || event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      clearOpenTimer();
+      onToggleSelect(card.id);
+      return;
+    }
     if (event.detail > 1) {
       clearOpenTimer();
       return;
@@ -313,7 +457,8 @@ export function SortableCard({
     if (event.target !== event.currentTarget) return;
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      onOpen(card.id);
+      if (!readOnly && selectMode) onToggleSelect(card.id);
+      else onOpen(card.id);
     }
   };
 
@@ -332,6 +477,11 @@ export function SortableCard({
       label: 'Duplicate card',
       icon: <Copy size={15} />,
       onSelect: () => onDuplicate(card.id),
+    },
+    {
+      label: 'Save as template',
+      icon: <LayoutTemplate size={15} />,
+      onSelect: () => onSaveAsTemplate(card.id),
     },
     {
       label: 'Move to another board…',
@@ -385,6 +535,7 @@ export function SortableCard({
   const members = card.members
     .map((id) => board.members.find((member) => member.id === id))
     .filter((member): member is Member => Boolean(member));
+  const showSelect = !readOnly && (selectMode || selected);
 
   return (
     <div
@@ -397,41 +548,66 @@ export function SortableCard({
         role="button"
         tabIndex={0}
         aria-label={`Open card: ${card.title}`}
+        aria-pressed={showSelect ? selected : undefined}
         onClick={handleCardClick}
         onKeyDown={handleCardKeyDown}
         className={`kando-card group relative overflow-hidden rounded-[16px] border border-ink/[0.07] bg-surface shadow-card ${
           editingTitle ? 'cursor-default' : 'cursor-pointer'
-        } ${isDragging ? 'is-dragging' : ''} ${highlighted ? 'card-highlight' : ''}`}
+        } ${isDragging ? 'is-dragging' : ''} ${highlighted ? 'card-highlight' : ''} ${
+          selected ? 'ring-2 ring-ember-strong ring-offset-2 ring-offset-canvas' : ''
+        }`}
       >
         <CardCoverStrip card={card} />
         <div className="kando-card-body px-3.5 pb-3.5 pt-2.5">
           <div className="mb-0.5 flex min-h-[28px] items-start gap-1">
+            {showSelect ? (
+              <button
+                type="button"
+                data-card-control
+                aria-label={selected ? `Deselect card ${card.title}` : `Select card ${card.title}`}
+                aria-pressed={selected}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onToggleSelect(card.id);
+                }}
+                onDoubleClick={(event) => event.stopPropagation()}
+                className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-lg border transition ${
+                  selected
+                    ? 'border-ember-strong bg-ember-strong text-white'
+                    : 'border-line-strong bg-surface text-transparent hover:border-ink'
+                }`}
+              >
+                <Check size={13} strokeWidth={3} aria-hidden="true" />
+              </button>
+            ) : null}
             <div className="flex min-w-0 flex-1 flex-wrap gap-1 pt-0.5">
               <LabelChips labels={card.labels} boardLabels={board.labels} />
             </div>
-            <div
-              className="-mr-1.5 -mt-0.5 flex shrink-0 items-center gap-0.5"
-              data-card-control
-              onClick={(event) => event.stopPropagation()}
-              onDoubleClick={(event) => event.stopPropagation()}
-            >
-              <button
-                type="button"
-                {...attributes}
-                {...listeners}
-                aria-label={`Drag card ${card.title}`}
+            {!readOnly ? (
+              <div
+                className="-mr-1.5 -mt-0.5 flex shrink-0 items-center gap-0.5"
+                data-card-control
                 onClick={(event) => event.stopPropagation()}
                 onDoubleClick={(event) => event.stopPropagation()}
-                className="grid h-7 w-7 touch-none place-items-center rounded-lg text-muted opacity-100 transition hover:bg-canvas hover:text-ink active:cursor-grabbing md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
               >
-                <GripVertical size={15} aria-hidden="true" />
-              </button>
-              <ActionMenu
-                label={`Card actions for ${card.title}`}
-                actions={actions}
-                buttonClassName="grid h-7 w-7 place-items-center rounded-lg text-muted transition hover:bg-canvas hover:text-ink"
-              />
-            </div>
+                <button
+                  type="button"
+                  {...attributes}
+                  {...listeners}
+                  aria-label={`Drag card ${card.title}`}
+                  onClick={(event) => event.stopPropagation()}
+                  onDoubleClick={(event) => event.stopPropagation()}
+                  className="grid h-7 w-7 touch-none place-items-center rounded-lg text-muted opacity-100 transition hover:bg-canvas hover:text-ink active:cursor-grabbing md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+                >
+                  <GripVertical size={15} aria-hidden="true" />
+                </button>
+                <ActionMenu
+                  label={`Card actions for ${card.title}`}
+                  actions={actions}
+                  buttonClassName="grid h-7 w-7 place-items-center rounded-lg text-muted transition hover:bg-canvas hover:text-ink"
+                />
+              </div>
+            ) : null}
           </div>
 
           <EditableTitle
@@ -455,7 +631,8 @@ export function SortableCard({
               <MemberAvatars members={members} />
             </div>
           ) : null}
-          <CardBadges card={card} />
+          <CardFieldChips board={board} card={card} />
+          <CardBadges card={card} board={board} />
         </div>
       </article>
     </div>

@@ -3,9 +3,13 @@ import {
   Archive,
   ArrowUpRight,
   CalendarClock,
+  ChevronDown,
+  ChevronRight,
   Columns3,
   Copy,
   Download,
+  FolderKanban,
+  Globe,
   Image as ImageIcon,
   LayoutGrid,
   LayoutTemplate,
@@ -13,12 +17,14 @@ import {
   PencilLine,
   Plus,
   RotateCcw,
+  Settings2,
   Sparkles,
   Star,
   StickyNote,
   Trash2,
+  Users,
 } from 'lucide-react';
-import type { Board, KandoState } from '../types';
+import type { Board, BoardVisibility, Collection, KandoState } from '../types';
 import { getBackground } from '../lib/backgrounds';
 import {
   archiveBoard,
@@ -28,6 +34,8 @@ import {
   toggleBoardStar,
 } from '../lib/boardState';
 import { toISODate } from '../lib/date';
+import { setBoardCollection } from '../lib/pro';
+import { getActiveWorkspace, getWorkspaceBoards } from '../lib/roles';
 import { getArchivedCards, getArchivedLists } from '../lib/views';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { BoardArt, EmptyWorkspaceIllustration } from './Brand';
@@ -44,15 +52,30 @@ interface HomeViewProps {
   onRequestReset: () => void;
   onOpenArchive: () => void;
   onExportCsv: (board: Board) => void;
+  onOpenWorkspaceSettings: () => void;
+  onOpenMyCards: () => void;
 }
+
+const VISIBILITY_LABELS: Record<BoardVisibility, string> = {
+  private: 'Private',
+  workspace: 'Workspace',
+  public: 'Public link',
+};
 
 function pluralize(count: number, singular: string, plural?: string): string {
   return `${count} ${count === 1 ? singular : (plural ?? `${singular}s`)}`;
 }
 
+function VisibilityIcon({ visibility }: { visibility: BoardVisibility }) {
+  if (visibility === 'private') return <Lock size={12} aria-hidden="true" />;
+  if (visibility === 'public') return <Globe size={12} aria-hidden="true" />;
+  return <Users size={12} aria-hidden="true" />;
+}
+
 interface BoardCardProps {
   board: Board;
   displayName: string;
+  collections: Collection[];
   onOpen: () => void;
   onUpdate: HomeViewProps['onUpdate'];
   onChangeCover: () => void;
@@ -63,6 +86,7 @@ interface BoardCardProps {
 function BoardCard({
   board,
   displayName,
+  collections,
   onOpen,
   onUpdate,
   onChangeCover,
@@ -73,6 +97,7 @@ function BoardCard({
   const background = getBackground(board.background);
   const cardCount = getBoardCardCount(board);
   const listCount = board.lists.filter((list) => !list.archived).length;
+  const collection = collections.find((item) => item.id === board.collectionId) ?? null;
 
   const toggleStar = () =>
     onUpdate((state) => toggleBoardStar(state, board.id), board.starred ? 'Unstar board' : 'Star board');
@@ -88,9 +113,33 @@ function BoardCard({
       icon: <ImageIcon size={15} />,
       onSelect: onChangeCover,
     },
+    ...collections.map((item) => ({
+      label: `Move to collection: ${item.name}`,
+      icon: <FolderKanban size={15} />,
+      disabled: board.collectionId === item.id,
+      onSelect: () =>
+        onUpdate(
+          (state) => setBoardCollection(state, board.id, item.id),
+          `Move board to ${item.name}`,
+        ),
+    })),
+    ...(board.collectionId
+      ? [
+          {
+            label: 'Remove from collection',
+            icon: <FolderKanban size={15} />,
+            onSelect: () =>
+              onUpdate(
+                (state) => setBoardCollection(state, board.id, null),
+                'Remove board from collection',
+              ),
+          },
+        ]
+      : []),
     {
       label: 'Duplicate board',
       icon: <Copy size={15} />,
+      separatorBefore: true,
       onSelect: () =>
         onUpdate((state) => duplicateBoard(state, board.id, displayName), 'Duplicate board'),
     },
@@ -188,6 +237,16 @@ function BoardCard({
               <StickyNote size={13} aria-hidden="true" className="text-muted" />
               {pluralize(cardCount, 'card')}
             </span>
+            <span className="inline-flex items-center gap-1.5">
+              <VisibilityIcon visibility={board.visibility} />
+              {VISIBILITY_LABELS[board.visibility]}
+            </span>
+            {collection ? (
+              <span className="inline-flex items-center gap-1.5 text-ink-soft">
+                <FolderKanban size={13} aria-hidden="true" className="text-muted" />
+                {collection.name}
+              </span>
+            ) : null}
             {board.starred ? (
               <span className="inline-flex items-center gap-1 text-ember-strong">
                 <Star size={12} aria-hidden="true" fill="currentColor" />
@@ -217,11 +276,18 @@ export function HomeView({
   onRequestReset,
   onOpenArchive,
   onExportCsv,
+  onOpenWorkspaceSettings,
+  onOpenMyCards,
 }: HomeViewProps) {
   const [filter, setFilter] = useState<'all' | 'starred'>('all');
-  const activeBoards = workspace.boards.filter((board) => !board.archived);
-  const archivedBoards = workspace.boards.filter((board) => board.archived);
-  const archivedItems = workspace.boards.reduce(
+  const [grouping, setGrouping] = useState<'all' | 'collections'>('collections');
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const activeWorkspace = getActiveWorkspace(workspace);
+  const collections = activeWorkspace.collections;
+  const workspaceBoards = getWorkspaceBoards(workspace, activeWorkspace.id);
+  const activeBoards = workspaceBoards.filter((board) => !board.archived);
+  const archivedBoards = workspaceBoards.filter((board) => board.archived);
+  const archivedItems = workspaceBoards.reduce(
     (total, board) =>
       total +
       (board.archived ? 0 : getArchivedCards(board).length + getArchivedLists(board).length),
@@ -254,12 +320,52 @@ export function HomeView({
   const visibleBoards =
     filter === 'starred' ? activeBoards.filter((board) => board.starred) : activeBoards;
 
+  const recentBoards = workspace.recentBoardIds
+    .map((id) => activeBoards.find((board) => board.id === id))
+    .filter((board): board is Board => Boolean(board))
+    .slice(0, 4);
+
+  const useCollections = collections.length > 0 && filter === 'all' && grouping === 'collections';
+  const collectionSections = useCollections
+    ? [
+        ...collections
+          .map((collection) => ({
+            id: collection.id,
+            name: collection.name,
+            boards: visibleBoards.filter((board) => board.collectionId === collection.id),
+          }))
+          .filter((section) => section.boards.length > 0),
+        ...(() => {
+          const uncategorized = visibleBoards.filter(
+            (board) => !collections.some((collection) => collection.id === board.collectionId),
+          );
+          return uncategorized.length > 0
+            ? [{ id: 'uncategorized', name: 'Uncategorized', boards: uncategorized }]
+            : [];
+        })(),
+      ]
+    : [];
+
   const stats = [
     { label: 'Boards', value: activeBoards.length, icon: LayoutGrid },
     { label: 'Cards', value: totalCards, icon: StickyNote },
     { label: 'Starred', value: starredCount, icon: Star },
     { label: 'Due or overdue', value: dueSoon, icon: CalendarClock },
   ];
+
+  const renderBoardCard = (board: Board) => (
+    <BoardCard
+      key={board.id}
+      board={board}
+      displayName={workspace.settings.displayName}
+      collections={collections}
+      onOpen={() => onOpenBoard(board.id)}
+      onUpdate={onUpdate}
+      onChangeCover={() => onChangeCover(board)}
+      onRequestDelete={() => onRequestDeleteBoard(board)}
+      onExportCsv={() => onExportCsv(board)}
+    />
+  );
 
   return (
     <div className="flex min-h-dvh flex-col overflow-x-clip">
@@ -273,19 +379,19 @@ export function HomeView({
 
         <div className="relative mx-auto grid w-full max-w-[1360px] gap-8 px-4 pb-8 pt-8 sm:px-6 sm:pb-9 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_372px] lg:items-center lg:gap-12 lg:px-8 lg:pb-10 lg:pt-11">
           <div className="min-w-0">
-            <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft">
+            <p className="inline-flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft">
               <span className="h-1.5 w-1.5 rounded-full bg-ember" aria-hidden="true" />
-              Your workspace
+              {activeWorkspace.name}
               <span className="mx-1 h-1 w-1 rounded-full bg-ink/25" aria-hidden="true" />
-              <span className="text-muted">Local-first kanban</span>
+              <span className="text-muted">Local-first workspace</span>
             </p>
             <h1 className="mt-4 font-display text-[40px] font-semibold leading-[0.99] tracking-[-0.038em] text-ink sm:text-[52px] xl:text-[60px]">
               Make room for
               <span className="block italic text-ember-strong">work that matters.</span>
             </h1>
             <p className="mt-4 max-w-[540px] text-[15px] leading-relaxed text-ink-soft sm:text-[16px]">
-              Kando is a calm place to plan projects, move work forward, and see what needs
-              attention next. No account. No noise. Just your boards.
+              {activeWorkspace.description ||
+                'Kando is a calm place to plan projects, move work forward, and see what needs attention next. No account. No noise. Just your boards.'}
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <button
@@ -303,6 +409,14 @@ export function HomeView({
               >
                 <LayoutTemplate size={17} aria-hidden="true" />
                 New from template
+              </button>
+              <button
+                type="button"
+                onClick={onOpenMyCards}
+                className="inline-flex h-12 items-center gap-2 rounded-full border border-line-strong bg-surface/85 px-5 text-sm font-bold text-ink backdrop-blur-md transition hover:-translate-y-0.5 hover:bg-surface"
+              >
+                <LayoutGrid size={17} aria-hidden="true" />
+                My cards
               </button>
               <span className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-muted">
                 <Lock size={14} aria-hidden="true" />
@@ -366,6 +480,37 @@ export function HomeView({
 
       {/* Boards */}
       <section className="relative mx-auto w-full max-w-[1360px] flex-1 px-4 pb-10 sm:px-6 lg:px-8">
+        {recentBoards.length > 0 && filter === 'all' ? (
+          <div className="mb-8">
+            <h2 className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted">
+              Recently viewed boards
+            </h2>
+            <div className="mt-2.5 flex flex-wrap gap-2.5">
+              {recentBoards.map((board) => {
+                const background = getBackground(board.background);
+                return (
+                  <button
+                    key={board.id}
+                    type="button"
+                    onClick={() => onOpenBoard(board.id)}
+                    aria-label={`Open recent board: ${board.title}`}
+                    className="group inline-flex h-12 max-w-full items-center gap-2.5 rounded-full border border-ink/[0.08] bg-surface/85 py-1.5 pl-1.5 pr-4 text-left shadow-card backdrop-blur-md transition hover:-translate-y-0.5 hover:bg-surface"
+                  >
+                    <span
+                      className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full text-white"
+                      style={{ background: background.css }}
+                      aria-hidden="true"
+                    >
+                      <BoardArt art={background.art} className="h-full w-full" />
+                    </span>
+                    <span className="truncate text-[13px] font-bold text-ink">{board.title}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <div className="flex items-center gap-2.5">
@@ -398,7 +543,7 @@ export function HomeView({
                       : 'text-ink-soft hover:bg-surface hover:text-ink'
                   }`}
                 >
-                  All boards
+                  All
                 </button>
                 <button
                   type="button"
@@ -424,6 +569,48 @@ export function HomeView({
                 </button>
               </div>
             ) : null}
+            {collections.length > 0 && filter === 'all' ? (
+              <div
+                className="flex items-center gap-1 rounded-full border border-line bg-surface/70 p-1"
+                role="group"
+                aria-label="Group boards"
+              >
+                <button
+                  type="button"
+                  aria-pressed={grouping === 'all'}
+                  onClick={() => setGrouping('all')}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-bold transition ${
+                    grouping === 'all'
+                      ? 'bg-ink text-paper shadow-sm'
+                      : 'text-ink-soft hover:bg-surface hover:text-ink'
+                  }`}
+                >
+                  All boards
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={grouping === 'collections'}
+                  onClick={() => setGrouping('collections')}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-bold transition ${
+                    grouping === 'collections'
+                      ? 'bg-ink text-paper shadow-sm'
+                      : 'text-ink-soft hover:bg-surface hover:text-ink'
+                  }`}
+                >
+                  <FolderKanban size={13} aria-hidden="true" />
+                  By collection
+                </button>
+              </div>
+            ) : null}
+            <button
+              type="button"
+              onClick={onOpenWorkspaceSettings}
+              aria-label="Workspace settings"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line bg-surface/70 px-3.5 text-[12.5px] font-bold text-ink-soft transition hover:bg-surface hover:text-ink"
+            >
+              <Settings2 size={14} aria-hidden="true" />
+              Workspace settings
+            </button>
             <button
               type="button"
               onClick={onOpenArchive}
@@ -497,20 +684,48 @@ export function HomeView({
               Show all boards
             </button>
           </div>
+        ) : useCollections ? (
+          <div className="mt-7 space-y-8">
+            {collectionSections.map((section) => {
+              const collapsed = Boolean(collapsedSections[section.id]);
+              return (
+                <section key={section.id} aria-label={`Collection: ${section.name}`}>
+                  <button
+                    type="button"
+                    aria-expanded={!collapsed}
+                    onClick={() =>
+                      setCollapsedSections((previous) => ({
+                        ...previous,
+                        [section.id]: !previous[section.id],
+                      }))
+                    }
+                    className="flex items-center gap-2 rounded-full py-1 pr-3 text-left transition hover:text-ink"
+                  >
+                    {collapsed ? (
+                      <ChevronRight size={18} aria-hidden="true" className="text-muted" />
+                    ) : (
+                      <ChevronDown size={18} aria-hidden="true" className="text-muted" />
+                    )}
+                    <FolderKanban size={16} aria-hidden="true" className="text-ember-strong" />
+                    <h3 className="font-display text-[22px] font-semibold tracking-[-0.015em] text-ink">
+                      {section.name}
+                    </h3>
+                    <span className="rounded-full border border-line bg-surface/70 px-2.5 py-0.5 text-[11.5px] font-bold text-ink-soft">
+                      {section.boards.length}
+                    </span>
+                  </button>
+                  {!collapsed ? (
+                    <div className="mt-4 grid grid-cols-1 gap-x-5 gap-y-8 md:grid-cols-2 xl:grid-cols-3 xl:gap-x-6">
+                      {section.boards.map(renderBoardCard)}
+                    </div>
+                  ) : null}
+                </section>
+              );
+            })}
+          </div>
         ) : (
           <div className="mt-7 grid grid-cols-1 gap-x-5 gap-y-8 md:grid-cols-2 xl:grid-cols-3 xl:gap-x-6">
-            {visibleBoards.map((board) => (
-              <BoardCard
-                key={board.id}
-                board={board}
-                displayName={workspace.settings.displayName}
-                onOpen={() => onOpenBoard(board.id)}
-                onUpdate={onUpdate}
-                onChangeCover={() => onChangeCover(board)}
-                onRequestDelete={() => onRequestDeleteBoard(board)}
-                onExportCsv={() => onExportCsv(board)}
-              />
-            ))}
+            {visibleBoards.map(renderBoardCard)}
           </div>
         )}
       </section>
@@ -531,7 +746,7 @@ export function HomeView({
               <RotateCcw size={13} aria-hidden="true" />
               Reset sample data
             </button>
-            <span className="font-semibold text-muted">Kando · v2.0</span>
+            <span className="font-semibold text-muted">Kando · v3.0</span>
           </div>
         </div>
       </footer>

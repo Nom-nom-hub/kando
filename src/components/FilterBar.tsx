@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Filter, SlidersHorizontal, X } from 'lucide-react';
-import type { Board, BoardFilters, DueFilter } from '../types';
+import { useState, type FormEvent } from 'react';
+import { Bookmark, Filter, Save, SlidersHorizontal, Trash2, X } from 'lucide-react';
+import type { Board, BoardFilters, DueFilter, Priority } from '../types';
 import {
   activeFilterCount,
   clearFilters,
@@ -9,12 +9,15 @@ import {
   removeFilterChip,
 } from '../lib/filters';
 import { getLabelStyle } from '../lib/labels';
+import { PRIORITIES, PRIORITY_LABELS } from '../lib/listSort';
 import { MemberAvatar } from './MemberAvatar';
 
 interface FilterBarProps {
   board: Board;
   filters: BoardFilters;
   onChange: (filters: BoardFilters) => void;
+  onSaveFilter: (name: string, filters: BoardFilters) => void;
+  onDeleteSavedFilter: (filterId: string) => void;
 }
 
 const DUE_OPTIONS: Array<{ value: DueFilter; label: string }> = [
@@ -25,11 +28,23 @@ const DUE_OPTIONS: Array<{ value: DueFilter; label: string }> = [
   { value: 'none', label: 'No date' },
 ];
 
-export function FilterBar({ board, filters, onChange }: FilterBarProps) {
-  const [openPanel, setOpenPanel] = useState<'labels' | 'members' | null>(null);
+type Panel = 'labels' | 'members' | 'fields' | 'saved' | 'save' | null;
+
+export function FilterBar({
+  board,
+  filters,
+  onChange,
+  onSaveFilter,
+  onDeleteSavedFilter,
+}: FilterBarProps) {
+  const [openPanel, setOpenPanel] = useState<Panel>(null);
+  const [filterName, setFilterName] = useState('');
   const activeCount = activeFilterCount(filters);
   const active = hasActiveFilters(filters);
   const chips = describeFilterChips(board, filters);
+  const customFilterCount = Object.values(filters.custom ?? {}).filter(
+    (value) => value.trim().length > 0,
+  ).length;
 
   const toggleLabel = (id: string) => {
     const labels = filters.labels.includes(id)
@@ -44,6 +59,46 @@ export function FilterBar({ board, filters, onChange }: FilterBarProps) {
       : [...filters.members, id];
     onChange({ ...filters, members });
   };
+
+  const setCustomFilter = (fieldId: string, value: string) => {
+    const custom = { ...(filters.custom ?? {}) };
+    if (value.trim() === '') delete custom[fieldId];
+    else custom[fieldId] = value;
+    onChange({ ...filters, custom });
+  };
+
+  const submitSave = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = filterName.trim();
+    if (!name) return;
+    onSaveFilter(name, filters);
+    setFilterName('');
+    setOpenPanel('saved');
+  };
+
+  const panelButton = (
+    id: Exclude<Panel, null>,
+    label: string,
+    count: number,
+    icon?: React.ReactNode,
+  ) => (
+    <button
+      type="button"
+      aria-expanded={openPanel === id}
+      onClick={() => setOpenPanel(openPanel === id ? null : id)}
+      className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[12px] font-bold transition ${
+        count > 0
+          ? 'border-ink bg-ink text-paper'
+          : 'border-line bg-surface text-ink-soft hover:border-line-strong'
+      }`}
+    >
+      {icon}
+      {label}
+      {count > 0 ? (
+        <span className="rounded-full bg-paper/20 px-1.5 text-[10px]">{count}</span>
+      ) : null}
+    </button>
+  );
 
   return (
     <section
@@ -64,7 +119,7 @@ export function FilterBar({ board, filters, onChange }: FilterBarProps) {
           onChange={(event) => onChange({ ...filters, text: event.target.value })}
           placeholder="Filter cards…"
           autoComplete="off"
-          className="h-9 min-w-[150px] flex-1 rounded-full border border-line bg-surface px-3.5 text-[12.5px] font-semibold text-ink transition placeholder:font-medium placeholder:text-muted focus:border-ember-strong sm:max-w-[240px]"
+          className="h-9 min-w-[150px] flex-1 rounded-full border border-line bg-surface px-3.5 text-[12.5px] font-semibold text-ink transition placeholder:font-medium placeholder:text-muted focus:border-ember-strong sm:max-w-[220px]"
         />
         <label htmlFor="board-filter-due" className="sr-only">
           Filter by due date
@@ -81,37 +136,53 @@ export function FilterBar({ board, filters, onChange }: FilterBarProps) {
             </option>
           ))}
         </select>
+        <label htmlFor="board-filter-priority" className="sr-only">
+          Filter by priority
+        </label>
+        <select
+          id="board-filter-priority"
+          value={filters.priority ?? 'any'}
+          onChange={(event) =>
+            onChange({ ...filters, priority: event.target.value as Priority | 'any' })
+          }
+          className="h-9 rounded-full border border-line bg-surface px-3 text-[12.5px] font-semibold text-ink transition focus:border-ember-strong"
+        >
+          <option value="any">Any priority</option>
+          {PRIORITIES.filter((priority) => priority !== 'none').map((priority) => (
+            <option key={priority} value={priority}>
+              {PRIORITY_LABELS[priority]}
+            </option>
+          ))}
+          <option value="none">No priority</option>
+        </select>
 
+        {panelButton(
+          'labels',
+          'Labels',
+          filters.labels.length,
+          <SlidersHorizontal size={13} aria-hidden="true" />,
+        )}
+        {panelButton('members', 'Members', filters.members.length)}
+        {board.customFields.length > 0
+          ? panelButton('fields', 'Fields', customFilterCount)
+          : null}
+        {board.savedFilters.length > 0
+          ? panelButton(
+              'saved',
+              'Saved filters',
+              board.savedFilters.length,
+              <Bookmark size={13} aria-hidden="true" />,
+            )
+          : null}
         <button
           type="button"
-          aria-expanded={openPanel === 'labels'}
-          onClick={() => setOpenPanel(openPanel === 'labels' ? null : 'labels')}
-          className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[12px] font-bold transition ${
-            filters.labels.length > 0
-              ? 'border-ink bg-ink text-paper'
-              : 'border-line bg-surface text-ink-soft hover:border-line-strong'
-          }`}
+          aria-expanded={openPanel === 'save'}
+          disabled={!active}
+          onClick={() => setOpenPanel(openPanel === 'save' ? null : 'save')}
+          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[12px] font-bold text-ink-soft transition hover:border-line-strong disabled:opacity-40"
         >
-          <SlidersHorizontal size={13} aria-hidden="true" />
-          Labels
-          {filters.labels.length > 0 ? (
-            <span className="rounded-full bg-paper/20 px-1.5 text-[10px]">{filters.labels.length}</span>
-          ) : null}
-        </button>
-        <button
-          type="button"
-          aria-expanded={openPanel === 'members'}
-          onClick={() => setOpenPanel(openPanel === 'members' ? null : 'members')}
-          className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[12px] font-bold transition ${
-            filters.members.length > 0
-              ? 'border-ink bg-ink text-paper'
-              : 'border-line bg-surface text-ink-soft hover:border-line-strong'
-          }`}
-        >
-          Members
-          {filters.members.length > 0 ? (
-            <span className="rounded-full bg-paper/20 px-1.5 text-[10px]">{filters.members.length}</span>
-          ) : null}
+          <Save size={13} aria-hidden="true" />
+          Save this filter
         </button>
         {active ? (
           <button
@@ -194,6 +265,132 @@ export function FilterBar({ board, filters, onChange }: FilterBarProps) {
             </div>
           )}
         </div>
+      ) : null}
+
+      {openPanel === 'fields' ? (
+        <div className="anim-pop mt-2 rounded-2xl border border-line bg-surface p-3 shadow-card">
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {board.customFields.map((field) => {
+              const value = filters.custom?.[field.id] ?? '';
+              return (
+                <label key={field.id} className="block">
+                  <span className="text-[11px] font-bold text-ink-soft">{field.name}</span>
+                  {field.type === 'checkbox' ? (
+                    <select
+                      aria-label={`Filter by ${field.name}`}
+                      value={value}
+                      onChange={(event) => setCustomFilter(field.id, event.target.value)}
+                      className="mt-1 h-9 w-full rounded-full border border-line bg-surface px-3 text-[12px] font-semibold text-ink focus:border-ember-strong"
+                    >
+                      <option value="">Any</option>
+                      <option value="true">Checked</option>
+                      <option value="false">Unchecked</option>
+                    </select>
+                  ) : field.type === 'dropdown' ? (
+                    <select
+                      aria-label={`Filter by ${field.name}`}
+                      value={value}
+                      onChange={(event) => setCustomFilter(field.id, event.target.value)}
+                      className="mt-1 h-9 w-full rounded-full border border-line bg-surface px-3 text-[12px] font-semibold text-ink focus:border-ember-strong"
+                    >
+                      <option value="">Any</option>
+                      {field.options.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type={field.type === 'date' ? 'date' : field.type === 'number' ? 'number' : 'text'}
+                      aria-label={`Filter by ${field.name}`}
+                      value={value}
+                      onChange={(event) => setCustomFilter(field.id, event.target.value)}
+                      placeholder="Any"
+                      className="mt-1 h-9 w-full rounded-full border border-line bg-surface px-3 text-[12px] font-semibold text-ink placeholder:font-medium focus:border-ember-strong"
+                    />
+                  )}
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {openPanel === 'saved' ? (
+        <div className="anim-pop mt-2 rounded-2xl border border-line bg-surface p-3 shadow-card">
+          {board.savedFilters.length === 0 ? (
+            <p className="text-xs text-muted">No saved filters yet. Set some filters, then choose “Save this filter”.</p>
+          ) : (
+            <ul className="space-y-1.5" aria-label="Saved filters">
+              {board.savedFilters.map((saved) => (
+                <li key={saved.id} className="flex items-center gap-2 rounded-xl border border-line bg-paper p-2">
+                  <button
+                    type="button"
+                    aria-label={`Apply saved filter ${saved.name}`}
+                    onClick={() => {
+                      onChange({
+                        labels: [...saved.filters.labels],
+                        members: [...saved.filters.members],
+                        due: saved.filters.due,
+                        text: saved.filters.text,
+                        priority: saved.filters.priority ?? 'any',
+                        custom: { ...(saved.filters.custom ?? {}) },
+                      });
+                      setOpenPanel(null);
+                    }}
+                    className="min-w-0 flex-1 truncate text-left text-[12.5px] font-bold text-ink underline-offset-2 hover:underline"
+                  >
+                    {saved.name}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete saved filter ${saved.name}`}
+                    onClick={() => onDeleteSavedFilter(saved.id)}
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-[#FCE8E2] hover:text-[#9F2C16]"
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
+
+      {openPanel === 'save' ? (
+        <form
+          onSubmit={submitSave}
+          className="anim-pop mt-2 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-3 shadow-card"
+        >
+          <label htmlFor="saved-filter-name" className="sr-only">
+            Saved filter name
+          </label>
+          <input
+            id="saved-filter-name"
+            value={filterName}
+            onChange={(event) => setFilterName(event.target.value)}
+            maxLength={40}
+            placeholder="Name this filter…"
+            autoComplete="off"
+            className="h-9 min-w-[160px] flex-1 rounded-full border border-line bg-surface px-3.5 text-[12.5px] font-semibold text-ink transition placeholder:font-medium focus:border-ember-strong"
+          />
+          <button
+            type="submit"
+            disabled={!filterName.trim()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink px-4 text-[12px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
+          >
+            <Save size={13} aria-hidden="true" />
+            Save filter
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpenPanel(null)}
+            className="h-9 rounded-full px-3 text-[12px] font-bold text-muted transition hover:bg-canvas hover:text-ink"
+          >
+            Cancel
+          </button>
+        </form>
       ) : null}
 
       {chips.length > 0 ? (

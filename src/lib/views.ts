@@ -1,4 +1,14 @@
-import type { Board, BoardFilters, Card, LabelDef, Member } from '../types';
+import type {
+  Board,
+  BoardFilters,
+  Card,
+  CustomField,
+  CustomFieldValue,
+  LabelDef,
+  Member,
+  Priority,
+} from '../types';
+import { formatCustomFieldValue, hasCustomFieldValue } from './customFields';
 import { matchesFilters } from './filters';
 import { parseISODate, toISODate } from './date';
 
@@ -26,6 +36,12 @@ export function getVisibleCards(
   return result;
 }
 
+export interface ListRowField {
+  field: CustomField;
+  value: CustomFieldValue;
+  label: string;
+}
+
 export interface ListRow {
   cardId: string;
   listId: string;
@@ -36,6 +52,8 @@ export interface ListRow {
   startDate: string | null;
   dueDate: string | null;
   dueDone: boolean;
+  priority: Priority;
+  fields: ListRowField[];
   archived: boolean;
 }
 
@@ -58,6 +76,14 @@ export function buildListRows(
     startDate: card.startDate,
     dueDate: card.dueDate,
     dueDone: card.dueDone,
+    priority: card.priority,
+    fields: board.customFields
+      .filter((field) => hasCustomFieldValue(card.customFields[field.id]))
+      .map((field) => ({
+        field,
+        value: card.customFields[field.id],
+        label: formatCustomFieldValue(field, card.customFields[field.id]),
+      })),
     archived: card.archived,
   }));
 }

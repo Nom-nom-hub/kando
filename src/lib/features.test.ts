@@ -79,11 +79,32 @@ import {
 const NOW = new Date(2026, 11, 17, 10, 0, 0);
 
 function emptyState(): KandoState {
+  const nowIso = NOW.toISOString();
   return {
-    version: 2,
+    version: 3,
+    workspaces: [
+      {
+        id: 'workspace-default',
+        name: 'My workspace',
+        description: '',
+        defaultBackground: 'sunset',
+        members: [],
+        collections: [],
+        archived: false,
+        archivedAt: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ],
+    activeWorkspaceId: 'workspace-default',
+    recentBoardIds: [],
     boards: [],
-    settings: { displayName: 'You', appearance: { theme: 'light', density: 'comfortable' } },
-    updatedAt: NOW.toISOString(),
+    settings: {
+      displayName: 'You',
+      appearance: { theme: 'light', density: 'comfortable' },
+      viewAsMemberId: null,
+    },
+    updatedAt: nowIso,
   };
 }
 
@@ -139,7 +160,14 @@ describe('board filters', () => {
   it('describes, counts, removes and clears active filters', () => {
     const state = fixture();
     const board = state.boards[0];
-    const filters = { labels: ['coral'], members: ['m-you'], due: 'overdue' as const, text: 'alpha' };
+    const filters = {
+      labels: ['coral'],
+      members: ['m-you'],
+      due: 'overdue' as const,
+      text: 'alpha',
+      priority: 'any' as const,
+      custom: {},
+    };
     expect(hasActiveFilters(filters)).toBe(true);
     expect(activeFilterCount(filters)).toBe(4);
     const chips = describeFilterChips(board, filters);
@@ -355,7 +383,7 @@ describe('copy and move', () => {
     const target = targetBoard.lists[0].cards[0];
     expect(target.title).toBe('Alpha');
     expect(target.labels).toEqual(['coral', 'sky']);
-    expect(target.members).toEqual(['m-you-2']);
+    expect(target.members).toEqual(['m-you']);
     expect(target.activity.some((entry) => entry.message.includes('Board One'))).toBe(true);
   });
 });
@@ -566,12 +594,17 @@ describe('migration and sync helpers', () => {
       settings: { displayName: 'You' },
     };
     const migrated = migrateState(legacy)!;
-    expect(migrated.version).toBe(2);
+    expect(migrated.version).toBe(3);
+    expect(migrated.workspaces[0].name).toBe('My workspace');
+    expect(migrated.boards[0].workspaceId).toBe(migrated.workspaces[0].id);
     expect(migrated.boards[0].labels).toHaveLength(8);
     expect(migrated.boards[0].lists[0].cards[0].checklists[0].items[0].text).toBe('Step');
     expect(migrateState(null)).toBeNull();
     expect(migrateState({ version: 1, boards: [], settings: {} })).toBeNull();
-    expect(migrateState({ version: 3, boards: [], settings: { displayName: 'You' } })).toBeNull();
+    expect(migrateState({ version: 9, boards: [], settings: { displayName: 'You' } })).toBeNull();
+    expect(migrateState({ version: 3, boards: [], settings: { displayName: 'You' } })?.workspaces[0].name).toBe(
+      'My workspace',
+    );
   });
 
   it('picks the newer state for cross-tab sync and computes due badges', () => {

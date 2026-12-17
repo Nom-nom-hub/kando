@@ -4,18 +4,25 @@ import type {
   BackgroundId,
   Board,
   BoardList,
+  BoardRole,
   BoardViewMode,
+  BoardVisibility,
   Card,
   CardCover,
   CardLocation,
   CardPatch,
   Checklist,
   ChecklistItem,
+  CustomFieldValue,
   Density,
   KandoState,
   LabelDef,
   Member,
+  Priority,
   ThemeMode,
+  Workspace,
+  WorkspaceMember,
+  WorkspaceRole,
 } from '../types';
 import { BACKGROUND_BY_ID } from './backgrounds';
 import { isValidISODate } from './date';
@@ -26,6 +33,7 @@ import {
   makeInitials,
   nextMemberColor,
 } from './labels';
+import { nextRecurrenceDueDate } from './recurrence';
 import { MAX_FILE_BYTES } from './attachments';
 
 export { makeId, normalizeTitle } from './ids';
@@ -63,7 +71,7 @@ function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
-function updateBoard(
+export function updateBoard(
   state: KandoState,
   boardId: string,
   updater: (board: Board) => Board,
@@ -95,7 +103,7 @@ function replaceCardInBoard(
   return { ...board, lists };
 }
 
-function mutateCard(
+export function mutateCard(
   state: KandoState,
   boardId: string,
   cardId: string,
@@ -129,7 +137,7 @@ function appendActivities(
   return { ...card, activity: [...card.activity, ...additions] };
 }
 
-function logCard(
+export function logCard(
   card: Card,
   type: string,
   message: string,
@@ -137,6 +145,98 @@ function logCard(
   now: Date,
 ): Card {
   return appendActivities(card, [[type, message]], author, now);
+}
+
+const BOARD_ACTIVITY_LIMIT = 300;
+
+/** Appends one entry to a board's activity log. */
+export function logBoardActivity(
+  board: Board,
+  type: string,
+  message: string,
+  author: string = 'You',
+  now: Date = new Date(),
+): Board {
+  const entry: ActivityEntry = {
+    id: makeId('activity'),
+    type,
+    message,
+    author: cleanAuthor(author),
+    createdAt: now.toISOString(),
+  };
+  const activity = [...board.activity, entry];
+  if (activity.length > BOARD_ACTIVITY_LIMIT) {
+    activity.splice(0, activity.length - BOARD_ACTIVITY_LIMIT);
+  }
+  return { ...board, activity };
+}
+
+function workspaceRoleToBoardRole(role: WorkspaceRole): BoardRole {
+  if (role === 'Admin') return 'admin';
+  if (role === 'Observer') return 'observer';
+  if (role === 'Guest') return 'guest';
+  return 'member';
+}
+
+function activeWorkspace(state: KandoState): Workspace | undefined {
+  return state.workspaces.find((workspace) => workspace.id === state.activeWorkspaceId) ?? state.workspaces[0];
+}
+
+/** Makes sure a board member also exists in the workspace member list. */
+export function ensureWorkspaceMember(
+  state: KandoState,
+  member: Member,
+): { state: KandoState; member: WorkspaceMember } {
+  const workspace = activeWorkspace(state);
+  if (!workspace) {
+    return {
+      state,
+      member: { ...member, email: '', role: 'Member' },
+    };
+  }
+  const existing = workspace.members.find((item) => item.id === member.id);
+  if (existing) return { state, member: existing };
+  const displayLower = state.settings.displayName.trim().toLowerCase();
+  const hasAdmin = workspace.members.some((item) => item.role === 'Admin');
+  const role: WorkspaceRole =
+    member.name.trim().toLowerCase() === displayLower || !hasAdmin ? 'Admin' : 'Member';
+  const nextMember: WorkspaceMember = { ...member, email: '', role };
+  const workspaces = state.workspaces.map((item) =>
+    item.id === workspace.id ? { ...item, members: [...item.members, nextMember] } : item,
+  );
+  return { state: { ...state, workspaces }, member: nextMember };
+}
+
+function defaultCardFields(): Pick<
+  Card,
+  | 'priority'
+  | 'customFields'
+  | 'recurrence'
+  | 'links'
+  | 'parentId'
+  | 'subtaskDone'
+  | 'votes'
+  | 'watchers'
+  | 'time'
+> {
+  return {
+    priority: 'none',
+    customFields: {},
+    recurrence: { frequency: 'none', endDate: null },
+    links: [],
+    parentId: null,
+    subtaskDone: false,
+    votes: [],
+    watchers: [],
+    time: { estimateMinutes: null, trackedMinutes: 0, timerStartedAt: null },
+  };
+}
+
+function defaultListFields(): Pick<
+  BoardList,
+  'description' | 'wipLimit' | 'collapsed' | 'isDoneList' | 'sort'
+> {
+  return { description: '', wipLimit: null, collapsed: false, isDoneList: false, sort: null };
 }
 
 /** Finds a card in a board and returns its list and position. */
@@ -227,16 +327,33 @@ export function createBoard(state: KandoState, input: CreateBoardInput): KandoSt
   const title = normalizeTitle(input.title);
   if (!title) return state;
   const now = new Date().toISOString();
+  const workspace = activeWorkspace(state);
   const background: BackgroundId =
     input.background && input.background in BACKGROUND_BY_ID ? input.background : 'sunset';
   const board: Board = {
     id: input.id ?? makeId('board'),
+    workspaceId: workspace?.id ?? state.activeWorkspaceId,
+    collectionId: null,
     title,
     description: input.description?.trim() ?? '',
+    visibility: 'workspace',
     background,
     starred: input.starred ?? false,
     labels: input.labels ? input.labels.map((label) => ({ ...label })) : defaultLabels(),
     members: input.members ? input.members.map((member) => ({ ...member })) : [],
+    permissions: { roles: {} },
+    customFields: [],
+    cardTemplates: [],
+    savedFilters: [],
+    activity: [
+      {
+        id: makeId('activity'),
+        type: 'board-created',
+        message: 'created this board',
+        author: cleanAuthor(state.settings.displayName),
+        createdAt: now,
+      },
+    ],
     lists: input.lists ?? [],
     view: input.view && VIEW_MODES.includes(input.view) ? input.view : 'board',
     archived: false,
@@ -244,18 +361,73 @@ export function createBoard(state: KandoState, input: CreateBoardInput): KandoSt
     createdAt: now,
     updatedAt: now,
   };
-  return { ...state, boards: [board, ...state.boards], updatedAt: nextIso(state.updatedAt) };
+  return addBoard(state, board);
 }
 
 export function addBoard(state: KandoState, board: Board): KandoState {
-  return { ...state, boards: [board, ...state.boards], updatedAt: nextIso(state.updatedAt) };
+  let nextState = state;
+  const workspace = activeWorkspace(state);
+  const workspaceId = workspace?.id ?? state.activeWorkspaceId;
+  let members = board.members.map((member) => ({ ...member }));
+  const roles: Record<string, BoardRole> = { ...board.permissions.roles };
+
+  if (members.length === 0 && workspace) {
+    const displayLower = state.settings.displayName.trim().toLowerCase();
+    const me =
+      workspace.members.find((member) => member.name.trim().toLowerCase() === displayLower) ??
+      workspace.members.find((member) => member.role === 'Admin') ??
+      workspace.members[0];
+    if (me) {
+      members = [{ id: me.id, name: me.name, color: me.color, initials: me.initials }];
+      roles[me.id] = 'admin';
+    }
+  }
+  for (const member of members) {
+    const ensured = ensureWorkspaceMember(nextState, member);
+    nextState = ensured.state;
+    if (!roles[member.id]) roles[member.id] = workspaceRoleToBoardRole(ensured.member.role);
+  }
+  const memberIds = new Set(members.map((member) => member.id));
+  for (const key of Object.keys(roles)) {
+    if (!memberIds.has(key)) delete roles[key];
+  }
+  const nextBoard: Board = {
+    ...board,
+    workspaceId,
+    members,
+    permissions: { roles },
+    activity:
+      board.activity.length > 0
+        ? board.activity
+        : [
+            {
+              id: makeId('activity'),
+              type: 'board-created',
+              message: 'created this board',
+              author: cleanAuthor(state.settings.displayName),
+              createdAt: board.createdAt,
+            },
+          ],
+  };
+  return {
+    ...nextState,
+    boards: [nextBoard, ...nextState.boards],
+    updatedAt: nextIso(nextState.updatedAt),
+  };
 }
 
-export function renameBoard(state: KandoState, boardId: string, title: string): KandoState {
+export function renameBoard(
+  state: KandoState,
+  boardId: string,
+  title: string,
+  author: string = 'You',
+): KandoState {
   const nextTitle = normalizeTitle(title);
   if (!nextTitle) return state;
   return updateBoard(state, boardId, (board) =>
-    board.title === nextTitle ? board : { ...board, title: nextTitle },
+    board.title === nextTitle
+      ? board
+      : logBoardActivity({ ...board, title: nextTitle }, 'board-renamed', `renamed the board to “${nextTitle}”`, author),
   );
 }
 
@@ -263,10 +435,42 @@ export function setBoardDescription(
   state: KandoState,
   boardId: string,
   description: string,
+  author: string = 'You',
 ): KandoState {
   const nextDescription = description.trim();
   return updateBoard(state, boardId, (board) =>
-    board.description === nextDescription ? board : { ...board, description: nextDescription },
+    board.description === nextDescription
+      ? board
+      : logBoardActivity(
+          { ...board, description: nextDescription },
+          'board-description',
+          nextDescription ? 'updated the board description' : 'cleared the board description',
+          author,
+        ),
+  );
+}
+
+export function setBoardVisibility(
+  state: KandoState,
+  boardId: string,
+  visibility: BoardVisibility,
+  author: string = 'You',
+): KandoState {
+  if (visibility !== 'private' && visibility !== 'workspace' && visibility !== 'public') return state;
+  const names: Record<BoardVisibility, string> = {
+    private: 'Private',
+    workspace: 'Workspace',
+    public: 'Public link',
+  };
+  return updateBoard(state, boardId, (board) =>
+    board.visibility === visibility
+      ? board
+      : logBoardActivity(
+          { ...board, visibility },
+          'board-visibility',
+          `set visibility to ${names[visibility]}`,
+          author,
+        ),
   );
 }
 
@@ -297,26 +501,52 @@ export function setBoardView(
 export function archiveBoard(
   state: KandoState,
   boardId: string,
-  _author: string = 'You',
+  author: string = 'You',
   now: Date = new Date(),
 ): KandoState {
   return updateBoard(state, boardId, (board) =>
-    board.archived ? board : { ...board, archived: true, archivedAt: now.toISOString() },
+    board.archived
+      ? board
+      : logBoardActivity(
+          { ...board, archived: true, archivedAt: now.toISOString() },
+          'board-archived',
+          'archived this board',
+          author,
+          now,
+        ),
   );
 }
 
-export function restoreBoard(state: KandoState, boardId: string): KandoState {
+export function restoreBoard(
+  state: KandoState,
+  boardId: string,
+  author: string = 'You',
+): KandoState {
   return updateBoard(state, boardId, (board) =>
-    board.archived ? { ...board, archived: false, archivedAt: null } : board,
+    board.archived
+      ? logBoardActivity({ ...board, archived: false, archivedAt: null }, 'board-restored', 'restored this board', author)
+      : board,
   );
 }
 
 /** Permanently removes a board. */
 export function deleteBoard(state: KandoState, boardId: string): KandoState {
   const boards = state.boards.filter((board) => board.id !== boardId);
-  return boards.length === state.boards.length
-    ? state
-    : { ...state, boards, updatedAt: nextIso(state.updatedAt) };
+  if (boards.length === state.boards.length) return state;
+  const workspaces = state.workspaces.map((workspace) => ({
+    ...workspace,
+    collections: workspace.collections.map((collection) => ({
+      ...collection,
+      boardIds: collection.boardIds.filter((id) => id !== boardId),
+    })),
+  }));
+  return {
+    ...state,
+    boards,
+    workspaces,
+    recentBoardIds: state.recentBoardIds.filter((id) => id !== boardId),
+    updatedAt: nextIso(state.updatedAt),
+  };
 }
 
 export function cloneCard(
@@ -332,10 +562,19 @@ export function cloneCard(
   const iso = now.toISOString();
   return {
     ...card,
+    ...defaultCardFields(),
     id: makeId('card'),
     title: options.title ?? card.title,
     labels: [...card.labels],
     members: [...card.members],
+    priority: card.priority,
+    customFields: { ...card.customFields },
+    recurrence: { ...card.recurrence },
+    time: {
+      estimateMinutes: card.time.estimateMinutes,
+      trackedMinutes: 0,
+      timerStartedAt: null,
+    },
     checklists: card.checklists.map((checklist) => ({
       id: makeId('checklist'),
       title: checklist.title,
@@ -369,8 +608,13 @@ export function cloneCard(
 function cloneList(list: BoardList, options: { title?: string; now?: Date; author?: string; sourceLabel?: string } = {}): BoardList {
   const now = options.now ?? new Date();
   return {
+    ...list,
+    ...defaultListFields(),
     id: makeId('list'),
     title: options.title ?? list.title,
+    description: list.description,
+    wipLimit: list.wipLimit,
+    isDoneList: list.isDoneList,
     cards: list.cards.map((card) =>
       cloneCard(card, {
         now,
@@ -395,10 +639,42 @@ export function cloneBoardWithFreshIds(
   return {
     ...board,
     id: makeId('board'),
+    collectionId: null,
     title: options.title ?? board.title,
     starred: options.preserveStarred ? board.starred : false,
     labels: board.labels.map((label) => ({ ...label })),
     members: board.members.map((member) => ({ ...member })),
+    permissions: { roles: { ...board.permissions.roles } },
+    customFields: board.customFields.map((field) => ({ ...field, options: [...field.options] })),
+    cardTemplates: board.cardTemplates.map((template) => ({
+      ...template,
+      id: makeId('template'),
+      labels: [...template.labels],
+      checklists: template.checklists.map((checklist) => ({
+        title: checklist.title,
+        items: [...checklist.items],
+      })),
+      customFields: { ...template.customFields },
+    })),
+    savedFilters: board.savedFilters.map((filter) => ({
+      ...filter,
+      id: makeId('filter'),
+      filters: {
+        ...filter.filters,
+        labels: [...filter.filters.labels],
+        members: [...filter.filters.members],
+        custom: { ...filter.filters.custom },
+      },
+    })),
+    activity: [
+      {
+        id: makeId('activity'),
+        type: 'board-created',
+        message: `duplicated from “${board.title}”`,
+        author: cleanAuthor(options.author ?? 'You'),
+        createdAt: iso,
+      },
+    ],
     lists: board.lists.map((list) =>
       cloneList(list, { now, author: options.author, sourceLabel: board.title }),
     ),
@@ -447,7 +723,11 @@ export function addLabel(
     if (board.labels.some((label) => label.name.toLowerCase() === nextName.toLowerCase())) {
       return board;
     }
-    return { ...board, labels: [...board.labels, { id, name: nextName, color: nextColor }] };
+    return logBoardActivity(
+      { ...board, labels: [...board.labels, { id, name: nextName, color: nextColor }] },
+      'label-added',
+      `added label “${nextName}”`,
+    );
   });
 }
 
@@ -526,7 +806,13 @@ export function deleteLabel(
         return next;
       }),
     }));
-    return { ...board, labels: board.labels.filter((label) => label.id !== labelId), lists };
+    return logBoardActivity(
+      { ...board, labels: board.labels.filter((label) => label.id !== labelId), lists },
+      'label-removed',
+      `removed label “${target.name}”`,
+      author,
+      now,
+    );
   });
 }
 
@@ -539,18 +825,36 @@ export function addMember(
 ): KandoState {
   const nextName = normalizeTitle(name);
   if (!nextName) return state;
-  return updateBoard(state, boardId, (board) => {
-    if (board.members.some((member) => member.name.toLowerCase() === nextName.toLowerCase())) {
-      return board;
-    }
-    const member: Member = {
-      id,
-      name: nextName,
-      color: color && isValidHexColor(color) ? color : nextMemberColor(board.members.length),
-      initials: makeInitials(nextName),
-    };
-    return { ...board, members: [...board.members, member] };
+  const board = state.boards.find((item) => item.id === boardId);
+  if (!board) return state;
+  if (board.members.some((member) => member.name.toLowerCase() === nextName.toLowerCase())) {
+    return state;
+  }
+  const member: Member = {
+    id,
+    name: nextName,
+    color: color && isValidHexColor(color) ? color : nextMemberColor(board.members.length),
+    initials: makeInitials(nextName),
+  };
+  const ensured = ensureWorkspaceMember(state, member);
+  const withMember = updateBoard(ensured.state, boardId, (current) => {
+    if (current.members.some((item) => item.id === member.id)) return current;
+    return logBoardActivity(
+      {
+        ...current,
+        members: [...current.members, member],
+        permissions: {
+          roles: {
+            ...current.permissions.roles,
+            [member.id]: workspaceRoleToBoardRole(ensured.member.role),
+          },
+        },
+      },
+      'member-added',
+      `added member ${nextName}`,
+    );
   });
+  return withMember;
 }
 
 export function renameMember(
@@ -561,7 +865,7 @@ export function renameMember(
 ): KandoState {
   const nextName = normalizeTitle(name);
   if (!nextName) return state;
-  return updateBoard(state, boardId, (board) => {
+  const nextState = updateBoard(state, boardId, (board) => {
     const target = board.members.find((member) => member.id === memberId);
     if (!target || target.name === nextName) return board;
     return {
@@ -573,6 +877,16 @@ export function renameMember(
       ),
     };
   });
+  if (nextState === state) return state;
+  const workspaces = nextState.workspaces.map((workspace) => ({
+    ...workspace,
+    members: workspace.members.map((member) =>
+      member.id === memberId
+        ? { ...member, name: nextName, initials: makeInitials(nextName) }
+        : member,
+    ),
+  }));
+  return { ...nextState, workspaces };
 }
 
 export function recolorMember(
@@ -582,7 +896,7 @@ export function recolorMember(
   color: string,
 ): KandoState {
   if (!isValidHexColor(color)) return state;
-  return updateBoard(state, boardId, (board) => {
+  const nextState = updateBoard(state, boardId, (board) => {
     const target = board.members.find((member) => member.id === memberId);
     if (!target || target.color === color) return board;
     return {
@@ -592,6 +906,14 @@ export function recolorMember(
       ),
     };
   });
+  if (nextState === state) return state;
+  const workspaces = nextState.workspaces.map((workspace) => ({
+    ...workspace,
+    members: workspace.members.map((member) =>
+      member.id === memberId ? { ...member, color } : member,
+    ),
+  }));
+  return { ...nextState, workspaces };
 }
 
 /** Deletes a member and unassigns them from every card on the board. */
@@ -622,7 +944,20 @@ export function deleteMember(
         );
       }),
     }));
-    return { ...board, members: board.members.filter((member) => member.id !== memberId), lists };
+    const roles = { ...board.permissions.roles };
+    delete roles[memberId];
+    return logBoardActivity(
+      {
+        ...board,
+        members: board.members.filter((member) => member.id !== memberId),
+        permissions: { roles },
+        lists,
+      },
+      'member-removed',
+      `removed member ${target.name}`,
+      author,
+      now,
+    );
   });
 }
 
@@ -638,10 +973,26 @@ export function addList(
 ): KandoState {
   const nextTitle = normalizeTitle(title);
   if (!nextTitle) return state;
-  return updateBoard(state, boardId, (board) => ({
-    ...board,
-    lists: [...board.lists, { id, title: nextTitle, cards: [], archived: false, archivedAt: null }],
-  }));
+  return updateBoard(state, boardId, (board) =>
+    logBoardActivity(
+      {
+        ...board,
+        lists: [
+          ...board.lists,
+          {
+            id,
+            title: nextTitle,
+            ...defaultListFields(),
+            cards: [],
+            archived: false,
+            archivedAt: null,
+          },
+        ],
+      },
+      'list-added',
+      `added list “${nextTitle}”`,
+    ),
+  );
 }
 
 export function renameList(
@@ -665,8 +1016,10 @@ export function renameList(
 /** Permanently removes a list and its cards. */
 export function deleteList(state: KandoState, boardId: string, listId: string): KandoState {
   return updateBoard(state, boardId, (board) => {
+    const target = board.lists.find((list) => list.id === listId);
+    if (!target) return board;
     const lists = board.lists.filter((list) => list.id !== listId);
-    return lists.length === board.lists.length ? board : { ...board, lists };
+    return logBoardActivity({ ...board, lists }, 'list-removed', `removed list “${target.title}”`);
   });
 }
 
@@ -674,18 +1027,24 @@ export function archiveList(
   state: KandoState,
   boardId: string,
   listId: string,
-  _author: string = 'You',
+  author: string = 'You',
   now: Date = new Date(),
 ): KandoState {
   return updateBoard(state, boardId, (board) => {
     const target = board.lists.find((list) => list.id === listId);
     if (!target || target.archived) return board;
-    return {
-      ...board,
-      lists: board.lists.map((list) =>
-        list.id === listId ? { ...list, archived: true, archivedAt: now.toISOString() } : list,
-      ),
-    };
+    return logBoardActivity(
+      {
+        ...board,
+        lists: board.lists.map((list) =>
+          list.id === listId ? { ...list, archived: true, archivedAt: now.toISOString() } : list,
+        ),
+      },
+      'list-archived',
+      `archived list “${target.title}”`,
+      author,
+      now,
+    );
   });
 }
 
@@ -783,6 +1142,7 @@ export function addCard(
       startDate: null,
       dueDate: null,
       dueDone: false,
+      ...defaultCardFields(),
       checklists: [],
       comments: [],
       attachments: [],
@@ -804,7 +1164,13 @@ export function addCard(
     const lists = board.lists.map((list, index) =>
       index === listIndex ? { ...list, cards: [...list.cards, card] } : list,
     );
-    return { ...board, lists };
+    return logBoardActivity(
+      { ...board, lists },
+      'card-added',
+      `added card “${nextTitle}” to “${board.lists[listIndex].title}”`,
+      author,
+      now,
+    );
   });
 }
 
@@ -816,7 +1182,7 @@ export function updateCard(
   author: string = 'You',
   now: Date = new Date(),
 ): KandoState {
-  return mutateCard(state, boardId, cardId, (card, board) => {
+  const nextState = mutateCard(state, boardId, cardId, (card, board) => {
     let changed = false;
     const next: Card = { ...card };
     const logs: Array<[string, string]> = [];
@@ -934,9 +1300,169 @@ export function updateCard(
       }
     }
 
+    if (patch.priority !== undefined && patch.priority !== next.priority) {
+      const priorities: Priority[] = ['none', 'low', 'medium', 'high', 'urgent'];
+      if (priorities.includes(patch.priority)) {
+        next.priority = patch.priority;
+        changed = true;
+        logs.push(['priority', `set priority to ${patch.priority}`]);
+      }
+    }
+
+    if (patch.customFields !== undefined) {
+      const cleaned: Record<string, CustomFieldValue> = {};
+      for (const field of board.customFields) {
+        const incoming = patch.customFields[field.id];
+        if (incoming !== undefined) {
+          if (incoming !== null && incoming !== '') cleaned[field.id] = incoming;
+        } else if (next.customFields[field.id] !== undefined) {
+          cleaned[field.id] = next.customFields[field.id];
+        }
+      }
+      if (JSON.stringify(cleaned) !== JSON.stringify(next.customFields)) {
+        next.customFields = cleaned;
+        changed = true;
+        logs.push(['fields', 'updated custom fields']);
+      }
+    }
+
+    if (patch.recurrence !== undefined) {
+      const frequency = patch.recurrence.frequency;
+      const endDate =
+        patch.recurrence.endDate && isValidISODate(patch.recurrence.endDate)
+          ? patch.recurrence.endDate
+          : null;
+      if (frequency !== next.recurrence.frequency || endDate !== next.recurrence.endDate) {
+        next.recurrence = { frequency, endDate };
+        changed = true;
+        logs.push([
+          'recurrence',
+          frequency === 'none' ? 'stopped repeating' : `set this card to repeat ${frequency}`,
+        ]);
+      }
+    }
+
     if (!changed) return card;
     next.updatedAt = nextIso(card.updatedAt);
     return appendActivities(next, logs, author, now);
+  });
+  if (nextState === state) return state;
+  if (patch.dueDone === true) {
+    const updated = findCard(nextState, boardId, cardId);
+    if (updated && updated.dueDone && updated.recurrence.frequency !== 'none') {
+      return spawnRecurringCopy(nextState, boardId, cardId, author, now);
+    }
+  }
+  return nextState;
+}
+
+/**
+ * Creates the next copy of a recurring card with the next due date and reset
+ * checklists, then stops the source card from repeating.
+ */
+export function spawnRecurringCopy(
+  state: KandoState,
+  boardId: string,
+  cardId: string,
+  author: string = 'You',
+  now: Date = new Date(),
+  targetListId?: string,
+): KandoState {
+  const board = state.boards.find((item) => item.id === boardId);
+  if (!board) return state;
+  const location = locateCard(board, cardId);
+  if (!location) return state;
+  const source = location.card;
+  const nextDue = nextRecurrenceDueDate(source);
+  if (!nextDue) {
+    if (source.recurrence.frequency === 'none') return state;
+    return updateBoard(state, boardId, (current) => ({
+      ...current,
+      lists: current.lists.map((list) =>
+        list.id === location.list.id
+          ? {
+              ...list,
+              cards: list.cards.map((card) =>
+                card.id === cardId
+                  ? { ...card, recurrence: { ...card.recurrence, frequency: 'none' as const } }
+                  : card,
+              ),
+            }
+          : list,
+      ),
+    }));
+  }
+  const iso = now.toISOString();
+  const copy: Card = {
+    ...source,
+    id: makeId('card'),
+    startDate: null,
+    dueDate: nextDue,
+    dueDone: false,
+    checklists: source.checklists.map((checklist) => ({
+      ...checklist,
+      id: makeId('checklist'),
+      items: checklist.items.map((item) => ({ ...item, id: makeId('item'), done: false })),
+    })),
+    comments: [],
+    attachments: [],
+    links: [],
+    parentId: null,
+    subtaskDone: false,
+    votes: [],
+    watchers: [],
+    customFields: { ...source.customFields },
+    recurrence: { ...source.recurrence },
+    time: {
+      estimateMinutes: source.time.estimateMinutes,
+      trackedMinutes: 0,
+      timerStartedAt: null,
+    },
+    activity: [
+      {
+        id: makeId('activity'),
+        type: 'created',
+        message: 'created the next repeating card',
+        author: cleanAuthor(author),
+        createdAt: iso,
+      },
+    ],
+    archived: false,
+    archivedAt: null,
+    createdAt: iso,
+    updatedAt: iso,
+  };
+  const destinationListId = targetListId ?? location.list.id;
+  return updateBoard(state, boardId, (current) => {
+    const lists = current.lists.map((list) => {
+      let cards = list.cards;
+      if (list.id === location.list.id) {
+        cards = cards.map((card) =>
+          card.id === cardId
+            ? {
+                ...card,
+                recurrence: { ...card.recurrence, frequency: 'none' as const },
+                updatedAt: nextIso(card.updatedAt),
+              }
+            : card,
+        );
+      }
+      if (list.id === destinationListId) {
+        const visible = cards.filter((card) => !card.archived);
+        const archived = cards.filter((card) => card.archived);
+        const index = visible.findIndex((card) => card.id === cardId);
+        const insertAt = index >= 0 ? index + 1 : visible.length;
+        cards = [...visible.slice(0, insertAt), copy, ...visible.slice(insertAt), ...archived];
+      }
+      return { ...list, cards };
+    });
+    return logBoardActivity(
+      { ...current, lists },
+      'card-recurring',
+      `created the next repeating card “${copy.title}” for ${nextDue}`,
+      author,
+      now,
+    );
   });
 }
 
@@ -950,7 +1476,11 @@ export function deleteCard(state: KandoState, boardId: string, cardId: string): 
         ? { ...list, cards: list.cards.filter((card) => card.id !== cardId) }
         : list,
     );
-    return { ...board, lists };
+    return logBoardActivity(
+      { ...board, lists },
+      'card-deleted',
+      `deleted card “${location.card.title}”`,
+    );
   });
 }
 
@@ -982,7 +1512,13 @@ export function archiveCard(
         ? { ...list, cards: [...list.cards.filter((card) => card.id !== cardId), next] }
         : list,
     );
-    return { ...board, lists };
+    return logBoardActivity(
+      { ...board, lists },
+      'card-archived',
+      `archived card “${location.card.title}”`,
+      author,
+      now,
+    );
   });
 }
 
@@ -1018,7 +1554,8 @@ export function moveCard(
   author: string = 'You',
   now: Date = new Date(),
 ): KandoState {
-  return updateBoard(state, boardId, (board) => {
+  let recurringSourceListId: string | null = null;
+  const nextState = updateBoard(state, boardId, (board) => {
     const location = locateCard(board, cardId);
     if (!location || location.card.archived) return board;
     const targetListIndex = board.lists.findIndex((list) => list.id === targetListId);
@@ -1034,7 +1571,7 @@ export function moveCard(
       if (finalIndex === visibleIndex) return board;
       const nextCards = [...reorder(visible, visibleIndex, finalIndex), ...archived];
       const lists = board.lists.map((list, index) =>
-        index === location.listIndex ? { ...list, cards: nextCards } : list,
+        index === location.listIndex ? { ...list, cards: nextCards, sort: null } : list,
       );
       return { ...board, lists };
     }
@@ -1061,12 +1598,26 @@ export function moveCard(
     ];
 
     const lists = board.lists.map((list, index) => {
-      if (index === location.listIndex) return { ...list, cards: sourceCards };
-      if (index === targetListIndex) return { ...list, cards: nextTargetCards };
+      if (index === location.listIndex) return { ...list, cards: sourceCards, sort: null };
+      if (index === targetListIndex) return { ...list, cards: nextTargetCards, sort: null };
       return list;
     });
-    return { ...board, lists };
+    if (targetList.isDoneList && movedCard.recurrence.frequency !== 'none') {
+      recurringSourceListId = location.list.id;
+    }
+    return logBoardActivity(
+      { ...board, lists },
+      'card-moved',
+      `moved “${location.card.title}” from “${location.list.title}” to “${targetList.title}”`,
+      author,
+      now,
+    );
   });
+  if (nextState === state) return state;
+  if (recurringSourceListId) {
+    return spawnRecurringCopy(nextState, boardId, cardId, author, now, recurringSourceListId);
+  }
+  return nextState;
 }
 
 /** Keyboard-friendly card moves: up/down inside a list, left/right across lists. */
@@ -1130,7 +1681,13 @@ export function duplicateCard(
       const cards = [...visible.slice(0, insertAt), copy, ...visible.slice(insertAt), ...archived];
       return { ...list, cards };
     });
-    return { ...board, lists };
+    return logBoardActivity(
+      { ...board, lists },
+      'card-duplicated',
+      `duplicated card “${location.card.title}”`,
+      author,
+      now,
+    );
   });
 }
 
@@ -1185,6 +1742,21 @@ export function moveCardToBoard(
     return mapped;
   };
 
+  const mapCustomFields = (): Record<string, CustomFieldValue> => {
+    const mapped: Record<string, CustomFieldValue> = {};
+    for (const targetField of targetBoard.customFields) {
+      const sourceField =
+        sourceBoard.customFields.find((field) => field.id === targetField.id) ??
+        sourceBoard.customFields.find(
+          (field) => field.name.toLowerCase() === targetField.name.toLowerCase(),
+        );
+      if (!sourceField) continue;
+      const value = sourceLocation.card.customFields[sourceField.id];
+      if (value !== undefined && value !== null && value !== '') mapped[targetField.id] = value;
+    }
+    return mapped;
+  };
+
   const moved = cloneCard(sourceLocation.card, {
     now,
     author,
@@ -1192,36 +1764,49 @@ export function moveCardToBoard(
   });
   moved.labels = mapLabels(sourceLocation.card.labels);
   moved.members = mapMembers(sourceLocation.card.members);
+  moved.customFields = mapCustomFields();
 
   const boards = state.boards.map((board) => {
     if (board.id === sourceBoardId) {
-      return {
-        ...board,
-        lists: board.lists.map((list) =>
-          list.id === sourceLocation.list.id
-            ? { ...list, cards: list.cards.filter((card) => card.id !== cardId) }
-            : list,
-        ),
-        updatedAt: nextIso(board.updatedAt),
-      };
+      return logBoardActivity(
+        {
+          ...board,
+          lists: board.lists.map((list) =>
+            list.id === sourceLocation.list.id
+              ? { ...list, cards: list.cards.filter((card) => card.id !== cardId) }
+              : list,
+          ),
+          updatedAt: nextIso(board.updatedAt),
+        },
+        'card-moved-out',
+        `moved “${sourceLocation.card.title}” to board “${targetBoard.title}”`,
+        author,
+        now,
+      );
     }
     if (board.id === targetBoardId) {
-      return {
-        ...board,
-        lists: board.lists.map((list) =>
-          list.id === targetListId
-            ? {
-                ...list,
-                cards: [
-                  ...list.cards.filter((card) => !card.archived),
-                  moved,
-                  ...list.cards.filter((card) => card.archived),
-                ],
-              }
-            : list,
-        ),
-        updatedAt: nextIso(board.updatedAt),
-      };
+      return logBoardActivity(
+        {
+          ...board,
+          lists: board.lists.map((list) =>
+            list.id === targetListId
+              ? {
+                  ...list,
+                  cards: [
+                    ...list.cards.filter((card) => !card.archived),
+                    moved,
+                    ...list.cards.filter((card) => card.archived),
+                  ],
+                }
+              : list,
+          ),
+          updatedAt: nextIso(board.updatedAt),
+        },
+        'card-moved-in',
+        `moved “${sourceLocation.card.title}” from board “${sourceBoard.title}”`,
+        author,
+        now,
+      );
     }
     return board;
   });
@@ -1672,8 +2257,39 @@ export function deleteAttachment(
 export function setDisplayName(state: KandoState, name: string): KandoState {
   const nextName = name.trim() || 'You';
   if (nextName === state.settings.displayName) return state;
+  const oldLower = state.settings.displayName.trim().toLowerCase();
+  const targetIds = new Set<string>();
+  const workspaces = state.workspaces.map((workspace) => {
+    const target =
+      workspace.members.find((member) => member.name.trim().toLowerCase() === oldLower) ??
+      workspace.members.find((member) => member.role === 'Admin');
+    if (!target) return workspace;
+    targetIds.add(target.id);
+    return {
+      ...workspace,
+      members: workspace.members.map((member) =>
+        member.id === target.id
+          ? { ...member, name: nextName, initials: makeInitials(nextName) }
+          : member,
+      ),
+    };
+  });
+  const boards = state.boards.map((board) =>
+    board.members.some((member) => targetIds.has(member.id))
+      ? {
+          ...board,
+          members: board.members.map((member) =>
+            targetIds.has(member.id)
+              ? { ...member, name: nextName, initials: makeInitials(nextName) }
+              : member,
+          ),
+        }
+      : board,
+  );
   return {
     ...state,
+    workspaces,
+    boards,
     settings: { ...state.settings, displayName: nextName },
     updatedAt: nextIso(state.updatedAt),
   };

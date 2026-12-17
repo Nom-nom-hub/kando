@@ -2,12 +2,40 @@
 
 ## What it is
 
-Kando is a free, local-first, single-user kanban app for the browser. It gives one person a calm place to plan projects, move work forward, and see what needs attention next. It has its own name, brand, wording, illustrations, and warm light theme, plus an optional dark theme. It does not use Atlassian or Trello names, logos, assets, fonts, copy, or colours.
+Kando is a free, local-first project-management workspace for the browser. It gives one person a calm place to plan projects, move work forward, and see what needs attention next, and is planned to grow into a self-hosted team server later. This stage keeps everything local. It has its own name, brand, wording, illustrations, and warm light theme, plus an optional dark theme. It does not use Atlassian or Trello names, logos, assets, fonts, copy, or colours.
 
 ## What is included
 
+### Workspaces, members and collections
+- **Workspace switcher** in the header: switch between workspaces, create a new one, and open workspace settings. Each workspace keeps its own boards, collections, members, and default board background.
+- **Create, rename, duplicate, archive, and delete** workspaces. Delete asks for confirmation and warns when the workspace still has boards.
+- **Workspace members**: name, colour, initials avatar, optional local email label, and a role label (Admin, Member, Observer, Guest). The current user (You) is Admin. Roles and emails are local labels only for now.
+- **Board permissions**: each board stores a permission list mapping workspace members to Admin, Member, Observer, or Guest access. Board members are picked from workspace members.
+- **View as**: Settings and workspace settings let you preview the app as another workspace member. If that member is Observer or Guest on a board (or has no access), the board shows a clear read-only banner and hides editing controls.
+- **Collections**: create named collections in workspace settings, move boards into them from the board actions menu, and collapse or expand collection sections on the workspace home. Toggle **All boards** / **By collection**.
+- **Recently viewed boards** on the workspace home, with one-click return to the last boards you opened.
+
+### Local-pro board features
+- **Board info** in the header: description and visibility label (Private, Workspace, Public link) with a note that real sharing arrives with the team server.
+- **Board activity** panel from the board menu: records board created or renamed, list and card adds, moves and archives, member, label, permission, and custom field changes.
+- **Priority** on cards: None, Low, Medium, High, or Urgent, with a badge on the card front, a control in card detail, a filter option, and a column in List view.
+- **Custom fields** per board: text, number, date, dropdown with options, or checkbox. Managed in board settings, edited in card detail, shown as chips on the card front, filterable on the filter bar, and shown in List view. Deleting a field removes its values after confirmation.
+- **Card templates**: **Save as template** from card detail or the card menu. **From template** appears in each list's add-card menu and in the add-card and quick-capture dialogs. Templates keep title, description, labels, priority, checklists, and custom field defaults, and can be managed or deleted in board settings.
+- **Recurring cards**: repeat None, Daily, Weekdays, Weekly, or Monthly with an optional end date. Ticking the due date done or moving the card into a list marked as a Done list creates the next copy with the next due date, resets checklist ticks, and shows a repeat icon on the card.
+- **Card links**: Related, Blocking, and Blocked by links added with a `#` search picker in card detail. Linked cards are listed on the card. Blocked cards show a red badge on the front, cards that block others show a warning badge, and moving a card that blocks others opens a warning dialog.
+- **Subtasks**: **Add subtask** creates a real child card in the same board and links it to the parent. Tick a subtask to complete it (it moves to the Done list if one exists, otherwise it is marked done). Parent cards show a progress bar on the front, and card detail lists subtasks with progress.
+- **Voting and watching**: toggle a vote with a count and toggle watching with an eye marker, shown in card detail and on the card front.
+- **Time tracking**: optional estimate in hours, Start/Stop timer, and manual add minutes. Card detail shows tracked time against the estimate with a progress bar; the card front shows an amber overtime badge when tracked time passes the estimate.
+- **Bulk edit**: checkboxes in List view, or **Select** mode or `Ctrl/Cmd+click` in Board view. The bulk bar moves cards, adds or removes labels, assigns members, sets priority, archives, or deletes the selection, with undo.
+- **Saved filters and search**: the filter bar has **Save this filter**; saved filters persist per board and can be applied or deleted from the **Saved filters** dropdown. Search covers titles, descriptions, comments, and attachment file names, highlights matches, and shows which field matched.
+- **List upgrades**: inline list description from the list menu, optional WIP limit with an amber warning when over, collapse/expand with the card count kept, and one-time sorting by due date, priority, title, or created date with a visible “sorted” state. Manual drag still works.
+- **My Cards**: a workspace-level page listing cards assigned to the chosen member (defaults to the View as member) across boards, grouped by Overdue, Today, Next 7 days, Later, and No date. Each card jumps straight to it, and a member selector and board filter narrow the list.
+
 ### Workspace home
 - Boards shown as cards with a cover, title, description, list and card counts, and a starred flag.
+- Boards grouped into collapsible collection sections, with a toggle for All boards or By collection.
+- Recently viewed boards row.
+- My cards button and workspace switcher in the header.
 - Create a board with a title, optional short description, and one of 12 backgrounds: Sunset Clay, Quiet Grove, Soft Iris, Golden Hour, Sea Glass, Rose Quartz, Midnight Ink, Lime Meadow, Violet Dusk, Deep Lagoon, Warm Sand, and Linen Texture.
 - **New from template** opens a gallery of six ready boards: **Kanban**, **Sprint**, **Weekly planner**, **Content calendar**, **Job hunt**, and **Trip plan**. Each comes with realistic lists, cards, labels, checklists, and relative due dates.
 - Rename a board inline, change its cover, star or unstar it, duplicate it, export its cards as CSV, archive it, and delete it with confirmation.
@@ -65,7 +93,7 @@ Kando is a free, local-first, single-user kanban app for the browser. It gives o
 - Undo and redo cover every edit: adds, moves, renames, deletes, checklist ticks, archive and restore, imports, and so on.
 - Toolbar buttons show a short label of what will be undone or redone. `Ctrl/Cmd+Z` undoes; `Ctrl/Cmd+Shift+Z` or `Ctrl+Y` redoes.
 - Deleting, archiving, clearing, and similar actions also show a toast with Undo.
-- **Command palette**: `Ctrl/Cmd+K` opens a searchable menu for creating cards, lists, and boards, switching boards, switching views, opening settings, toggling theme and density, exporting, and more.
+- **Command palette**: `Ctrl/Cmd+K` opens a searchable menu for creating cards, lists, and boards, switching boards, switching views, opening settings, toggling theme and density, exporting, and more. Local-pro additions include opening My Cards, opening workspace settings, creating a new workspace, opening the workspace archive, and starting a new board from a template.
 - **Shortcut sheet**: `?` opens the full list.
 - Shortcuts: `N` new card in the focused list, `L` new list, `/` focus search, `Q` quick capture, `1`–`4` switch Board/List/Calendar/Archive views, `Esc` closes, `Enter` saves or opens, `Space` picks up or drops with the keyboard.
 - Shortcuts do not fire while typing in a field or while a modal is open.
@@ -111,18 +139,29 @@ Kando is a free, local-first, single-user kanban app for the browser. It gives o
 - **Mark**: custom K tile with an ember dot.
 - **Backgrounds**: 12 options with original abstract SVG art (sun, peaks, orbit, arch, tide, bloom, grid, dunes), plus a linen texture.
 - **Labels**: Coral, Amber, Lime, Fern, Teal, Sky, Iris, Rose as the default set, editable per board.
-- **Sample workspace**: Product launch (starred), Studio ops, and Reading shelf, with realistic cards, checklists, labels, members, due dates, comments, and activity.
+- **Sample workspace**: one workspace named My workspace with three collections (Product, Studio, Personal) and four members (You Admin, Mira, Sam, Riley Observer). Product launch (starred) includes priority, custom fields (Effort, Channel, Ready for review), a Launch checklist template, a saved High priority filter, subtasks, blocking links, and a WIP limit; Studio ops includes a Done list and a monthly recurring card; Reading shelf completes the set.
 
 ## Limits and out of scope
 
-- Single user only. There are no accounts, login, sharing, collaboration, or sync between devices or browser profiles.
+- Local-first and single-device. Workspaces, members, roles, permissions, email labels, votes, watch state, and visibility labels are stored only in this browser. They are labels and local UI rules, not server-enforced access control.
+- **View as** changes the local UI: Observer and Guest members get a read-only banner and hidden editing controls. This is a preview for one local person, not sign-in or authentication.
+- **Public link** visibility is a stored label only. Sharing links, accounts, a team server, and real-time collaboration arrive in a later stage.
+- Automation, dashboards, timeline, and reports are not part of this stage.
+- Recurrence has no background scheduler: the next copy is created when the due date is ticked done or the card is moved into a Done list while the app is open. Monthly recurrence clamps to the last day of shorter months.
+- Link cycle prevention stops a card from blocking itself directly or through a chain of Blocking/Blocked by links. Related links are informational and do not block moves.
+- Time tracking uses the browser clock while the card is open; totals are saved when a timer stops or minutes are added manually. There is no background timer.
+- Subtask completion moves the child card to the first list marked as a Done list; without one, the child card's due-done state is ticked instead.
+- Recurrence copies keep the title, description, labels, members, checklists (with ticks reset), custom fields, priority, repeat setting, and estimate. Comments, attachments, links, votes, watchers, tracked time, and parent/subtask links are cleared on the copy. The source card's repeat setting is cleared once the next copy is created.
+- Custom fields are per board; values for fields that do not exist on a target board are dropped when moving a card. Templates belong to one board.
+- Saved filters are stored per board. Search matches titles, descriptions, comments, and attachment names only; it does not match checklist items or custom field values.
+- My Cards uses the selected member and active workspace only; it does not aggregate across workspaces.
 - Cross-tab sync works between tabs in the same browser profile through `BroadcastChannel` and storage events; it is not a server sync.
 - Data stays in this browser profile. Clearing site data removes it. Export a JSON backup first if you want a copy.
 - Attachments and uploaded covers are stored as data URLs in IndexedDB. Each file is capped at 10 MB; total workspace size is limited by the browser's storage quota.
 - Markdown supports bold, italic, headings, bullet and numbered lists, links, inline code, and fenced code blocks. Raw HTML is escaped and only http, https, mailto, and relative links are allowed. Tables, images, and task lists are not rendered.
 - Comments can be edited and deleted by the local user; there are no threaded replies or mentions.
 - Labels and members are per board. Moving a card to another board maps labels and members by id or matching name, and drops ones that do not exist on the target board.
-- Due dates are dates only, with no times, reminders, or notifications.
-- Search is a simple case-insensitive text match on titles and descriptions; filters are per board and reset when you leave the board.
+- Due dates are dates only, with no times, reminders, or notifications. Recurrence uses date-only arithmetic on due dates.
+- Search matches titles, descriptions, comments, and attachment file names (case-insensitive) and highlights matches. Filters are per board and reset when you leave the board; saved filters persist per board in local state.
 - Offline support and install apply to the production build after the first online load. The dev server does not register the service worker.
 - Tested in Chromium. Other modern browsers should work but were not verified.

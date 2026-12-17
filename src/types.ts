@@ -22,6 +22,22 @@ export type Density = 'comfortable' | 'compact';
 
 export type DueFilter = 'any' | 'overdue' | 'soon' | 'none' | 'week';
 
+export type WorkspaceRole = 'Admin' | 'Member' | 'Observer' | 'Guest';
+
+export type BoardRole = 'admin' | 'member' | 'observer' | 'guest';
+
+export type BoardVisibility = 'private' | 'workspace' | 'public';
+
+export type Priority = 'none' | 'low' | 'medium' | 'high' | 'urgent';
+
+export type RecurrenceFrequency = 'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly';
+
+export type CustomFieldType = 'text' | 'number' | 'date' | 'dropdown' | 'checkbox';
+
+export type CardLinkType = 'related' | 'blocking' | 'blocked_by';
+
+export type ListSortKey = 'due' | 'priority' | 'title' | 'created';
+
 export interface LabelDef {
   id: string;
   name: string;
@@ -34,6 +50,30 @@ export interface Member {
   name: string;
   color: string;
   initials: string;
+}
+
+export interface WorkspaceMember extends Member {
+  email: string;
+  role: WorkspaceRole;
+}
+
+export interface Collection {
+  id: string;
+  name: string;
+  boardIds: string[];
+}
+
+export interface Workspace {
+  id: string;
+  name: string;
+  description: string;
+  defaultBackground: BackgroundId;
+  members: WorkspaceMember[];
+  collections: Collection[];
+  archived: boolean;
+  archivedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ChecklistItem {
@@ -82,6 +122,64 @@ export interface ActivityEntry {
   createdAt: string;
 }
 
+export interface CustomField {
+  id: string;
+  name: string;
+  type: CustomFieldType;
+  /** Choices for a dropdown field. */
+  options: string[];
+}
+
+export type CustomFieldValue = string | number | boolean | null;
+
+export interface CardTemplateChecklist {
+  title: string;
+  items: string[];
+}
+
+export interface CardTemplate {
+  id: string;
+  name: string;
+  title: string;
+  description: string;
+  labels: string[];
+  priority: Priority;
+  checklists: CardTemplateChecklist[];
+  customFields: Record<string, CustomFieldValue>;
+  createdAt: string;
+}
+
+export interface SavedFilter {
+  id: string;
+  name: string;
+  filters: BoardFilters;
+  createdAt: string;
+}
+
+export interface BoardPermissions {
+  /** Workspace member id -> board role. Members without an entry have no access. */
+  roles: Record<string, BoardRole>;
+}
+
+export interface CardLink {
+  id: string;
+  type: CardLinkType;
+  cardId: string;
+}
+
+export interface Recurrence {
+  frequency: RecurrenceFrequency;
+  /** Local date YYYY-MM-DD after which no new copies are made. */
+  endDate: string | null;
+}
+
+export interface TimeTracking {
+  estimateMinutes: number | null;
+  trackedMinutes: number;
+  /** ISO timestamp while the timer runs, otherwise null. */
+  timerStartedAt: string | null;
+}
+
 export interface Card {
   id: string;
   title: string;
@@ -94,6 +192,19 @@ export interface Card {
   /** Local date in YYYY-MM-DD form, or null when no date is set. */
   dueDate: string | null;
   dueDone: boolean;
+  priority: Priority;
+  customFields: Record<string, CustomFieldValue>;
+  recurrence: Recurrence;
+  links: CardLink[];
+  /** Parent card id when this card is a subtask. */
+  parentId: string | null;
+  /** Completion flag used when a board has no Done list. */
+  subtaskDone: boolean;
+  /** Voter keys (viewer member id or local display name). */
+  votes: string[];
+  /** Watcher keys (viewer member id or local display name). */
+  watchers: string[];
+  time: TimeTracking;
   checklists: Checklist[];
   comments: CardComment[];
   attachments: Attachment[];
@@ -108,6 +219,13 @@ export interface Card {
 export interface BoardList {
   id: string;
   title: string;
+  description: string;
+  wipLimit: number | null;
+  collapsed: boolean;
+  /** Cards moved here count as done and trigger recurring cards. */
+  isDoneList: boolean;
+  /** Last one-time sort applied to this list, or null for manual order. */
+  sort: ListSortKey | null;
   cards: Card[];
   archived: boolean;
   archivedAt: string | null;
@@ -115,12 +233,20 @@ export interface BoardList {
 
 export interface Board {
   id: string;
+  workspaceId: string;
+  collectionId: string | null;
   title: string;
   description: string;
+  visibility: BoardVisibility;
   background: BackgroundId;
   starred: boolean;
   labels: LabelDef[];
   members: Member[];
+  permissions: BoardPermissions;
+  customFields: CustomField[];
+  cardTemplates: CardTemplate[];
+  savedFilters: SavedFilter[];
+  activity: ActivityEntry[];
   lists: BoardList[];
   view: BoardViewMode;
   archived: boolean;
@@ -137,10 +263,15 @@ export interface Appearance {
 export interface Settings {
   displayName: string;
   appearance: Appearance;
+  /** Workspace member id used for the read-only "View as" preview, or null. */
+  viewAsMemberId: string | null;
 }
 
 export interface KandoState {
-  version: 2;
+  version: 3;
+  workspaces: Workspace[];
+  activeWorkspaceId: string;
+  recentBoardIds: string[];
   boards: Board[];
   settings: Settings;
   updatedAt: string;
@@ -151,6 +282,9 @@ export interface BoardFilters {
   members: string[];
   due: DueFilter;
   text: string;
+  priority: Priority | 'any';
+  /** Custom field id -> filter value. */
+  custom: Record<string, string>;
 }
 
 export interface CardLocation {
@@ -163,7 +297,17 @@ export interface CardLocation {
 export type CardPatch = Partial<
   Pick<
     Card,
-    'title' | 'description' | 'labels' | 'members' | 'startDate' | 'dueDate' | 'dueDone' | 'cover'
+    | 'title'
+    | 'description'
+    | 'labels'
+    | 'members'
+    | 'startDate'
+    | 'dueDate'
+    | 'dueDone'
+    | 'cover'
+    | 'priority'
+    | 'customFields'
+    | 'recurrence'
   >
 >;
 
@@ -175,6 +319,7 @@ export interface CardSearchResult {
   cardId: string;
   cardTitle: string;
   snippet: string;
+  matchField: 'title' | 'description' | 'comment' | 'attachment';
 }
 
 export interface DigestCard {

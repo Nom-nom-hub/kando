@@ -13,11 +13,41 @@ import {
 import { clearWorkspace, isValidState, loadWorkspace, saveWorkspace } from './storage';
 
 function emptyState(): KandoState {
+  const nowIso = new Date().toISOString();
   return {
-    version: 2,
+    version: 3,
+    workspaces: [
+      {
+        id: 'workspace-default',
+        name: 'My workspace',
+        description: '',
+        defaultBackground: 'sunset',
+        members: [
+          {
+            id: 'member-you',
+            name: 'You',
+            color: '#2F6B55',
+            initials: 'YO',
+            email: '',
+            role: 'Admin',
+          },
+        ],
+        collections: [],
+        archived: false,
+        archivedAt: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ],
+    activeWorkspaceId: 'workspace-default',
+    recentBoardIds: [],
     boards: [],
-    settings: { displayName: 'You', appearance: { theme: 'light', density: 'comfortable' } },
-    updatedAt: new Date().toISOString(),
+    settings: {
+      displayName: 'You',
+      appearance: { theme: 'light', density: 'comfortable' },
+      viewAsMemberId: null,
+    },
+    updatedAt: nowIso,
   };
 }
 
@@ -94,7 +124,8 @@ describe('workspace persistence', () => {
 
   it('validates stored shapes defensively', () => {
     expect(isValidState(null)).toBe(false);
-    expect(isValidState({ version: 3, boards: [], settings: { displayName: 'You' } })).toBe(false);
+    expect(isValidState({ version: 3, boards: [], settings: { displayName: 'You' } })).toBe(true);
+    expect(isValidState({ version: 9, boards: [], settings: { displayName: 'You' } })).toBe(false);
     expect(isValidState({ version: 2, boards: 'nope', settings: { displayName: 'You' } })).toBe(
       false,
     );
@@ -141,10 +172,13 @@ describe('workspace persistence', () => {
     // Write the legacy record directly through the same store.
     await saveWorkspace(legacy as unknown as KandoState);
     const loaded = await loadWorkspace();
-    expect(loaded?.version).toBe(2);
+    expect(loaded?.version).toBe(3);
+    expect(loaded?.workspaces[0].name).toBe('My workspace');
+    expect(loaded?.boards[0].workspaceId).toBe(loaded?.workspaces[0].id);
     expect(loaded?.settings).toEqual({
       displayName: 'Teck',
       appearance: { theme: 'light', density: 'comfortable' },
+      viewAsMemberId: null,
     });
     const board = loaded!.boards[0];
     expect(board.labels).toHaveLength(8);

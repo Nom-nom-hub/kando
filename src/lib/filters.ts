@@ -1,4 +1,5 @@
-import type { Board, BoardFilters, Card, DueFilter } from '../types';
+import type { Board, BoardFilters, Card, DueFilter, Priority } from '../types';
+import { matchesCustomFieldFilter } from './customFields';
 import { daysUntil, toISODate } from './date';
 import { markdownToPlainText } from './markdown';
 
@@ -7,6 +8,8 @@ export const EMPTY_FILTERS: BoardFilters = {
   members: [],
   due: 'any',
   text: '',
+  priority: 'any',
+  custom: {},
 };
 
 export function hasActiveFilters(filters: BoardFilters): boolean {
@@ -14,7 +17,9 @@ export function hasActiveFilters(filters: BoardFilters): boolean {
     filters.labels.length > 0 ||
     filters.members.length > 0 ||
     filters.due !== 'any' ||
-    filters.text.trim().length > 0
+    filters.text.trim().length > 0 ||
+    filters.priority !== 'any' ||
+    Object.values(filters.custom).some((value) => value.trim().length > 0)
   );
 }
 
@@ -23,12 +28,14 @@ export function activeFilterCount(filters: BoardFilters): number {
     filters.labels.length +
     filters.members.length +
     (filters.due !== 'any' ? 1 : 0) +
-    (filters.text.trim() ? 1 : 0)
+    (filters.text.trim() ? 1 : 0) +
+    (filters.priority !== 'any' ? 1 : 0) +
+    Object.values(filters.custom).filter((value) => value.trim().length > 0).length
   );
 }
 
 export function clearFilters(): BoardFilters {
-  return { labels: [], members: [], due: 'any', text: '' };
+  return { labels: [], members: [], due: 'any', text: '', priority: 'any', custom: {} };
 }
 
 export function matchesDueFilter(
@@ -47,6 +54,19 @@ export function matchesDueFilter(
   return true;
 }
 
+/** Text searched by the board filter: title, description, comments, attachments, labels, members. */
+export function buildCardHaystack(card: Card, board: Board): string {
+  const labelNames = card.labels
+    .map((id) => board.labels.find((label) => label.id === id)?.name ?? '')
+    .join(' ');
+  const memberNames = card.members
+    .map((id) => board.members.find((member) => member.id === id)?.name ?? '')
+    .join(' ');
+  const comments = card.comments.map((comment) => comment.text).join(' ');
+  const attachments = card.attachments.map((file) => file.name).join(' ');
+  return `${card.title} ${markdownToPlainText(card.description)} ${comments} ${attachments} ${labelNames} ${memberNames}`.toLowerCase();
+}
+
 export function matchesFilters(
   card: Card,
   board: Board,
@@ -61,27 +81,35 @@ export function matchesFilters(
     return false;
   }
   if (!matchesDueFilter(card, filters.due, now)) return false;
+  if (filters.priority && filters.priority !== 'any' && card.priority !== filters.priority) {
+    return false;
+  }
+  for (const [fieldId, filterValue] of Object.entries(filters.custom ?? {})) {
+    if (!filterValue.trim()) continue;
+    const field = board.customFields.find((item) => item.id === fieldId);
+    if (!field) continue;
+    if (!matchesCustomFieldFilter(field, card.customFields[fieldId], filterValue)) return false;
+  }
 
   const query = filters.text.trim().toLowerCase();
-  if (query) {
-    const labelNames = card.labels
-      .map((id) => board.labels.find((label) => label.id === id)?.name ?? '')
-      .join(' ');
-    const memberNames = card.members
-      .map((id) => board.members.find((member) => member.id === id)?.name ?? '')
-      .join(' ');
-    const haystack = `${card.title} ${markdownToPlainText(card.description)} ${labelNames} ${memberNames}`.toLowerCase();
-    if (!haystack.includes(query)) return false;
-  }
+  if (query && !buildCardHaystack(card, board).includes(query)) return false;
   return true;
 }
 
 export interface FilterChip {
   key: string;
   label: string;
-  kind: 'label' | 'member' | 'due' | 'text';
+  kind: 'label' | 'member' | 'due' | 'text' | 'priority' | 'custom';
   value: string;
 }
+
+const PRIORITY_NAMES: Record<Priority, string> = {
+  none: 'No priority',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  urgent: 'Urgent',
+};
 
 export function describeFilterChips(board: Board, filters: BoardFilters): FilterChip[] {
   const chips: FilterChip[] = [];
@@ -103,6 +131,26 @@ export function describeFilterChips(board: Board, filters: BoardFilters): Filter
     };
     chips.push({ key: `due-${filters.due}`, label: names[filters.due], kind: 'due', value: filters.due });
   }
+  if (filters.priority && filters.priority !== 'any') {
+    chips.push({
+      key: `priority-${filters.priority}`,
+      label: `Priority: ${PRIORITY_NAMES[filters.priority]}`,
+      kind: 'priority',
+      value: filters.priority,
+    });
+  }
+  for (const [fieldId, value] of Object.entries(filters.custom ?? {})) {
+    if (!value.trim()) continue;
+    const field = board.customFields.find((item) => item.id === fieldId);
+    if (!field) continue;
+    const display = field.type === 'checkbox' ? (value === 'true' ? 'Yes' : 'No') : value;
+    chips.push({
+      key: `custom-${fieldId}`,
+      label: `${field.name}: ${display}`,
+      kind: 'custom',
+      value: fieldId,
+    });
+  }
   if (filters.text.trim()) {
     chips.push({ key: 'text', label: `“${filters.text.trim()}”`, kind: 'text', value: filters.text.trim() });
   }
@@ -117,6 +165,12 @@ export function removeFilterChip(filters: BoardFilters, chip: FilterChip): Board
     return { ...filters, members: filters.members.filter((id) => id !== chip.value) };
   }
   if (chip.kind === 'due') return { ...filters, due: 'any' };
+  if (chip.kind === 'priority') return { ...filters, priority: 'any' };
+  if (chip.kind === 'custom') {
+    const custom = { ...filters.custom };
+    delete custom[chip.value];
+    return { ...filters, custom };
+  }
   return { ...filters, text: '' };
 }
 

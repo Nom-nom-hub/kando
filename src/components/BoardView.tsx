@@ -19,10 +19,15 @@ import {
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
 import {
+  Activity,
   Archive,
   CalendarDays,
+  CheckSquare,
   Columns3,
+  Eye,
+  Info,
   List as ListIcon,
+  MoreHorizontal,
   Plus,
   Settings2,
   X,
@@ -49,8 +54,29 @@ import {
   updateCard,
   type MoveDirection,
 } from '../lib/boardState';
+import { formatFullTimestamp, formatTimestamp } from '../lib/date';
 import { clearFilters, hasActiveFilters, matchesFilters } from '../lib/filters';
+import { LIST_SORT_LABELS } from '../lib/listSort';
+import { getBlockingTargets } from '../lib/links';
+import {
+  bulkAddLabel,
+  bulkArchiveCards,
+  bulkAssign,
+  bulkDeleteCards,
+  bulkMoveCards,
+  bulkSetPriority,
+  createCardFromTemplate,
+  deleteSavedFilter,
+  saveBoardFilter,
+  saveCardAsTemplate,
+  setListCollapsed,
+  setListDescription,
+  setListDone,
+  setListWipLimit,
+  sortList,
+} from '../lib/pro';
 import { getArchivedCards, getArchivedLists } from '../lib/views';
+import { ActionMenu, type MenuAction } from './ActionMenu';
 import { BoardArchiveView } from './BoardArchiveView';
 import { BoardArt, EmptyBoardIllustration } from './Brand';
 import { BoardCalendarView } from './BoardCalendarView';
@@ -59,6 +85,7 @@ import { CardModal } from './CardModal';
 import { CardOverlayPreview } from './CardItem';
 import { FilterBar } from './FilterBar';
 import { ListColumn, ListOverlayPreview } from './ListColumn';
+import { ConfirmDialog, Modal } from './Modal';
 
 type ActiveDrag =
   | { type: 'card'; id: string; width: number }
@@ -81,6 +108,9 @@ interface BoardViewProps {
   onFocusList: (listId: string) => void;
   openCardRequest: { cardId: string; nonce: number } | null;
   onOpenCardRequestConsumed: () => void;
+  readOnly: boolean;
+  readOnlyName: string | null;
+  viewerKey: string;
 }
 
 const VIEW_TABS: Array<{ id: BoardViewMode; label: string; icon: typeof Columns3 }> = [
@@ -89,6 +119,12 @@ const VIEW_TABS: Array<{ id: BoardViewMode; label: string; icon: typeof Columns3
   { id: 'calendar', label: 'Calendar', icon: CalendarDays },
   { id: 'archive', label: 'Archive', icon: Archive },
 ];
+
+const VISIBILITY_LABELS: Record<Board['visibility'], string> = {
+  private: 'Private',
+  workspace: 'Workspace',
+  public: 'Public link',
+};
 
 function pointerYFromEvent(event: DragOverEvent): number | null {
   const activator = event.activatorEvent;
@@ -100,6 +136,94 @@ function pointerYFromEvent(event: DragOverEvent): number | null {
     return touchActivator.touches[0].clientY + event.delta.y;
   }
   return null;
+}
+
+function BoardActivityDialog({
+  board,
+  now,
+  onClose,
+}: {
+  board: Board;
+  now: Date;
+  onClose: () => void;
+}) {
+  const entries = [...board.activity].reverse();
+  return (
+    <Modal
+      onClose={onClose}
+      labelledBy="board-activity-title"
+      overlayClassName="max-sm:p-3"
+      panelClassName="max-w-[560px] max-sm:max-h-[94dvh] max-sm:rounded-[24px] sm:max-h-[88dvh]"
+    >
+      <div className="flex min-h-0 flex-col">
+        <div className="flex flex-none items-start justify-between gap-3 px-5 pt-5 sm:px-7 sm:pt-6">
+          <div className="flex items-center gap-3">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-canvas text-ink">
+              <Activity size={19} aria-hidden="true" />
+            </span>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-ember-strong">
+                {board.title}
+              </p>
+              <h2
+                id="board-activity-title"
+                className="font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink"
+              >
+                Board activity
+              </h2>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close board activity"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted transition hover:bg-canvas hover:text-ink"
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="kando-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-4 sm:px-7">
+          {entries.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-ink/10 bg-canvas/40 px-4 py-6 text-center text-sm text-muted">
+              No activity on this board yet.
+            </p>
+          ) : (
+            <ol className="space-y-3" aria-label="Board activity entries">
+              {entries.map((entry) => (
+                <li key={entry.id} className="flex gap-2.5">
+                  <span
+                    className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-ember-strong/70"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-[12.5px] leading-snug text-ink-soft">
+                      <span className="font-bold text-ink">{entry.author}</span> {entry.message}
+                    </p>
+                    <time
+                      dateTime={entry.createdAt}
+                      title={formatFullTimestamp(entry.createdAt)}
+                      className="mt-0.5 block text-[10.5px] font-semibold text-muted"
+                    >
+                      {formatTimestamp(entry.createdAt, now)}
+                    </time>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+        <div className="flex flex-none items-center justify-end border-t border-line/80 px-5 py-4 sm:px-7">
+          <button
+            type="button"
+            onClick={onClose}
+            className="h-11 rounded-full bg-ink px-5 text-sm font-semibold text-paper transition hover:bg-[#2b352f]"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
 }
 
 interface AddListComposerProps {
@@ -268,15 +392,29 @@ export function BoardView({
   onFocusList,
   openCardRequest,
   onOpenCardRequestConsumed,
+  readOnly,
+  readOnlyName,
+  viewerKey,
 }: BoardViewProps) {
   const background = getBackground(board.background);
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
   const [openCardId, setOpenCardId] = useState<string | null>(null);
   const [highlightCardId, setHighlightCardId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [selectMode, setSelectMode] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [pendingMoveWarning, setPendingMoveWarning] = useState<{
+    title: string;
+    targets: string[];
+    apply: () => void;
+  } | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const listCountRef = useRef(board.lists.length);
   const highlightTimerRef = useRef<number | null>(null);
+  const dragBlockedRef = useRef(false);
+  const pendingDropRef = useRef<{ listId: string; index: number } | null>(null);
 
   const activeLists = useMemo(
     () =>
@@ -346,7 +484,7 @@ export function BoardView({
     listCountRef.current = board.lists.length;
   }, [board.lists.length]);
 
-  // Open a card chosen from the inbox digest.
+  // Open a card chosen from the inbox digest or My cards.
   useEffect(() => {
     if (!openCardRequest) return;
     setOpenCardId(openCardRequest.cardId);
@@ -400,22 +538,57 @@ export function BoardView({
     onChange((state) => updateCard(state, board.id, cardId, { title }), 'Rename card');
   };
 
-  const handleShiftCard = (cardId: string, direction: MoveDirection) => {
-    if (direction === 'up' || direction === 'down') {
-      onChange((state) => shiftCard(state, board.id, cardId, direction), `Move card ${direction}`);
+  const toggleSelect = useCallback((cardId: string) => {
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(cardId)) next.delete(cardId);
+      else next.add(cardId);
+      return next;
+    });
+  }, []);
+
+  const toggleSelectAll = useCallback((cardIds: string[]) => {
+    setSelectedIds((previous) => {
+      const all = cardIds.length > 0 && cardIds.every((id) => previous.has(id));
+      return all ? new Set() : new Set(cardIds);
+    });
+  }, []);
+
+  const clearSelection = () => {
+    setSelectedIds(new Set());
+    setSelectMode(false);
+  };
+
+  const guardMove = (cardId: string, apply: () => void) => {
+    const targets = getBlockingTargets(board, cardId).map((card) => card.title);
+    if (targets.length === 0) {
+      apply();
       return;
     }
-    onChange((state) => {
-      const currentBoard = state.boards.find((item) => item.id === board.id);
-      if (!currentBoard) return state;
-      const location = locateCard(currentBoard, cardId);
-      if (!location) return state;
-      const active = currentBoard.lists.filter((list) => !list.archived);
-      const index = active.findIndex((list) => list.id === location.list.id);
-      const target = active[direction === 'left' ? index - 1 : index + 1];
-      if (!target) return state;
-      return moveCard(state, board.id, cardId, target.id, target.cards.length);
-    }, `Move card ${direction}`);
+    const card = locateCard(board, cardId)?.card;
+    setPendingMoveWarning({ title: card?.title ?? 'This card', targets, apply });
+  };
+
+  const handleShiftCard = (cardId: string, direction: MoveDirection) => {
+    if (direction === 'up' || direction === 'down') {
+      guardMove(cardId, () =>
+        onChange((state) => shiftCard(state, board.id, cardId, direction), `Move card ${direction}`),
+      );
+      return;
+    }
+    guardMove(cardId, () =>
+      onChange((state) => {
+        const currentBoard = state.boards.find((item) => item.id === board.id);
+        if (!currentBoard) return state;
+        const location = locateCard(currentBoard, cardId);
+        if (!location) return state;
+        const active = currentBoard.lists.filter((list) => !list.archived);
+        const index = active.findIndex((list) => list.id === location.list.id);
+        const target = active[direction === 'left' ? index - 1 : index + 1];
+        if (!target) return state;
+        return moveCard(state, board.id, cardId, target.id, target.cards.length);
+      }, `Move card ${direction}`),
+    );
   };
 
   const handleShiftList = (listId: string, direction: MoveDirection) => {
@@ -432,17 +605,64 @@ export function BoardView({
     }, `Move list ${direction}`);
   };
 
+  const computeDropTarget = (
+    activeCardId: string,
+    overType: string | undefined,
+    overId: string,
+    overData: Record<string, unknown> | undefined,
+    placeAfter: boolean,
+  ): { listId: string; index: number } | null => {
+    const activeLocation = locateCard(board, activeCardId);
+    if (!activeLocation) return null;
+    if (overType === 'card') {
+      const overLocation = locateCard(board, overId);
+      if (!overLocation) return null;
+      if (activeLocation.list.id === overLocation.list.id) {
+        const rawIndex = overLocation.cardIndex + (placeAfter ? 1 : 0);
+        const targetIndex = Math.max(
+          0,
+          Math.min(
+            rawIndex > activeLocation.cardIndex ? rawIndex - 1 : rawIndex,
+            overLocation.list.cards.length - 1,
+          ),
+        );
+        return { listId: overLocation.list.id, index: targetIndex };
+      }
+      const targetIndex = Math.max(
+        0,
+        Math.min(overLocation.cardIndex + (placeAfter ? 1 : 0), overLocation.list.cards.length),
+      );
+      return { listId: overLocation.list.id, index: targetIndex };
+    }
+    if (overType === 'list') {
+      const targetListId = (overData?.listId as string | undefined) ?? overId;
+      const targetList = board.lists.find((list) => list.id === targetListId);
+      if (!targetList) return null;
+      if (activeLocation.list.id === targetList.id) {
+        return { listId: targetList.id, index: targetList.cards.length - 1 };
+      }
+      return { listId: targetList.id, index: targetList.cards.length };
+    }
+    return null;
+  };
+
   const handleDragStart = (event: DragStartEvent) => {
+    if (readOnly) return;
     const type = event.active.data.current?.type;
     const width = event.active.rect.current.initial?.width ?? 0;
     if (type === 'card') {
-      setActiveDrag({ type: 'card', id: event.active.id as string, width });
+      const id = event.active.id as string;
+      dragBlockedRef.current = getBlockingTargets(board, id).length > 0;
+      pendingDropRef.current = null;
+      setActiveDrag({ type: 'card', id, width });
     } else if (type === 'list') {
+      dragBlockedRef.current = false;
       setActiveDrag({ type: 'list', id: event.active.id as string, width });
     }
   };
 
   const handleDragOver = (event: DragOverEvent) => {
+    if (readOnly) return;
     const { active, over } = event;
     if (!over) return;
     const activeData = active.data.current;
@@ -467,6 +687,21 @@ export function BoardView({
 
     if (activeType !== 'card') return;
     const activeCardId = active.id as string;
+
+    if (dragBlockedRef.current) {
+      const pointerY = pointerYFromEvent(event);
+      const overRect = over.rect;
+      const placeAfter = pointerY !== null && pointerY > overRect.top + overRect.height / 2;
+      const target = computeDropTarget(
+        activeCardId,
+        overType,
+        over.id as string,
+        overData as Record<string, unknown> | undefined,
+        placeAfter,
+      );
+      if (target) pendingDropRef.current = target;
+      return;
+    }
 
     if (overType === 'card') {
       const overCardId = over.id as string;
@@ -506,7 +741,7 @@ export function BoardView({
     }
 
     if (overType === 'list') {
-      const targetListId = overData?.listId as string | undefined;
+      const targetListId = (overData?.listId as string | undefined) ?? (over.id as string);
       if (!targetListId) return;
       onChange((state) => {
         const currentBoard = state.boards.find((item) => item.id === board.id);
@@ -525,11 +760,31 @@ export function BoardView({
     }
   };
 
-  const finishDrag = (_event: DragEndEvent) => {
+  const finishDrag = (event: DragEndEvent) => {
+    const wasBlocked = dragBlockedRef.current;
+    const drop = pendingDropRef.current;
+    dragBlockedRef.current = false;
+    pendingDropRef.current = null;
     setActiveDrag(null);
+    if (wasBlocked && drop) {
+      const cardId = event.active.id as string;
+      const card = locateCard(board, cardId)?.card;
+      const targets = getBlockingTargets(board, cardId).map((item) => item.title);
+      setPendingMoveWarning({
+        title: card?.title ?? 'This card',
+        targets,
+        apply: () =>
+          onChange(
+            (state) => moveCard(state, board.id, cardId, drop.listId, drop.index, displayName),
+            'Move card',
+          ),
+      });
+    }
   };
 
   const cancelDrag = () => {
+    dragBlockedRef.current = false;
+    pendingDropRef.current = null;
     setActiveDrag(null);
   };
 
@@ -548,12 +803,75 @@ export function BoardView({
   }
 
   const openLocation = openCardId ? locateCard(board, openCardId) : null;
+  const selectedCardIds = Array.from(selectedIds);
+  const selectedCount = selectedCardIds.length;
+
+  const boardMenuActions: MenuAction[] = [
+    {
+      label: 'Board activity',
+      icon: <Activity size={15} />,
+      onSelect: () => setActivityOpen(true),
+    },
+    {
+      label: 'Board info',
+      icon: <Info size={15} />,
+      onSelect: () => setInfoOpen(true),
+    },
+    ...(readOnly
+      ? []
+      : [
+          {
+            label: 'Board settings',
+            icon: <Settings2 size={15} />,
+            separatorBefore: true,
+            onSelect: onOpenBoardSettings,
+          },
+        ]),
+  ];
+
+  const bulkLabelActions: MenuAction[] =
+    board.labels.length === 0
+      ? [{ label: 'No labels yet', disabled: true, onSelect: () => undefined }]
+      : board.labels.map((label) => ({
+          label: label.name,
+          onSelect: () => {
+            onChange(
+              (state) => bulkAddLabel(state, board.id, selectedCardIds, label.id, displayName),
+              `Add label ${label.name} to ${selectedCount} cards`,
+            );
+          },
+        }));
+
+  const bulkAssignActions: MenuAction[] =
+    board.members.length === 0
+      ? [{ label: 'No members yet', disabled: true, onSelect: () => undefined }]
+      : board.members.map((member) => ({
+          label: member.name,
+          onSelect: () => {
+            onChange(
+              (state) => bulkAssign(state, board.id, selectedCardIds, member.id, displayName),
+              `Assign ${member.name} to ${selectedCount} cards`,
+            );
+          },
+        }));
 
   const renderBoardCanvas = () => {
     if (activeLists.length === 0) {
       return (
         <div className="kando-scroll relative flex h-full items-center justify-center overflow-y-auto px-4 py-8 sm:px-6">
-          <EmptyBoardState onAddList={handleAddList} />
+          {readOnly ? (
+            <div className="w-full max-w-[460px] rounded-[28px] border border-line bg-surface/95 px-6 py-10 text-center shadow-card">
+              <h2 className="font-display text-[28px] font-semibold tracking-[-0.02em] text-ink">
+                This board has no lists yet.
+              </h2>
+              <p className="mt-2 text-sm text-muted">
+                You are viewing as {readOnlyName ?? 'an observer'}, so lists can only be added by an
+                editor.
+              </p>
+            </div>
+          ) : (
+            <EmptyBoardState onAddList={handleAddList} />
+          )}
         </div>
       );
     }
@@ -596,6 +914,10 @@ export function BoardView({
                   listIndex={index}
                   totalLists={displayLists.length}
                   highlightedCardId={highlightCardId}
+                  readOnly={readOnly}
+                  selectedIds={selectedIds}
+                  selectMode={selectMode}
+                  onToggleSelect={toggleSelect}
                   onOpenCard={handleOpenCard}
                   onRenameList={(listId, title) =>
                     onChange((state) => renameList(state, board.id, listId, title), 'Rename list')
@@ -613,12 +935,24 @@ export function BoardView({
                   onAddCard={(listId, title) =>
                     onChange((state) => addCard(state, board.id, listId, title, undefined, displayName), `Add card “${title}”`)
                   }
+                  onAddCardFromTemplate={(listId, templateId) =>
+                    onChange(
+                      (state) => createCardFromTemplate(state, board.id, listId, templateId, displayName),
+                      'Add card from template',
+                    )
+                  }
                   onRenameCard={handleRenameCard}
                   onDeleteCard={(cardId) =>
                     onChange((state) => deleteCard(state, board.id, cardId), 'Delete card')
                   }
                   onDuplicateCard={(cardId) =>
                     onChange((state) => duplicateCard(state, board.id, cardId, displayName), 'Duplicate card')
+                  }
+                  onSaveCardAsTemplate={(cardId) =>
+                    onChange(
+                      (state) => saveCardAsTemplate(state, board.id, cardId, undefined, displayName),
+                      'Save card as template',
+                    )
                   }
                   onMoveCard={(cardId) => {
                     setOpenCardId(null);
@@ -628,13 +962,45 @@ export function BoardView({
                     onChange((state) => archiveCard(state, board.id, cardId, displayName), 'Archive card')
                   }
                   onShiftCard={handleShiftCard}
+                  onSetListDescription={(listId, description) =>
+                    onChange(
+                      (state) => setListDescription(state, board.id, listId, description),
+                      'Edit list description',
+                    )
+                  }
+                  onSetListWipLimit={(listId, limit) =>
+                    onChange(
+                      (state) => setListWipLimit(state, board.id, listId, limit),
+                      limit === null ? 'Clear WIP limit' : 'Set WIP limit',
+                    )
+                  }
+                  onToggleCollapsed={(listId) => {
+                    const target = board.lists.find((item) => item.id === listId);
+                    if (!target) return;
+                    onChange(
+                      (state) => setListCollapsed(state, board.id, listId, !target.collapsed),
+                      target.collapsed ? 'Expand list' : 'Collapse list',
+                    );
+                  }}
+                  onSetListDone={(listId, isDoneList) =>
+                    onChange(
+                      (state) => setListDone(state, board.id, listId, isDoneList, displayName),
+                      isDoneList ? 'Mark Done list' : 'Unmark Done list',
+                    )
+                  }
+                  onSortList={(listId, key) =>
+                    onChange(
+                      (state) => sortList(state, board.id, listId, key),
+                      key ? `Sort list by ${LIST_SORT_LABELS[key]}` : 'Clear list sort',
+                    )
+                  }
                   composerRequest={
                     composerRequest && composerRequest.listId === list.id ? composerRequest : null
                   }
                   onFocusList={onFocusList}
                 />
               ))}
-              <AddListComposer onAddList={handleAddList} request={addListRequest} />
+              {!readOnly ? <AddListComposer onAddList={handleAddList} request={addListRequest} /> : null}
             </SortableContext>
           </div>
         </div>
@@ -710,20 +1076,120 @@ export function BoardView({
             })}
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenBoardSettings}
-            aria-label="Board settings"
-            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-ink/[0.06] bg-surface/90 px-3.5 text-[12.5px] font-bold text-ink shadow-card backdrop-blur-md transition hover:bg-surface"
-          >
-            <Settings2 size={15} aria-hidden="true" />
-            <span className="hidden sm:inline">Board settings</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!readOnly && board.view === 'board' ? (
+              <button
+                type="button"
+                aria-pressed={selectMode}
+                aria-label="Select mode"
+                onClick={() => setSelectMode((value) => !value)}
+                className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-bold shadow-card backdrop-blur-md transition ${
+                  selectMode
+                    ? 'border-ink bg-ink text-paper'
+                    : 'border-ink/[0.06] bg-surface/90 text-ink hover:bg-surface'
+                }`}
+              >
+                <CheckSquare size={15} aria-hidden="true" />
+                <span className="hidden sm:inline">{selectMode ? 'Done selecting' : 'Select'}</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              aria-label="Board info"
+              aria-expanded={infoOpen}
+              onClick={() => setInfoOpen((value) => !value)}
+              className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-bold shadow-card backdrop-blur-md transition ${
+                infoOpen
+                  ? 'border-ink bg-ink text-paper'
+                  : 'border-ink/[0.06] bg-surface/90 text-ink hover:bg-surface'
+              }`}
+            >
+              <Info size={15} aria-hidden="true" />
+              <span className="hidden sm:inline">Info</span>
+            </button>
+            {!readOnly ? (
+              <button
+                type="button"
+                onClick={onOpenBoardSettings}
+                aria-label="Board settings"
+                className="inline-flex h-10 items-center gap-1.5 rounded-full border border-ink/[0.06] bg-surface/90 px-3.5 text-[12.5px] font-bold text-ink shadow-card backdrop-blur-md transition hover:bg-surface"
+              >
+                <Settings2 size={15} aria-hidden="true" />
+                <span className="hidden sm:inline">Board settings</span>
+              </button>
+            ) : null}
+            <ActionMenu
+              label="Board menu"
+              actions={boardMenuActions}
+              buttonClassName="grid h-10 w-10 place-items-center rounded-full border border-ink/[0.06] bg-surface/90 text-ink shadow-card backdrop-blur-md transition hover:bg-surface"
+            >
+              <MoreHorizontal size={18} aria-hidden="true" />
+            </ActionMenu>
+          </div>
         </div>
+
+        {readOnly ? (
+          <div
+            role="status"
+            className="relative z-10 mx-4 mt-3 flex flex-none flex-wrap items-center gap-2 rounded-2xl border border-[#F0D79A] bg-[#FBF0D2] px-4 py-2.5 text-[12.5px] font-bold text-[#71500A] shadow-card sm:mx-6"
+          >
+            <Eye size={15} aria-hidden="true" />
+            View only — you are viewing as {readOnlyName ?? 'an observer'}. Editing controls are
+            hidden.
+          </div>
+        ) : null}
+
+        {infoOpen ? (
+          <section
+            aria-label="Board info panel"
+            className="anim-pop relative z-10 mx-4 mt-3 flex-none rounded-2xl border border-line bg-surface/95 p-4 shadow-card backdrop-blur-md sm:mx-6"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-[20px] font-semibold tracking-[-0.015em] text-ink">
+                    {board.title}
+                  </h2>
+                  <span className="inline-flex h-6 items-center rounded-full bg-canvas px-2.5 text-[11px] font-bold text-ink-soft">
+                    {VISIBILITY_LABELS[board.visibility]}
+                  </span>
+                </div>
+                <p className="mt-1.5 max-w-[720px] text-[13px] leading-relaxed text-ink-soft">
+                  {board.description || 'No description yet. Add one in board settings.'}
+                </p>
+                <p className="mt-2 text-[11.5px] leading-relaxed text-muted">
+                  Visibility is stored locally for now. Sharing and public links arrive with the
+                  team server.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInfoOpen(false)}
+                aria-label="Close board info"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted transition hover:bg-canvas hover:text-ink"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+          </section>
+        ) : null}
 
         {board.view !== 'archive' ? (
           <div className="relative z-20 mt-3 flex-none">
-            <FilterBar board={board} filters={filters} onChange={onFiltersChange} />
+            <FilterBar
+              board={board}
+              filters={filters}
+              onChange={onFiltersChange}
+              onSaveFilter={(name, nextFilters) =>
+                onChange(
+                  (state) => saveBoardFilter(state, board.id, name, nextFilters),
+                  `Save filter “${name}”`,
+                )
+              }
+              onDeleteSavedFilter={(filterId) =>
+                onChange((state) => deleteSavedFilter(state, board.id, filterId), 'Delete saved filter')
+              }
+            />
           </div>
         ) : null}
 
@@ -732,7 +1198,16 @@ export function BoardView({
 
           {board.view === 'list' ? (
             <div className="kando-scroll h-full overflow-y-auto px-4 py-5 sm:px-6">
-              <BoardListView board={board} filters={filters} now={now} onOpenCard={handleOpenCard} />
+              <BoardListView
+                board={board}
+                filters={filters}
+                now={now}
+                readOnly={readOnly}
+                selectedIds={selectedIds}
+                onToggleSelect={toggleSelect}
+                onToggleSelectAll={toggleSelectAll}
+                onOpenCard={handleOpenCard}
+              />
             </div>
           ) : null}
 
@@ -762,7 +1237,149 @@ export function BoardView({
             </div>
           ) : null}
         </div>
+
+        {!readOnly && selectedCount > 0 ? (
+          <div
+            role="region"
+            aria-label="Bulk actions"
+            className="fixed bottom-4 left-1/2 z-40 flex w-[calc(100vw-1.5rem)] max-w-[980px] -translate-x-1/2 flex-wrap items-center gap-2 rounded-[22px] border border-ink/10 bg-surface/95 px-3 py-2.5 shadow-[var(--shadow-lift)] backdrop-blur-xl"
+          >
+            <span className="inline-flex h-8 items-center rounded-full bg-ink px-3 text-[12px] font-bold text-paper">
+              {selectedCount} selected
+            </span>
+            <label htmlFor="bulk-move-list" className="sr-only">
+              Move selected cards to list
+            </label>
+            <select
+              id="bulk-move-list"
+              value=""
+              onChange={(event) => {
+                const targetListId = event.target.value;
+                if (!targetListId) return;
+                onChange(
+                  (state) => bulkMoveCards(state, board.id, selectedCardIds, targetListId, displayName),
+                  `Move ${selectedCount} cards`,
+                );
+                clearSelection();
+              }}
+              className="h-8 rounded-full border border-line bg-surface px-3 text-[12px] font-bold text-ink transition focus:border-ember-strong"
+            >
+              <option value="">Move to…</option>
+              {activeLists.map((list) => (
+                <option key={list.id} value={list.id}>
+                  {list.title}
+                </option>
+              ))}
+            </select>
+            <ActionMenu
+              label="Label selected cards"
+              actions={bulkLabelActions}
+              buttonClassName="h-8 rounded-full border border-line bg-surface px-3 text-[12px] font-bold text-ink transition hover:bg-canvas"
+            >
+              Labels
+            </ActionMenu>
+            <ActionMenu
+              label="Assign selected cards"
+              actions={bulkAssignActions}
+              buttonClassName="h-8 rounded-full border border-line bg-surface px-3 text-[12px] font-bold text-ink transition hover:bg-canvas"
+            >
+              Assign
+            </ActionMenu>
+            <label htmlFor="bulk-priority" className="sr-only">
+              Set priority for selected cards
+            </label>
+            <select
+              id="bulk-priority"
+              value=""
+              onChange={(event) => {
+                const priority = event.target.value;
+                if (!priority) return;
+                onChange(
+                  (state) =>
+                    bulkSetPriority(
+                      state,
+                      board.id,
+                      selectedCardIds,
+                      priority as Card['priority'],
+                      displayName,
+                    ),
+                  `Set priority on ${selectedCount} cards`,
+                );
+              }}
+              className="h-8 rounded-full border border-line bg-surface px-3 text-[12px] font-bold text-ink transition focus:border-ember-strong"
+            >
+              <option value="">Priority…</option>
+              <option value="urgent">Urgent</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+              <option value="none">No priority</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                onChange(
+                  (state) => bulkArchiveCards(state, board.id, selectedCardIds, displayName),
+                  `Archive ${selectedCount} cards`,
+                );
+                clearSelection();
+              }}
+              className="h-8 rounded-full border border-line-strong bg-surface px-3 text-[12px] font-bold text-ink transition hover:bg-canvas"
+            >
+              Archive selected
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onChange(
+                  (state) => bulkDeleteCards(state, board.id, selectedCardIds, displayName),
+                  `Delete ${selectedCount} cards`,
+                );
+                clearSelection();
+              }}
+              className="h-8 rounded-full px-3 text-[12px] font-bold text-[#9F2C16] transition hover:bg-[#FCE8E2]"
+            >
+              Delete selected
+            </button>
+            <button
+              type="button"
+              onClick={clearSelection}
+              className="ml-auto h-8 rounded-full px-3 text-[12px] font-bold text-muted transition hover:bg-canvas hover:text-ink"
+            >
+              Clear selection
+            </button>
+          </div>
+        ) : null}
       </main>
+
+      {activityOpen ? (
+        <BoardActivityDialog board={board} now={now} onClose={() => setActivityOpen(false)} />
+      ) : null}
+
+      {pendingMoveWarning ? (
+        <ConfirmDialog
+          title="Move blocking card?"
+          description={
+            <>
+              <span className="font-semibold text-ink">“{pendingMoveWarning.title}”</span> blocks{' '}
+              {pendingMoveWarning.targets.length}{' '}
+              {pendingMoveWarning.targets.length === 1 ? 'other card' : 'other cards'}:{' '}
+              <span className="font-semibold text-ink">
+                {pendingMoveWarning.targets.join(', ')}
+              </span>
+              . Moving it may unblock work that is not ready yet.
+            </>
+          }
+          confirmLabel="Move anyway"
+          tone="default"
+          onConfirm={() => {
+            const action = pendingMoveWarning.apply;
+            setPendingMoveWarning(null);
+            action();
+          }}
+          onClose={() => setPendingMoveWarning(null)}
+        />
+      ) : null}
 
       {openLocation ? (
         <CardModal
@@ -772,6 +1389,8 @@ export function BoardView({
           card={openLocation.card}
           displayName={displayName}
           now={now}
+          readOnly={readOnly}
+          viewerKey={viewerKey}
           onClose={handleCloseCard}
           onChange={onChange}
           onDelete={() => {

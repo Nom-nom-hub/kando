@@ -3,23 +3,43 @@ import type {
   Attachment,
   BackgroundId,
   Board,
+  BoardFilters,
   BoardList,
+  BoardRole,
   BoardViewMode,
+  BoardVisibility,
   Card,
   CardComment,
   CardCover,
+  CardLink,
+  CardLinkType,
+  CardTemplate,
   Checklist,
   ChecklistItem,
+  Collection,
+  CustomField,
+  CustomFieldType,
+  CustomFieldValue,
   Density,
   KandoState,
   LabelDef,
+  ListSortKey,
   Member,
+  Priority,
+  RecurrenceFrequency,
+  SavedFilter,
   ThemeMode,
+  Workspace,
+  WorkspaceMember,
+  WorkspaceRole,
 } from '../types';
 import { BACKGROUND_BY_ID } from './backgrounds';
 import { isValidISODate } from './date';
 import { makeId, normalizeTitle } from './ids';
 import { defaultLabels, isValidHexColor, makeInitials } from './labels';
+
+export const DEFAULT_WORKSPACE_ID = 'workspace-default';
+export const DEFAULT_WORKSPACE_NAME = 'My workspace';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -55,6 +75,49 @@ function normalizeMember(raw: unknown, index: number): Member | null {
     name,
     color,
     initials: text(raw.initials) || makeInitials(name),
+  };
+}
+
+const WORKSPACE_ROLES: WorkspaceRole[] = ['Admin', 'Member', 'Observer', 'Guest'];
+const BOARD_ROLES: BoardRole[] = ['admin', 'member', 'observer', 'guest'];
+const PRIORITIES: Priority[] = ['none', 'low', 'medium', 'high', 'urgent'];
+const FREQUENCIES: RecurrenceFrequency[] = ['none', 'daily', 'weekdays', 'weekly', 'monthly'];
+const FIELD_TYPES: CustomFieldType[] = ['text', 'number', 'date', 'dropdown', 'checkbox'];
+const LINK_TYPES: CardLinkType[] = ['related', 'blocking', 'blocked_by'];
+const SORT_KEYS: ListSortKey[] = ['due', 'priority', 'title', 'created'];
+const VISIBILITIES: BoardVisibility[] = ['private', 'workspace', 'public'];
+
+export function roleToBoardRole(role: WorkspaceRole): BoardRole {
+  if (role === 'Admin') return 'admin';
+  if (role === 'Observer') return 'observer';
+  if (role === 'Guest') return 'guest';
+  return 'member';
+}
+
+function normalizeWorkspaceMember(raw: unknown, index: number): WorkspaceMember | null {
+  const base = normalizeMember(raw, index);
+  if (!base || !isRecord(raw)) return null;
+  const role = WORKSPACE_ROLES.includes(raw.role as WorkspaceRole)
+    ? (raw.role as WorkspaceRole)
+    : 'Member';
+  return {
+    ...base,
+    email: text(raw.email).trim(),
+    role,
+  };
+}
+
+function normalizeCollection(raw: unknown, index: number): Collection | null {
+  if (!isRecord(raw)) return null;
+  const name = normalizeTitle(text(raw.name));
+  if (!name) return null;
+  const boardIds = Array.isArray(raw.boardIds)
+    ? Array.from(new Set(raw.boardIds.filter((id): id is string => typeof id === 'string')))
+    : [];
+  return {
+    id: text(raw.id) || `collection-${index + 1}`,
+    name,
+    boardIds,
   };
 }
 
@@ -143,7 +206,157 @@ function normalizeActivity(raw: unknown, index: number, fallbackDate: string): A
   };
 }
 
-function normalizeCard(raw: unknown, now: string): Card | null {
+function normalizeCustomFieldValue(raw: unknown, type: CustomFieldType): CustomFieldValue {
+  if (type === 'checkbox') return Boolean(raw);
+  if (type === 'number') {
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+    if (typeof raw === 'string' && raw.trim() !== '' && Number.isFinite(Number(raw))) {
+      return Number(raw);
+    }
+    return null;
+  }
+  if (type === 'date') return isValidISODate(raw) ? raw : null;
+  if (typeof raw === 'string') return raw;
+  if (typeof raw === 'number' || typeof raw === 'boolean') return String(raw);
+  return null;
+}
+
+function normalizeCustomFieldsRecord(
+  raw: unknown,
+  fields: CustomField[],
+): Record<string, CustomFieldValue> {
+  const result: Record<string, CustomFieldValue> = {};
+  if (!isRecord(raw)) return result;
+  for (const field of fields) {
+    if (!(field.id in raw)) continue;
+    const value = normalizeCustomFieldValue(raw[field.id], field.type);
+    if (value === null || value === '') continue;
+    if (field.type === 'dropdown' && !field.options.includes(String(value))) continue;
+    result[field.id] = value;
+  }
+  return result;
+}
+
+function normalizeCustomField(raw: unknown, index: number): CustomField | null {
+  if (!isRecord(raw)) return null;
+  const name = normalizeTitle(text(raw.name));
+  if (!name) return null;
+  const type = FIELD_TYPES.includes(raw.type as CustomFieldType)
+    ? (raw.type as CustomFieldType)
+    : 'text';
+  const options =
+    type === 'dropdown' && Array.isArray(raw.options)
+      ? Array.from(
+          new Set(
+            raw.options
+              .map((option) => normalizeTitle(text(option)))
+              .filter((option) => option.length > 0),
+          ),
+        )
+      : [];
+  return {
+    id: text(raw.id) || `field-${index + 1}`,
+    name,
+    type,
+    options,
+  };
+}
+
+function normalizeCardTemplate(raw: unknown, index: number, fallbackDate: string): CardTemplate | null {
+  if (!isRecord(raw)) return null;
+  const name = normalizeTitle(text(raw.name)) || normalizeTitle(text(raw.title));
+  if (!name) return null;
+  const checklists = Array.isArray(raw.checklists)
+    ? raw.checklists
+        .map((item) => {
+          if (!isRecord(item)) return null;
+          const title = normalizeTitle(text(item.title)) || 'Checklist';
+          const items = Array.isArray(item.items)
+            ? item.items
+                .map((entry) => normalizeTitle(text(entry)))
+                .filter((entry) => entry.length > 0)
+            : [];
+          return { title, items };
+        })
+        .filter((item): item is { title: string; items: string[] } => Boolean(item))
+    : [];
+  const customFields: Record<string, CustomFieldValue> = {};
+  if (isRecord(raw.customFields)) {
+    for (const [key, value] of Object.entries(raw.customFields)) {
+      if (
+        typeof value === 'string' ||
+        typeof value === 'number' ||
+        typeof value === 'boolean' ||
+        value === null
+      ) {
+        customFields[key] = value;
+      }
+    }
+  }
+  return {
+    id: text(raw.id) || `template-${index + 1}`,
+    name,
+    title: normalizeTitle(text(raw.title)) || name,
+    description: text(raw.description),
+    labels: Array.isArray(raw.labels)
+      ? Array.from(new Set(raw.labels.filter((label): label is string => typeof label === 'string')))
+      : [],
+    priority: PRIORITIES.includes(raw.priority as Priority) ? (raw.priority as Priority) : 'none',
+    checklists,
+    customFields,
+    createdAt: isoOr(raw.createdAt, fallbackDate),
+  };
+}
+
+function normalizeSavedFilters(raw: unknown, fallbackDate: string): SavedFilter[] {
+  if (!Array.isArray(raw)) return [];
+  const result: SavedFilter[] = [];
+  raw.forEach((item, index) => {
+    if (!isRecord(item)) return;
+    const name = normalizeTitle(text(item.name));
+    if (!name) return;
+    result.push({
+      id: text(item.id) || `filter-${index + 1}`,
+      name,
+      filters: normalizeFilters(item.filters),
+      createdAt: isoOr(item.createdAt, fallbackDate),
+    });
+  });
+  return result;
+}
+
+export function normalizeFilters(raw: unknown): BoardFilters {
+  const source = isRecord(raw) ? raw : {};
+  const labels = Array.isArray(source.labels)
+    ? Array.from(new Set(source.labels.filter((id): id is string => typeof id === 'string')))
+    : [];
+  const members = Array.isArray(source.members)
+    ? Array.from(new Set(source.members.filter((id): id is string => typeof id === 'string')))
+    : [];
+  const due = ['any', 'overdue', 'soon', 'none', 'week'].includes(String(source.due))
+    ? (source.due as BoardFilters['due'])
+    : 'any';
+  const priority =
+    source.priority === 'any' || PRIORITIES.includes(source.priority as Priority)
+      ? (source.priority as Priority | 'any')
+      : 'any';
+  const custom: Record<string, string> = {};
+  if (isRecord(source.custom)) {
+    for (const [key, value] of Object.entries(source.custom)) {
+      if (typeof value === 'string' && value.trim() !== '') custom[key] = value;
+    }
+  }
+  return {
+    labels,
+    members,
+    due,
+    text: text(source.text),
+    priority,
+    custom,
+  };
+}
+
+function normalizeCard(raw: unknown, now: string, fields: CustomField[]): Card | null {
   if (!isRecord(raw)) return null;
   const id = text(raw.id);
   const title = normalizeTitle(text(raw.title));
@@ -192,6 +405,39 @@ function normalizeCard(raw: unknown, now: string): Card | null {
     });
   }
 
+  const links: CardLink[] = Array.isArray(raw.links)
+    ? raw.links
+        .map((item, index) => {
+          if (!isRecord(item)) return null;
+          const target = text(item.cardId);
+          if (!target || !LINK_TYPES.includes(item.type as CardLinkType)) return null;
+          return {
+            id: text(item.id) || `link-${index + 1}`,
+            type: item.type as CardLinkType,
+            cardId: target,
+          };
+        })
+        .filter((item): item is CardLink => Boolean(item))
+    : [];
+
+  const rawRecurrence = isRecord(raw.recurrence) ? raw.recurrence : {};
+  const frequency = FREQUENCIES.includes(rawRecurrence.frequency as RecurrenceFrequency)
+    ? (rawRecurrence.frequency as RecurrenceFrequency)
+    : 'none';
+  const rawTime = isRecord(raw.time) ? raw.time : {};
+  const estimate =
+    typeof rawTime.estimateMinutes === 'number' && Number.isFinite(rawTime.estimateMinutes) && rawTime.estimateMinutes >= 0
+      ? Math.round(rawTime.estimateMinutes)
+      : null;
+  const tracked =
+    typeof rawTime.trackedMinutes === 'number' && Number.isFinite(rawTime.trackedMinutes) && rawTime.trackedMinutes >= 0
+      ? Math.round(rawTime.trackedMinutes)
+      : 0;
+  const timerStartedAt =
+    typeof rawTime.timerStartedAt === 'string' && !Number.isNaN(Date.parse(rawTime.timerStartedAt))
+      ? rawTime.timerStartedAt
+      : null;
+
   return {
     id,
     title,
@@ -205,6 +451,22 @@ function normalizeCard(raw: unknown, now: string): Card | null {
     startDate: isValidISODate(raw.startDate) ? raw.startDate : null,
     dueDate: isValidISODate(raw.dueDate) ? raw.dueDate : null,
     dueDone: Boolean(raw.dueDone),
+    priority: PRIORITIES.includes(raw.priority as Priority) ? (raw.priority as Priority) : 'none',
+    customFields: normalizeCustomFieldsRecord(raw.customFields, fields),
+    recurrence: {
+      frequency,
+      endDate: isValidISODate(rawRecurrence.endDate) ? rawRecurrence.endDate : null,
+    },
+    links,
+    parentId: typeof raw.parentId === 'string' && raw.parentId ? raw.parentId : null,
+    subtaskDone: Boolean(raw.subtaskDone),
+    votes: Array.isArray(raw.votes)
+      ? Array.from(new Set(raw.votes.filter((vote): vote is string => typeof vote === 'string')))
+      : [],
+    watchers: Array.isArray(raw.watchers)
+      ? Array.from(new Set(raw.watchers.filter((watch): watch is string => typeof watch === 'string')))
+      : [],
+    time: { estimateMinutes: estimate, trackedMinutes: tracked, timerStartedAt },
     checklists,
     comments,
     attachments,
@@ -217,19 +479,28 @@ function normalizeCard(raw: unknown, now: string): Card | null {
   };
 }
 
-function normalizeList(raw: unknown, now: string): BoardList | null {
+function normalizeList(raw: unknown, now: string, fields: CustomField[]): BoardList | null {
   if (!isRecord(raw)) return null;
   const id = text(raw.id);
   const title = normalizeTitle(text(raw.title));
   if (!id || !title) return null;
   const cards = Array.isArray(raw.cards)
     ? raw.cards
-        .map((card) => normalizeCard(card, now))
+        .map((card) => normalizeCard(card, now, fields))
         .filter((card): card is Card => Boolean(card))
     : [];
+  const wipLimit =
+    typeof raw.wipLimit === 'number' && Number.isFinite(raw.wipLimit) && raw.wipLimit > 0
+      ? Math.round(raw.wipLimit)
+      : null;
   return {
     id,
     title,
+    description: text(raw.description),
+    wipLimit,
+    collapsed: Boolean(raw.collapsed),
+    isDoneList: Boolean(raw.isDoneList),
+    sort: SORT_KEYS.includes(raw.sort as ListSortKey) ? (raw.sort as ListSortKey) : null,
     cards,
     archived: Boolean(raw.archived),
     archivedAt: typeof raw.archivedAt === 'string' ? isoOr(raw.archivedAt, now) : null,
@@ -238,7 +509,13 @@ function normalizeList(raw: unknown, now: string): BoardList | null {
 
 const VIEW_MODES: BoardViewMode[] = ['board', 'list', 'calendar', 'archive'];
 
-function normalizeBoard(raw: unknown, now: string): Board | null {
+function normalizeBoard(
+  raw: unknown,
+  now: string,
+  workspaceId: string,
+  workspaceMembers: WorkspaceMember[],
+  assignMemberRoles = true,
+): Board | null {
   if (!isRecord(raw)) return null;
   const id = text(raw.id);
   const title = normalizeTitle(text(raw.title));
@@ -254,8 +531,13 @@ function normalizeBoard(raw: unknown, now: string): Board | null {
         .map((member, index) => normalizeMember(member, index))
         .filter((member): member is Member => Boolean(member))
     : [];
+  const customFields = Array.isArray(raw.customFields)
+    ? raw.customFields
+        .map((field, index) => normalizeCustomField(field, index))
+        .filter((field): field is CustomField => Boolean(field))
+    : [];
   const lists = raw.lists
-    .map((list) => normalizeList(list, now))
+    .map((list) => normalizeList(list, now, customFields))
     .filter((list): list is BoardList => Boolean(list));
   const background =
     typeof raw.background === 'string' && raw.background in BACKGROUND_BY_ID
@@ -264,17 +546,119 @@ function normalizeBoard(raw: unknown, now: string): Board | null {
   const view = VIEW_MODES.includes(raw.view as BoardViewMode)
     ? (raw.view as BoardViewMode)
     : 'board';
+  const createdAt = isoOr(raw.createdAt, now);
+
+  const roles: Record<string, BoardRole> = {};
+  if (isRecord(raw.permissions) && isRecord(raw.permissions.roles)) {
+    for (const [memberId, role] of Object.entries(raw.permissions.roles)) {
+      if (BOARD_ROLES.includes(role as BoardRole)) roles[memberId] = role as BoardRole;
+    }
+  }
+  // Every board member gets a role; old boards default to the workspace role.
+  if (assignMemberRoles) {
+    for (const member of members) {
+      if (!roles[member.id]) {
+        const wsMember = workspaceMembers.find((item) => item.id === member.id);
+        roles[member.id] = wsMember ? roleToBoardRole(wsMember.role) : 'member';
+      }
+    }
+  }
+  // Keep the board member list in sync with the permission list.
+  const memberIds = new Set(members.map((member) => member.id));
+  if (!assignMemberRoles) {
+    for (const memberId of Object.keys(roles)) memberIds.add(memberId);
+  }
+  if (assignMemberRoles)
+  for (const memberId of Object.keys(roles)) {
+    if (memberIds.has(memberId)) continue;
+    const wsMember = workspaceMembers.find((item) => item.id === memberId);
+    if (wsMember) {
+      members.push({
+        id: wsMember.id,
+        name: wsMember.name,
+        color: wsMember.color,
+        initials: wsMember.initials,
+      });
+      memberIds.add(memberId);
+    } else {
+      delete roles[memberId];
+    }
+  }
+
+  const activity = Array.isArray(raw.activity)
+    ? raw.activity
+        .map((item, index) => normalizeActivity(item, index, createdAt))
+        .filter((item): item is ActivityEntry => Boolean(item))
+    : [];
+  if (activity.length === 0) {
+    activity.push({
+      id: makeId('activity'),
+      type: 'board-created',
+      message: 'created this board',
+      author: 'You',
+      createdAt,
+    });
+  }
+
+  const cardTemplates = Array.isArray(raw.cardTemplates)
+    ? raw.cardTemplates
+        .map((item, index) => normalizeCardTemplate(item, index, createdAt))
+        .filter((item): item is CardTemplate => Boolean(item))
+    : [];
 
   return {
     id,
+    workspaceId: text(raw.workspaceId) || workspaceId,
+    collectionId: typeof raw.collectionId === 'string' && raw.collectionId ? raw.collectionId : null,
     title,
     description: text(raw.description),
+    visibility: VISIBILITIES.includes(raw.visibility as BoardVisibility)
+      ? (raw.visibility as BoardVisibility)
+      : 'workspace',
     background,
     starred: Boolean(raw.starred),
     labels,
     members,
+    permissions: { roles },
+    customFields,
+    cardTemplates,
+    savedFilters: normalizeSavedFilters(raw.savedFilters, createdAt),
+    activity,
     lists,
     view,
+    archived: Boolean(raw.archived),
+    archivedAt: typeof raw.archivedAt === 'string' ? isoOr(raw.archivedAt, now) : null,
+    createdAt,
+    updatedAt: isoOr(raw.updatedAt, now),
+  };
+}
+
+function normalizeWorkspace(raw: unknown, now: string): Workspace | null {
+  if (!isRecord(raw)) return null;
+  const id = text(raw.id);
+  const name = normalizeTitle(text(raw.name));
+  if (!id || !name) return null;
+  const members = Array.isArray(raw.members)
+    ? raw.members
+        .map((member, index) => normalizeWorkspaceMember(member, index))
+        .filter((member): member is WorkspaceMember => Boolean(member))
+    : [];
+  const collections = Array.isArray(raw.collections)
+    ? raw.collections
+        .map((collection, index) => normalizeCollection(collection, index))
+        .filter((collection): collection is Collection => Boolean(collection))
+    : [];
+  const defaultBackground =
+    typeof raw.defaultBackground === 'string' && raw.defaultBackground in BACKGROUND_BY_ID
+      ? (raw.defaultBackground as BackgroundId)
+      : 'sunset';
+  return {
+    id,
+    name,
+    description: text(raw.description),
+    defaultBackground,
+    members,
+    collections,
     archived: Boolean(raw.archived),
     archivedAt: typeof raw.archivedAt === 'string' ? isoOr(raw.archivedAt, now) : null,
     createdAt: isoOr(raw.createdAt, now),
@@ -282,22 +666,139 @@ function normalizeBoard(raw: unknown, now: string): Board | null {
   };
 }
 
+/** Builds the default workspace and member list from legacy board data. */
+function buildDefaultWorkspace(
+  boards: Board[],
+  displayName: string,
+  now: string,
+): Workspace {
+  const members: WorkspaceMember[] = [];
+  const seen = new Set<string>();
+  const addMember = (member: Member, role: WorkspaceRole) => {
+    if (seen.has(member.id)) return;
+    seen.add(member.id);
+    members.push({ ...member, email: '', role });
+  };
+
+  // The local user is always an Admin.
+  const meName = displayName.trim() || 'You';
+  const meLower = meName.toLowerCase();
+  let me: Member | null = null;
+  for (const board of boards) {
+    for (const member of board.members) {
+      if (!me && member.name.trim().toLowerCase() === meLower) me = member;
+    }
+  }
+  if (!me) {
+    me = { id: 'member-you', name: meName, color: '#2F6B55', initials: makeInitials(meName) };
+  }
+  addMember(me, 'Admin');
+
+  for (const board of boards) {
+    for (const member of board.members) {
+      if (member.id === me.id) continue;
+      addMember(member, 'Member');
+    }
+  }
+
+  return {
+    id: DEFAULT_WORKSPACE_ID,
+    name: DEFAULT_WORKSPACE_NAME,
+    description: '',
+    defaultBackground: 'sunset',
+    members,
+    collections: [],
+    archived: false,
+    archivedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 /**
- * Converts a saved version 1 or version 2 workspace into the current shape.
+ * Converts a saved version 1, 2, or 3 workspace into the current shape.
  * Returns null when the value is not a usable workspace.
  */
 export function migrateState(raw: unknown): KandoState | null {
   if (!isRecord(raw)) return null;
-  if (raw.version !== 1 && raw.version !== 2) return null;
+  if (raw.version !== 1 && raw.version !== 2 && raw.version !== 3) return null;
   if (!Array.isArray(raw.boards)) return null;
   if (!isRecord(raw.settings) || typeof raw.settings.displayName !== 'string') return null;
 
   const now = new Date().toISOString();
-  const boards: Board[] = [];
+  const displayName = raw.settings.displayName.trim() || 'You';
+
+  let workspaces: Workspace[] = [];
+  if (raw.version === 3 && Array.isArray(raw.workspaces)) {
+    workspaces = raw.workspaces
+      .map((workspace) => normalizeWorkspace(workspace, now))
+      .filter((workspace): workspace is Workspace => Boolean(workspace));
+  }
+
+  // Normalize boards first with a provisional member list so legacy data can
+  // seed the default workspace.
+  const provisionalBoards: Board[] = [];
   for (const board of raw.boards) {
-    const normalized = normalizeBoard(board, now);
+    const normalized = normalizeBoard(board, now, DEFAULT_WORKSPACE_ID, [], false);
     if (!normalized) return null;
+    provisionalBoards.push(normalized);
+  }
+
+  if (workspaces.length === 0) {
+    const workspace = buildDefaultWorkspace(provisionalBoards, displayName, now);
+    workspaces = [workspace];
+  }
+
+  // Make sure the local user exists as an Admin in every workspace.
+  for (const workspace of workspaces) {
+    const meLower = displayName.toLowerCase();
+    let me = workspace.members.find((member) => member.name.trim().toLowerCase() === meLower);
+    if (!me) {
+      me = workspace.members.find((member) => member.role === 'Admin');
+    }
+    if (!me) {
+      me = {
+        id: 'member-you',
+        name: displayName,
+        color: '#2F6B55',
+        initials: makeInitials(displayName),
+        email: '',
+        role: 'Admin',
+      };
+      workspace.members = [me, ...workspace.members];
+    } else if (me.role !== 'Admin') {
+      me.role = 'Admin';
+    }
+  }
+
+  const workspaceIds = new Set(workspaces.map((workspace) => workspace.id));
+  const boards: Board[] = [];
+  for (const board of provisionalBoards) {
+    const workspace = workspaceIds.has(board.workspaceId)
+      ? workspaces.find((item) => item.id === board.workspaceId)!
+      : workspaces[0];
+    const normalized = normalizeBoard(board, now, workspace.id, workspace.members);
+    if (!normalized) return null;
+    // Boards keep their own workspace id; legacy boards go to the first workspace.
+    normalized.workspaceId = workspace.id;
+    if (
+      normalized.collectionId &&
+      !workspace.collections.some((collection) => collection.id === normalized.collectionId)
+    ) {
+      normalized.collectionId = null;
+    }
     boards.push(normalized);
+  }
+
+  // Collections only keep board ids that exist in the same workspace.
+  for (const workspace of workspaces) {
+    const ids = new Set(
+      boards.filter((board) => board.workspaceId === workspace.id).map((board) => board.id),
+    );
+    workspace.collections = workspace.collections.map((collection) => ({
+      ...collection,
+      boardIds: collection.boardIds.filter((id) => ids.has(id)),
+    }));
   }
 
   const rawAppearance = isRecord(raw.settings.appearance) ? raw.settings.appearance : {};
@@ -310,12 +811,28 @@ export function migrateState(raw: unknown): KandoState | null {
       ? rawAppearance.density
       : 'comfortable';
 
+  const activeWorkspaceId =
+    typeof raw.activeWorkspaceId === 'string' && workspaceIds.has(raw.activeWorkspaceId)
+      ? raw.activeWorkspaceId
+      : workspaces[0].id;
+  const viewAsMemberId =
+    typeof raw.settings.viewAsMemberId === 'string' && raw.settings.viewAsMemberId
+      ? raw.settings.viewAsMemberId
+      : null;
+  const recentBoardIds = Array.isArray(raw.recentBoardIds)
+    ? raw.recentBoardIds.filter((id): id is string => typeof id === 'string').slice(0, 8)
+    : [];
+
   return {
-    version: 2,
+    version: 3,
+    workspaces,
+    activeWorkspaceId,
+    recentBoardIds,
     boards,
     settings: {
-      displayName: raw.settings.displayName.trim() || 'You',
+      displayName,
       appearance: { theme, density },
+      viewAsMemberId,
     },
     updatedAt: isoOr(raw.updatedAt, now),
   };
@@ -326,10 +843,35 @@ export function isValidState(value: unknown): value is KandoState {
 }
 
 export function createEmptyState(): KandoState {
+  const now = new Date().toISOString();
+  const workspace: Workspace = {
+    id: DEFAULT_WORKSPACE_ID,
+    name: DEFAULT_WORKSPACE_NAME,
+    description: '',
+    defaultBackground: 'sunset',
+    members: [
+      {
+        id: 'member-you',
+        name: 'You',
+        color: '#2F6B55',
+        initials: 'YO',
+        email: '',
+        role: 'Admin',
+      },
+    ],
+    collections: [],
+    archived: false,
+    archivedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
   return {
-    version: 2,
+    version: 3,
+    workspaces: [workspace],
+    activeWorkspaceId: workspace.id,
+    recentBoardIds: [],
     boards: [],
-    settings: { displayName: 'You', appearance: { theme: 'light', density: 'comfortable' } },
-    updatedAt: new Date().toISOString(),
+    settings: { displayName: 'You', appearance: { theme: 'light', density: 'comfortable' }, viewAsMemberId: null },
+    updatedAt: now,
   };
 }

@@ -16,15 +16,24 @@ import {
   CalendarDays,
   Check,
   Copy,
+  Eye,
   FileText,
+  Flag,
   ImagePlus,
+  LayoutTemplate,
+  Link2,
   ListChecks,
+  ListTree,
   MessageSquare,
   Paperclip,
   Pencil,
   Plus,
+  Repeat,
   Save,
+  SlidersHorizontal,
   Tag,
+  ThumbsUp,
+  Timer,
   Trash2,
   Upload,
   Users,
@@ -64,11 +73,23 @@ import {
 import { CARD_COVER_PRESETS } from '../lib/backgrounds';
 import {
   describeDueDate,
+  formatDueDate,
   formatFullTimestamp,
   formatTimestamp,
   getDueBadgeState,
 } from '../lib/date';
 import { getLabelStyle, nextMemberColor } from '../lib/labels';
+import { saveCardAsTemplate } from '../lib/pro';
+import {
+  CustomFieldsSection,
+  LinksSection,
+  PriorityControl,
+  RecurrenceSection,
+  SubtasksSection,
+  TimeSection,
+  VotingWatchControls,
+} from './CardExtras';
+import { LabelChips } from './CardItem';
 import { MarkdownView } from './MarkdownView';
 import { MemberAvatar } from './MemberAvatar';
 import { Modal } from './Modal';
@@ -79,6 +100,8 @@ interface CardModalProps {
   card: Card;
   displayName: string;
   now: Date;
+  readOnly: boolean;
+  viewerKey: string;
   onClose: () => void;
   onChange: (updater: (state: KandoState) => KandoState, label?: string) => void;
   onDelete: () => void;
@@ -956,6 +979,8 @@ export function CardModal({
   card,
   displayName,
   now,
+  readOnly,
+  viewerKey,
   onClose,
   onChange,
   onDelete,
@@ -1076,24 +1101,40 @@ export function CardModal({
           <h2 id="card-modal-title" className="sr-only">
             Card: {card.title}
           </h2>
-          <label htmlFor="card-title-input" className="sr-only">
-            Card title
-          </label>
-          <input
-            id="card-title-input"
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            onBlur={saveTitle}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                event.currentTarget.blur();
-              }
-            }}
-            maxLength={140}
-            className="w-full rounded-2xl border border-transparent bg-transparent px-2 py-1 font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink transition hover:border-line focus:border-line focus:bg-paper sm:text-[32px]"
-          />
+          {readOnly ? (
+            <h1 className="px-2 py-1 font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[32px]">
+              {card.title}
+            </h1>
+          ) : (
+            <>
+              <label htmlFor="card-title-input" className="sr-only">
+                Card title
+              </label>
+              <input
+                id="card-title-input"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                onBlur={saveTitle}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  }
+                }}
+                maxLength={140}
+                className="w-full rounded-2xl border border-transparent bg-transparent px-2 py-1 font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink transition hover:border-line focus:border-line focus:bg-paper sm:text-[32px]"
+              />
+            </>
+          )}
 
+          {readOnly ? (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 px-1">
+              <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#FBF0D2] px-3 text-[12px] font-bold text-[#71500A]">
+                <Eye size={13} aria-hidden="true" />
+                View only
+              </span>
+            </div>
+          ) : (
           <div className="mt-2 flex flex-wrap items-center gap-1.5 px-1">
             <button
               type="button"
@@ -1121,6 +1162,19 @@ export function CardModal({
             </button>
             <button
               type="button"
+              onClick={() =>
+                onChange(
+                  (state) => saveCardAsTemplate(state, board.id, card.id, undefined, displayName),
+                  'Save card as template',
+                )
+              }
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3.5 text-[12px] font-bold text-ink transition hover:bg-canvas"
+            >
+              <LayoutTemplate size={14} aria-hidden="true" />
+              Save as template
+            </button>
+            <button
+              type="button"
               onClick={onDelete}
               className="inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-bold text-[#9F2C16] transition hover:bg-[#FCE8E2]"
             >
@@ -1128,13 +1182,20 @@ export function CardModal({
               Delete
             </button>
           </div>
+          )}
 
           <div className="mt-5 grid gap-7 lg:grid-cols-[minmax(0,1fr)_290px]">
             {/* Main column */}
             <div className="min-w-0 space-y-6">
               {/* Labels */}
               <Section id="card-labels-heading" title="Labels" icon={<Tag size={14} aria-hidden="true" />}>
-                {board.labels.length === 0 ? (
+                {readOnly ? (
+                  card.labels.length === 0 ? (
+                    <p className="text-xs text-muted">No labels on this card.</p>
+                  ) : (
+                    <LabelChips labels={card.labels} boardLabels={board.labels} />
+                  )
+                ) : board.labels.length === 0 ? (
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-xs text-muted">No labels on this board yet.</p>
                     <button
@@ -1184,7 +1245,27 @@ export function CardModal({
 
               {/* Members */}
               <Section id="card-members-heading" title="Members" icon={<Users size={14} aria-hidden="true" />}>
-                {board.members.length === 0 ? (
+                {readOnly ? (
+                  card.members.length === 0 ? (
+                    <p className="text-xs text-muted">No one is assigned to this card.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {card.members.map((id) => {
+                        const member = board.members.find((item) => item.id === id);
+                        if (!member) return null;
+                        return (
+                          <span
+                            key={id}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 pr-3 text-[12px] font-bold text-ink-soft"
+                          >
+                            <MemberAvatar member={member} size="sm" className="ring-0" />
+                            {member.name}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )
+                ) : board.members.length === 0 ? (
                   <p className="text-xs text-muted">No members on this board yet. Add someone below.</p>
                 ) : (
                   <div className="flex flex-wrap gap-1.5" role="group" aria-label="Assigned members">
@@ -1211,6 +1292,7 @@ export function CardModal({
                     })}
                   </div>
                 )}
+                {!readOnly ? (
                 <form onSubmit={addMemberSubmit} className="mt-2.5 flex flex-wrap items-center gap-2">
                   <input
                     type="color"
@@ -1240,6 +1322,7 @@ export function CardModal({
                     Add &amp; assign
                   </button>
                 </form>
+                ) : null}
               </Section>
 
               {/* Dates */}
@@ -1248,6 +1331,22 @@ export function CardModal({
                 title="Dates"
                 icon={<CalendarDays size={14} aria-hidden="true" />}
               >
+                {readOnly ? (
+                  <div className="flex flex-wrap items-center gap-2 text-[12.5px] font-semibold text-ink-soft">
+                    <span className="rounded-full bg-canvas px-3 py-1.5">
+                      Start: {card.startDate ? formatDueDate(card.startDate, now) : 'Not set'}
+                    </span>
+                    <span className="rounded-full bg-canvas px-3 py-1.5">
+                      Due: {card.dueDate ? formatDueDate(card.dueDate, now) : 'Not set'}
+                    </span>
+                    {card.dueDate ? (
+                      <span className="rounded-full bg-canvas px-3 py-1.5">
+                        {card.dueDone ? 'Done' : 'Open'}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : (
+                <>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block">
                     <span className="text-[11.5px] font-bold text-ink-soft">Start date</span>
@@ -1331,6 +1430,8 @@ export function CardModal({
                     </span>
                   )}
                 </div>
+                </>
+                )}
               </Section>
 
               {/* Description */}
@@ -1339,6 +1440,7 @@ export function CardModal({
                 title="Description"
                 icon={<Pencil size={14} aria-hidden="true" />}
                 action={
+                  readOnly ? undefined : (
                   <div className="flex items-center gap-1 rounded-full bg-canvas p-0.5" role="group" aria-label="Description mode">
                     <button
                       type="button"
@@ -1368,9 +1470,20 @@ export function CardModal({
                       Preview
                     </button>
                   </div>
+                  )
                 }
               >
-                {descriptionMode === 'preview' ? (
+                {readOnly ? (
+                  card.description.trim() ? (
+                    <div className="rounded-2xl border border-line bg-paper px-4 py-3.5">
+                      <MarkdownView source={card.description} />
+                    </div>
+                  ) : (
+                    <div className="rounded-2xl border border-dashed border-ink/12 bg-canvas/40 px-4 py-5 text-center">
+                      <p className="text-xs text-muted">No description yet.</p>
+                    </div>
+                  )
+                ) : descriptionMode === 'preview' ? (
                   card.description.trim() ? (
                     <div className="rounded-2xl border border-line bg-paper px-4 py-3.5">
                       <MarkdownView source={card.description} />
@@ -1437,12 +1550,55 @@ export function CardModal({
                 title="Checklists"
                 icon={<ListChecks size={14} aria-hidden="true" />}
               >
+                {readOnly ? (
+                  card.checklists.length === 0 ? (
+                    <p className="rounded-2xl border border-dashed border-ink/10 bg-canvas/40 px-4 py-3 text-xs text-muted">
+                      No checklists on this card.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {card.checklists.map((checklist) => {
+                        const progress = getChecklistProgressFor(checklist);
+                        return (
+                          <div key={checklist.id} className="rounded-2xl border border-line bg-paper p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[13.5px] font-bold text-ink">{checklist.title}</span>
+                              <span className="rounded-full bg-surface px-2.5 py-1 text-[11px] font-bold text-ink-soft shadow-sm">
+                                {progress.done}/{progress.total}
+                              </span>
+                            </div>
+                            <ul className="mt-2 space-y-1">
+                              {checklist.items.map((item) => (
+                                <li key={item.id} className="flex items-center gap-2 px-1 text-[13px] font-semibold">
+                                  <span
+                                    className={`grid h-4 w-4 shrink-0 place-items-center rounded border ${
+                                      item.done
+                                        ? 'border-fern bg-fern text-white'
+                                        : 'border-line-strong bg-surface'
+                                    }`}
+                                    aria-hidden="true"
+                                  >
+                                    {item.done ? <Check size={11} strokeWidth={3} /> : null}
+                                  </span>
+                                  <span className={item.done ? 'text-muted line-through' : 'text-ink'}>
+                                    {item.text}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )
+                ) : (
                 <ChecklistsSection
                   board={board}
                   card={card}
                   displayName={displayName}
                   onChange={onChange}
                 />
+                )}
               </Section>
 
               {/* Attachments */}
@@ -1451,12 +1607,56 @@ export function CardModal({
                 title="Attachments"
                 icon={<Paperclip size={14} aria-hidden="true" />}
               >
+                {readOnly ? (
+                  card.attachments.length === 0 ? (
+                    <p className="rounded-2xl border border-dashed border-ink/10 bg-canvas/40 px-4 py-3 text-xs text-muted">
+                      No attachments on this card.
+                    </p>
+                  ) : (
+                    <ul className="space-y-2" aria-label="Attachments">
+                      {card.attachments.map((file) => (
+                        <li
+                          key={file.id}
+                          className="flex items-center gap-3 rounded-2xl border border-line bg-paper p-2.5"
+                        >
+                          {isImageMime(file.mime) ? (
+                            <img
+                              src={file.dataUrl}
+                              alt={`Preview of ${file.name}`}
+                              className="h-12 w-12 shrink-0 rounded-xl border border-line object-cover"
+                            />
+                          ) : (
+                            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-line bg-canvas text-ink-soft">
+                              <FileText size={20} aria-hidden="true" />
+                            </span>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[13px] font-bold text-ink">{file.name}</p>
+                            <p className="mt-0.5 text-[11.5px] font-semibold text-muted">
+                              {formatSize(file.size)}
+                            </p>
+                          </div>
+                          <a
+                            href={file.dataUrl}
+                            download={file.name}
+                            aria-label={`Download ${file.name}`}
+                            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-line-strong bg-surface px-3 text-[11.5px] font-bold text-ember-strong"
+                          >
+                            <Upload size={12} aria-hidden="true" className="rotate-180" />
+                            Download
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )
+                ) : (
                 <AttachmentsSection
                   board={board}
                   card={card}
                   displayName={displayName}
                   onChange={onChange}
                 />
+                )}
               </Section>
 
               {/* Comments */}
@@ -1465,6 +1665,34 @@ export function CardModal({
                 title={`Comments (${card.comments.length})`}
                 icon={<MessageSquare size={14} aria-hidden="true" />}
               >
+                {readOnly ? (
+                  card.comments.length === 0 ? (
+                    <p className="text-xs text-muted">No comments yet.</p>
+                  ) : (
+                    <ul className="space-y-2.5" aria-label="Comments">
+                      {card.comments.map((comment) => (
+                        <li key={comment.id} className="rounded-2xl border border-line bg-paper p-3">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink/[0.08] text-[10px] font-bold text-ink-soft">
+                              {comment.author.slice(0, 2).toUpperCase()}
+                            </span>
+                            <span className="truncate text-[12.5px] font-bold text-ink">{comment.author}</span>
+                            <time
+                              dateTime={comment.createdAt}
+                              title={formatFullTimestamp(comment.createdAt)}
+                              className="shrink-0 text-[11px] font-semibold text-muted"
+                            >
+                              {formatTimestamp(comment.createdAt, now)}
+                            </time>
+                          </div>
+                          <p className="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-ink-soft">
+                            {comment.text}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )
+                ) : (
                 <CommentsSection
                   board={board}
                   card={card}
@@ -1472,13 +1700,109 @@ export function CardModal({
                   now={now}
                   onChange={onChange}
                 />
+                )}
               </Section>
             </div>
 
             {/* Side column */}
             <aside className="min-w-0 space-y-6">
               <Section id="card-cover-heading" title="Cover" icon={<ImagePlus size={14} aria-hidden="true" />}>
-                <CoverSection boardId={board.id} card={card} onChange={onChange} />
+                {readOnly ? (
+                  <div className="overflow-hidden rounded-2xl border border-line bg-canvas">
+                    {card.cover ? (
+                      card.cover.type === 'image' ? (
+                        <img src={card.cover.value} alt="Current card cover" className="h-20 w-full object-cover" />
+                      ) : (
+                        <div className="h-12 w-full" style={{ background: card.cover.value }} aria-hidden="true" />
+                      )
+                    ) : (
+                      <div className="grid h-12 place-items-center text-[11.5px] font-semibold text-muted">
+                        No cover
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <CoverSection boardId={board.id} card={card} onChange={onChange} />
+                )}
+              </Section>
+
+              <Section id="card-priority-heading" title="Priority" icon={<Flag size={14} aria-hidden="true" />}>
+                <PriorityControl
+                  board={board}
+                  card={card}
+                  displayName={displayName}
+                  now={now}
+                  readOnly={readOnly}
+                  onChange={onChange}
+                />
+              </Section>
+
+              <Section id="card-votes-heading" title="Votes & watching" icon={<ThumbsUp size={14} aria-hidden="true" />}>
+                <VotingWatchControls
+                  board={board}
+                  card={card}
+                  viewerKey={viewerKey}
+                  displayName={displayName}
+                  now={now}
+                  readOnly={readOnly}
+                  onChange={onChange}
+                />
+              </Section>
+
+              <Section id="card-fields-heading" title="Custom fields" icon={<SlidersHorizontal size={14} aria-hidden="true" />}>
+                <CustomFieldsSection
+                  board={board}
+                  card={card}
+                  displayName={displayName}
+                  now={now}
+                  readOnly={readOnly}
+                  onChange={onChange}
+                  onOpenBoardSettings={onOpenBoardSettings}
+                />
+              </Section>
+
+              <Section id="card-subtasks-heading" title="Subtasks" icon={<ListTree size={14} aria-hidden="true" />}>
+                <SubtasksSection
+                  board={board}
+                  card={card}
+                  displayName={displayName}
+                  now={now}
+                  readOnly={readOnly}
+                  onChange={onChange}
+                />
+              </Section>
+
+              <Section id="card-links-heading" title="Linked cards" icon={<Link2 size={14} aria-hidden="true" />}>
+                <LinksSection
+                  board={board}
+                  card={card}
+                  displayName={displayName}
+                  now={now}
+                  readOnly={readOnly}
+                  onChange={onChange}
+                />
+              </Section>
+
+              <Section id="card-recurrence-heading" title="Repeat" icon={<Repeat size={14} aria-hidden="true" />}>
+                <RecurrenceSection
+                  board={board}
+                  card={card}
+                  displayName={displayName}
+                  now={now}
+                  readOnly={readOnly}
+                  onChange={onChange}
+                />
+              </Section>
+
+              <Section id="card-time-heading" title="Time tracking" icon={<Timer size={14} aria-hidden="true" />}>
+                <TimeSection
+                  board={board}
+                  card={card}
+                  displayName={displayName}
+                  now={now}
+                  readOnly={readOnly}
+                  onChange={onChange}
+                />
               </Section>
 
               <Section id="card-activity-heading" title="Activity" icon={<Activity size={14} aria-hidden="true" />}>

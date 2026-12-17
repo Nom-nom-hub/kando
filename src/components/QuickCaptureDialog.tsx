@@ -9,6 +9,7 @@ interface QuickCaptureDialogProps {
   defaultListId?: string;
   onClose: () => void;
   onCapture: (title: string, boardId: string, listId: string) => void;
+  onCaptureFromTemplate: (templateId: string, boardId: string, listId: string) => void;
 }
 
 export function QuickCaptureDialog({
@@ -17,6 +18,7 @@ export function QuickCaptureDialog({
   defaultListId,
   onClose,
   onCapture,
+  onCaptureFromTemplate,
 }: QuickCaptureDialogProps) {
   const boards = useMemo(() => workspace.boards.filter((board) => !board.archived), [workspace.boards]);
   const initialBoard =
@@ -31,10 +33,12 @@ export function QuickCaptureDialog({
   const [title, setTitle] = useState('');
   const [boardId, setBoardId] = useState(initialBoard?.id ?? '');
   const [listId, setListId] = useState(initialList?.id ?? '');
+  const [templateId, setTemplateId] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   const board = boards.find((item) => item.id === boardId) ?? null;
   const activeLists = board ? board.lists.filter((list) => !list.archived) : [];
+  const templates = board?.cardTemplates ?? [];
 
   useEffect(() => {
     if (!activeLists.some((list) => list.id === listId)) {
@@ -42,12 +46,14 @@ export function QuickCaptureDialog({
     }
   }, [activeLists, listId]);
 
-  const canCapture = title.trim().length > 0 && Boolean(board) && Boolean(listId);
+  const canCapture =
+    (title.trim().length > 0 || templateId.length > 0) && Boolean(board) && Boolean(listId);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canCapture || !board) return;
-    onCapture(title.trim(), board.id, listId);
+    if (templateId) onCaptureFromTemplate(templateId, board.id, listId);
+    else onCapture(title.trim(), board.id, listId);
   };
 
   return (
@@ -115,7 +121,10 @@ export function QuickCaptureDialog({
                   </span>
                   <select
                     value={boardId}
-                    onChange={(event) => setBoardId(event.target.value)}
+                    onChange={(event) => {
+                      setBoardId(event.target.value);
+                      setTemplateId('');
+                    }}
                     className="mt-1.5 h-11 w-full rounded-2xl border border-line bg-surface px-3 text-[13.5px] font-semibold text-ink transition focus:border-ember-strong"
                   >
                     {boards.map((item) => (
@@ -147,6 +156,26 @@ export function QuickCaptureDialog({
                   </select>
                 </label>
               </div>
+              {templates.length > 0 ? (
+                <label className="mt-4 block">
+                  <span className="text-[11.5px] font-bold uppercase tracking-[0.12em] text-ink-soft">
+                    From template
+                  </span>
+                  <select
+                    aria-label="From template"
+                    value={templateId}
+                    onChange={(event) => setTemplateId(event.target.value)}
+                    className="mt-1.5 h-11 w-full rounded-2xl border border-line bg-surface px-3 text-[13.5px] font-semibold text-ink transition focus:border-ember-strong"
+                  >
+                    <option value="">Blank card</option>
+                    {templates.map((template) => (
+                      <option key={template.id} value={template.id}>
+                        {template.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               {activeLists.length === 0 ? (
                 <p className="mt-2 text-xs font-semibold text-ember-strong" role="alert">
                   This board has no active lists. Add a list on the board first.
