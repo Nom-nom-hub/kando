@@ -19,7 +19,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
       - name: Unpack source archive
         run: |
           cat source.b64.part-* | base64 -d > /tmp/source.tar.xz
