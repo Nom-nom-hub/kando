@@ -1,0 +1,276 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Manrope Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Fraunces Variable", ui-serif, Georgia, serif;
+
+  --color-canvas: #f3efe6;
+  --color-paper: #faf8f3;
+  --color-surface: #fbfaf6;
+  --color-ink: #1c231f;
+  --color-ink-soft: #3f4a44;
+  --color-muted: #5e6862;
+  --color-line: #e3ddd1;
+  --color-line-strong: #cfc8ba;
+  --color-ember: #d4522d;
+  --color-ember-strong: #b94120;
+  --color-ember-soft: #fbe8df;
+  --color-fern: #2f6b55;
+  --color-fern-soft: #e3f1ea;
+
+  --shadow-card: 0 1px 2px rgba(28, 35, 31, 0.05), 0 6px 18px -6px rgba(28, 35, 31, 0.08);
+  --shadow-lift: 0 2px 4px rgba(28, 35, 31, 0.05), 0 18px 38px -12px rgba(28, 35, 31, 0.22);
+  --shadow-modal: 0 30px 80px -20px rgba(10, 16, 13, 0.45), 0 8px 24px rgba(10, 16, 13, 0.18);
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+    color-scheme: light;
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01" 1, "cv11" 1;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: clip;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+
+  button:not(:disabled),
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ember-strong);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: #f2c7b6;
+    color: #1c231f;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #68726c;
+    opacity: 1;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Motion                                                                      */
+/* -------------------------------------------------------------------------- */
+
+@keyframes kando-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes kando-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes kando-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes kando-highlight {
+  0% {
+    box-shadow: 0 0 0 0 rgba(212, 82, 45, 0);
+    border-color: var(--color-ember);
+  }
+  16% {
+    box-shadow: 0 0 0 4px rgba(212, 82, 45, 0.34), var(--shadow-lift);
+    border-color: var(--color-ember);
+  }
+  72% {
+    box-shadow: 0 0 0 4px rgba(212, 82, 45, 0.22), var(--shadow-lift);
+    border-color: var(--color-ember);
+  }
+  100% {
+    box-shadow: var(--shadow-card);
+    border-color: rgba(28, 35, 31, 0.07);
+  }
+}
+
+@keyframes kando-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-2deg);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0) rotate(0.5deg);
+  }
+}
+
+.anim-fade {
+  animation: kando-fade-in 0.18s ease-out both;
+}
+
+.anim-pop {
+  animation: kando-pop-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.anim-toast {
+  animation: kando-toast-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Board, list, and card surfaces                                              */
+/* -------------------------------------------------------------------------- */
+
+.board-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(28, 35, 31, 0.28) transparent;
+}
+
+.board-scroll::-webkit-scrollbar {
+  height: 10px;
+}
+
+.board-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.board-scroll::-webkit-scrollbar-thumb {
+  background: rgba(28, 35, 31, 0.26);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+.kando-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(28, 35, 31, 0.18) transparent;
+}
+
+.kando-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.kando-scroll::-webkit-scrollbar-thumb {
+  background: rgba(28, 35, 31, 0.16);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
+.kando-card {
+  transition:
+    box-shadow 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.2s ease;
+}
+
+@media (hover: hover) {
+  .kando-card:hover {
+    transform: translateY(-1px);
+    border-color: rgba(28, 35, 31, 0.14);
+    box-shadow: var(--shadow-lift);
+  }
+}
+
+.kando-card.is-dragging {
+  opacity: 0.32;
+  transform: none;
+  box-shadow: var(--shadow-card);
+}
+
+.kando-card.card-highlight {
+  animation: kando-highlight 2.3s ease-out both;
+}
+
+.drag-overlay-card {
+  transform: rotate(2.5deg);
+  transform-origin: 40% 20%;
+  box-shadow: 0 28px 50px -18px rgba(15, 23, 20, 0.42), 0 2px 6px rgba(15, 23, 20, 0.08);
+  cursor: grabbing;
+}
+
+.drag-overlay-list {
+  transform: rotate(1.4deg);
+  transform-origin: 30% 20%;
+}
+
+.list-drop-active {
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.9),
+    0 0 0 5px rgba(212, 82, 45, 0.55),
+    0 20px 44px -18px rgba(15, 23, 20, 0.4);
+}
+
+.list-drop-body {
+  background:
+    linear-gradient(180deg, rgba(212, 82, 45, 0.075), rgba(212, 82, 45, 0.025));
+}
+
+.hero-float {
+  animation: kando-float 9s ease-in-out infinite;
+}
+
+.hero-grain {
+  background-image: radial-gradient(rgba(28, 35, 31, 0.08) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.date-input {
+  color-scheme: light;
+}
+
+.date-input::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.65;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
