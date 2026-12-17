@@ -13,8 +13,9 @@ Self-hosted Kando is free for up to **10 active users**. See
   (Intel or Apple chip), or 64-bit Linux (Intel/AMD or ARM64).
 - A web browser for each person. No app install is needed.
 - For your local network: a router and a Wi-Fi or cable connection. No internet is needed.
-- For access from anywhere: a small server and a domain name (see
-  [Custom domain and HTTPS](#custom-domain-and-https)).
+- For access from anywhere: two supported paths. **Tailscale** is private and needs no router
+  ports. **Own domain with HTTPS** needs a domain name and a router port forward. See
+  [Remote access (off by default)](#remote-access-off-by-default).
 
 ## Quick start: one command
 
@@ -128,10 +129,12 @@ On a new server, the web app opens a setup wizard with four steps:
    is **open** (anyone with the address can create an account) or **invite only** (new people need
    a one-time invite link). You can change both later.
 3. **Share address.** The wizard shows the server address and, when your computer is on a network,
-   the local network address (for example `http://192.168.1.20:8080`). Each address has a Copy
-   button.
-4. **Checklist.** Invite teammates, download your first backup, and an optional custom domain tip.
-   Then choose **Open my workspace**.
+   the local network address (for example `http://192.168.1.20:8080`) with a Copy button. If the
+   server is bound to localhost only, it shows the safe restart command to allow same-Wi-Fi access.
+   It also points to **Admin → Access** for remote access steps.
+4. **Checklist.** Invite teammates, open Kando on another device through **Admin → Access** (local
+   network addresses, QR codes, Tailscale and own-domain guides), download your first backup, and
+   read the optional custom domain tip. Then choose **Open my workspace**.
 
 If you close the browser before the wizard ends, sign in as the Admin and the wizard continues
 where you left off. A server that already had accounts before this release goes straight to the
@@ -139,7 +142,8 @@ normal sign-in screen.
 
 ## Get your team in
 
-Open **Admin → Get your team in** in the web app:
+Open **Admin → Get your team in** in the web app to invite people. Open **Admin → Access** for
+same-Wi-Fi and remote access (see the next sections).
 
 - **Share the server address:** copy the local address or a local network address.
 - **Who can create an account?** Switch between **Open sign-up** and **Invite only**. Click the
@@ -178,27 +182,96 @@ This is the easiest way for a small office or home team. You do not need a domai
 1. Pick one computer that stays on, for example the office desktop or a spare laptop. Run the
    install script there as described above.
 2. Open the app on that computer at `http://localhost:8080` and finish the setup wizard.
-3. The wizard and the start log show a **Network** address such as `http://192.168.1.20:8080`.
-   Copy it from **Admin → Get your team in** and send it to your team.
-4. Teammates on the same Wi-Fi or office network open that address in their browser.
+3. In the app, open **Admin → Access**. The **Access from other devices** panel shows the port
+   Kando is listening on and each local network address (for example
+   `http://192.168.1.20:8080`). Private LAN addresses are listed first and labelled. Each reachable
+   address has a Copy button and a QR code made by Kando itself, with no internet needed.
+4. On a phone or another computer on the same Wi-Fi, open the address or scan the QR code with
+   the phone camera. Teammates sign in or use an invite link from **Admin → Get your team in**.
 
-If teammates cannot connect:
+If Kando is bound to localhost only, the panel shows an **Only this computer can connect right
+now** warning. By default Kando listens on all network interfaces. To keep it on localhost and
+allow the network later, restart it with:
 
-- **Allow the port in the firewall.** On Windows, the first start may show a Windows Defender
-  Firewall prompt; choose **Allow access** on private networks. To add the rule by hand in an
-  Administrator PowerShell:
+```bash
+kando serve --bind 0.0.0.0 --port 8080
+```
+
+Or set `KANDO_BIND=0.0.0.0` in the environment before you start Kando. On Windows PowerShell:
+`$env:KANDO_BIND="0.0.0.0"; kando serve`. This opens Kando to your local network only, not the
+internet. Kando never changes router settings or uses UPnP.
+
+If another device cannot connect:
+
+- **Allow the port in the firewall.** Windows may show a firewall prompt the first time Kando
+  starts; choose **Allow access** on private networks. To add the rule by hand in an Administrator
+  PowerShell (use your actual port if it is not 8080):
   ```powershell
   New-NetFirewallRule -DisplayName "Kando" -Direction Inbound -LocalPort 8080 -Protocol TCP -Action Allow
   ```
-  On Linux with ufw: `sudo ufw allow 8080/tcp`. On macOS: **System Settings → Network →
-  Firewall → Options** and allow incoming connections for `kando`.
+  On macOS, open **System Settings → Network → Firewall → Options** and allow incoming
+  connections for `kando` (allow the prompt when it appears). On Linux with ufw:
+  `sudo ufw allow 8080/tcp`.
 - **Keep the computer's address the same.** If the router gives the computer a new IP address
   after a restart, the network address changes. Give it a static address in your router, or use a
-  custom domain as below.
+  custom domain or Tailscale below.
 - **Check you are on the same network.** Guest Wi-Fi often blocks devices from talking to each
   other.
-- **This address uses HTTP on your local network.** That is normal for a trusted LAN. For access
-  from outside your network, put Kando behind HTTPS.
+- **This address uses HTTP on your local network.** That is normal for a trusted LAN. Sign-in,
+  live sync and invites work over it. Browsers only offer app install (PWA) on HTTPS addresses,
+  so use Tailscale HTTPS or your own HTTPS domain to install Kando as an app on a phone.
+
+## Remote access (off by default)
+
+Remote access is an explicit admin choice. Kando does not open router ports, change firewall
+rules, use UPnP, or make the server public by itself. The **Remote access** section in
+**Admin → Access** shows both supported paths with checkable steps, status checks, and copyable
+examples. Pick one:
+
+### Path A: Tailscale (recommended, private)
+
+Tailscale connects your own devices in a private tailnet. No ports need to be opened on your
+router, and only people in your tailnet can reach Kando.
+
+1. Install Tailscale on the server computer and on your phone or laptop
+   (<https://tailscale.com/download> or your phone's app store).
+2. Sign in to the same tailnet on both devices.
+3. On the phone or laptop, open Kando at this computer's Tailscale address (for example
+   `http://100.x.x.x:8080`) or its MagicDNS name. When the `tailscale` command is available on
+   the server, **Admin → Access** shows the detected Tailscale address and MagicDNS name.
+4. For HTTPS, run this on the server computer (use your actual port):
+   ```bash
+   tailscale serve --bg http://127.0.0.1:8080
+   ```
+   Tailscale then gives this computer a private HTTPS address such as
+   `https://your-computer.your-tailnet.ts.net`. Open that address on your phone or laptop. No
+   router ports need to open. If you use a different HTTPS proxy, `tailscale cert
+   your-computer.your-tailnet.ts.net` gets a certificate file for it.
+
+### Path B: Own domain with HTTPS
+
+Use this path for a public address such as `https://kando.example.com` that works from any network.
+You need a domain, a reverse proxy, and a router port forward. **Opening a port exposes Kando to
+the internet.** Before you do:
+
+- Use a strong Admin password and do not share the Admin account.
+- Use HTTPS only. Do not expose plain HTTP.
+- Keep Kando up to date and keep backups on another disk.
+
+Follow [Custom domain and HTTPS](#custom-domain-and-https) below. **Admin → Access** has the same
+steps with checkable boxes and ready-to-copy Caddy and nginx examples for your actual port.
+
+## Custom domain and HTTPS
+
+To use Kando from outside your network, or with a nice address such as `https://kando.example.com`,
+run Kando on a small server (a Linux VPS with 1 GB of memory is enough) or a home computer, and
+put a reverse proxy in front of it. Use HTTPS: passwords and session cookies should not cross the
+internet unencrypted. The **Own domain with HTTPS** guide in **Admin → Access** lists the same
+steps with checkable boxes.
+
+> **Security warning:** exposing a port to the internet needs a strong Admin password, HTTPS,
+> and a kept-up-to-date Kando server. Do not use UPnP. Forward only the ports you need.
+
 
 ## Custom domain and HTTPS
 
@@ -233,6 +306,7 @@ User=kando
 Group=kando
 WorkingDirectory=/opt/kando
 Environment=PORT=8080
+Environment=KANDO_BIND=127.0.0.1
 Environment=DATA_DIR=/var/lib/kando
 Environment=KANDO_BASE_URL=https://kando.example.com
 ExecStart=/opt/kando/kando serve
@@ -261,17 +335,24 @@ hosting provider.
 
 ### 4. Add HTTPS with Caddy or nginx
 
-**Caddy** gets a free HTTPS certificate automatically:
+**Caddy** gets a free HTTPS certificate automatically and passes live updates without buffering:
 
 ```caddyfile
 kando.example.com {
-    reverse_proxy 127.0.0.1:8080
+    reverse_proxy 127.0.0.1:8080 {
+        flush_interval -1
+    }
 }
 ```
 
-**nginx** with your certificate (for example from Certbot):
+**nginx** with your certificate (for example from Certbot) and WebSocket support:
 
 ```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
 server {
     listen 80;
     server_name kando.example.com;
@@ -279,7 +360,7 @@ server {
 }
 
 server {
-    listen 443 ssl;
+    listen 443 ssl http2;
     server_name kando.example.com;
     ssl_certificate     /etc/letsencrypt/live/kando.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/kando.example.com/privkey.pem;
@@ -287,22 +368,34 @@ server {
     location / {
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
         proxy_buffering off;      # keeps live sync events moving
+        proxy_cache off;
         proxy_read_timeout 1h;
     }
 }
 ```
 
-Keep `proxy_buffering off` so live board updates arrive right away.
+Keep the WebSocket headers and `proxy_buffering off` (or Caddy's `flush_interval -1`) so live
+sync, presence and notifications arrive right away. Invite links use `KANDO_BASE_URL` when set;
+otherwise they use the address the Admin is using.
 
+- On the same computer as the proxy, set `KANDO_BIND=127.0.0.1` (or start with
+  `kando serve --bind 127.0.0.1`) so only the proxy can reach Kando. If the proxy runs on another
+  machine, bind to the LAN address instead (for example `KANDO_BIND=192.168.1.20`).
+- Forward TCP port 443 on your router (and port 80 for certificate renewal) to the computer that
+  runs the reverse proxy. The proxy then forwards to Kando on its port. Do not use UPnP.
 - Kando marks session cookies `Secure` automatically when the proxy sends
   `X-Forwarded-Proto: https`. If your proxy does not send that header, set
   `KANDO_SECURE_COOKIES=1`.
 - Set `KANDO_BASE_URL=https://kando.example.com` so links use the public address. The setup wizard
-  shows this base URL instead of a local network address.
-- After setup, open `https://kando.example.com` to check that sign-in works over HTTPS.
+  and invite links use this base URL instead of a local network address.
+- After setup, open `https://kando.example.com/api/health` and then sign in over HTTPS from a phone
+  on mobile data. Check that live updates work.
 
 ## Backups and restore
 
@@ -376,7 +469,7 @@ or newer and Node.js 22 or newer.
 
 | Command | What it does |
 | --- | --- |
-| `kando serve` | Start the server. Flags: `--port 8080`, `--data-dir ./kando-data` |
+| `kando serve` | Start the server. Flags: `--port 8080`, `--bind 0.0.0.0`, `--data-dir ./kando-data` |
 | `kando version` | Print the server version |
 | `kando backup` | Write today's backup into the data folder |
 | `kando restore <backup.json>` | Restore a backup file (stop the server first) |
@@ -386,6 +479,7 @@ or newer and Node.js 22 or newer.
 | Environment variable | Default | What it does |
 | --- | --- | --- |
 | `PORT` | `8080` | Port for the app, API and live updates |
+| `KANDO_BIND` | unset (all network interfaces) | Address to listen on. Set `127.0.0.1` to allow only this computer; set `0.0.0.0` to allow local network devices. Override with `--bind` |
 | `DATA_DIR` | `./kando-data` | Folder for the database, uploads and backups |
 | `KANDO_BASE_URL` | unset | Public address used in links, for example `https://kando.example.com` |
 | `KANDO_SECURE_COOKIES` | unset | Set to `1` to force Secure cookies behind a TLS proxy |
@@ -396,8 +490,15 @@ or newer and Node.js 22 or newer.
 
 - **The port is already in use.** Start with another port: `./kando serve --port 8081` (or
   `start-kando.cmd` after setting `set PORT=8081`). On Windows, another program may use 8080.
-- **Teammates cannot open the network address.** Check the firewall rule, check that you are on
-  the same network, and confirm you copied the current Network address (not `localhost`).
+- **Teammates cannot open the network address.** Open **Admin → Access** and check the
+  localhost-only warning. If the server is bound to `127.0.0.1`, restart it with
+  `--bind 0.0.0.0` or `KANDO_BIND=0.0.0.0`. Check the firewall rule, check that you are on the same
+  network, and confirm you copied the current network address (not `localhost`).
+- **I cannot reach Kando from outside my home.** Remote access is off by default. Open
+  **Admin → Access** and follow the Tailscale steps (recommended, no router ports), or the own
+  domain with HTTPS steps. Check the Tailscale status or the `KANDO_BASE_URL` value shown there.
+- **The phone does not offer "Install app".** Browsers need an HTTPS address for app install.
+  On the local network use a Tailscale HTTPS address or your own HTTPS domain.
 - **I forgot the Admin password.** This release has no email password reset on a self-hosted
   server. Restore a backup where you know the password, or ask another Admin to create a new
   Admin account in **Admin → Members**. Keep a backup of the admin account.

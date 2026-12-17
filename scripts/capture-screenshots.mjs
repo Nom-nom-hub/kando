@@ -930,6 +930,41 @@ async function openBoard(page, boardId = 'board-product-launch') {
     await shot(adaPage, 'get-team-in-free-note-390.png');
     await adaPage.setViewportSize({ width: 1440, height: 900 });
     await settle(adaPage, 400);
+
+    // Access from other devices and remote access guides.
+    await adminDialog.getByRole('tab', { name: 'Access', exact: true }).click();
+    await adminDialog.getByTestId('access-panel').waitFor();
+    await adminDialog.getByTestId('access-listen').waitFor();
+    await scrollTeamPanel(0);
+    await shot(adaPage, 'access-other-devices-1440.png');
+    const scrollToRemote = async () => {
+      await adaPage.evaluate(() => {
+        const target = document.querySelector('[data-testid="remote-access"]');
+        target?.scrollIntoView({ block: 'start' });
+      });
+      await settle(adaPage, 400);
+    };
+    await scrollToRemote();
+    await shot(adaPage, 'remote-access-1440.png');
+    const scrollToDomain = async () => {
+      await adaPage.evaluate(() => {
+        const target = document.querySelector('[data-testid="domain-guide"]');
+        target?.scrollIntoView({ block: 'start' });
+      });
+      await settle(adaPage, 400);
+    };
+    await scrollToDomain();
+    await shot(adaPage, 'remote-access-domain-1440.png');
+    await adaPage.setViewportSize({ width: 390, height: 844 });
+    await settle(adaPage, 500);
+    await scrollTeamPanel(0);
+    await shot(adaPage, 'access-other-devices-390.png');
+    await scrollToRemote();
+    await shot(adaPage, 'remote-access-390.png');
+    await scrollToDomain();
+    await shot(adaPage, 'remote-access-domain-390.png');
+    await adaPage.setViewportSize({ width: 1440, height: 900 });
+    await settle(adaPage, 400);
     await adminDialog.getByRole('button', { name: 'Close admin' }).click();
     await adminDialog.waitFor({ state: 'hidden' });
 

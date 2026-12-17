@@ -4,14 +4,19 @@
 //    five targets the release workflow builds) and checks each file type.
 // 2. Starts the Linux release binary by itself: the web app is embedded in the
 //    binary, so no dist/ folder and no KANDO_WEB_DIR are used. Data goes to a
-//    fresh temp folder with no KANDO_* settings.
+//    fresh temp folder with no KANDO_* settings. If the machine has a private
+//    LAN address, checks the app, health, manifest and service worker through
+//    that non-loopback address.
 // 3. Walks the first-run setup wizard in a real browser: admin account, server
 //    name, invite-only sign-up, share addresses with Copy, checklist, backup
 //    download, and opens the workspace.
-// 4. Opens Admin -> Get your team in: free plan note, one-time invite link with
-//    Copy, a second person joins through the link, open/close sign-up.
+// 4. Opens Admin -> Access (actual port, LAN address with QR and Copy, Remote
+//    access Off, Tailscale and own-domain guides) and Admin -> Get your team
+//    in: free plan note, one-time invite link with Copy, a second person joins
+//    through the link, open/close sign-up.
 // 5. Stops and starts the server on the same data folder: sessions, accounts
-//    and setup state survive.
+//    and setup state survive. Then signs in as Admin through the LAN address
+//    and checks live events (SSE), PWA assets, invite link base and Access.
 // 6. Runs scripts/install.sh against a local mock release mirror (download,
 //    SHA-256 check, unpack, install, start) and checks the installed server.
 //
@@ -211,6 +216,30 @@ try {
   }
   await anon.dispose();
 
+  if (lanUrls.length > 0) {
+    const lanBase = lanUrls[0];
+    const lanHealthRes = await fetch(`${lanBase}/api/health`);
+    const lanHealth = await lanHealthRes.json();
+    check(
+      lanHealthRes.ok && lanHealth.ok === true && lanHealth.serverUrl === lanBase,
+      `non-loopback server responds at ${lanBase}/api/health (serverUrl uses the LAN address)`,
+    );
+    const lanApp = await fetch(`${lanBase}/`);
+    const lanAppText = await lanApp.text();
+    check(
+      lanApp.ok && lanAppText.includes('Kando'),
+      `non-loopback server serves the web app at ${lanBase}/`,
+    );
+    const lanManifest = await fetch(`${lanBase}/manifest.webmanifest`);
+    const lanSw = await fetch(`${lanBase}/sw.js`);
+    check(
+      lanManifest.ok && (await lanManifest.text()).includes('"start_url"') && lanSw.ok,
+      'non-loopback server serves the PWA manifest and service worker from the same LAN origin',
+    );
+  } else {
+    log('  info non-loopback verification skipped: this machine has no private LAN address');
+  }
+
   section('3. Browser: first-run setup wizard on the fresh server');
   browser = await chromium.launch();
   adminCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -250,14 +279,20 @@ try {
     const copiedLan = await page.evaluate(() => navigator.clipboard.readText());
     check(copiedLan === lanUrls[0], `Copy button puts the network address on the clipboard: ${copiedLan}`);
   }
+  const addressStepText = await page.getByTestId('setup-step-address').innerText();
   await page.getByRole('button', { name: 'Finish setup' }).click();
   await page.getByTestId('setup-step-done').waitFor();
   const checklistText = await page.getByTestId('setup-checklist').innerText();
   check(
     checklistText.includes('Invite your teammates') &&
+      checklistText.includes('Open Kando on another device') &&
       checklistText.includes('Download a first backup') &&
       checklistText.includes('Connect a custom domain'),
-    'wizard step 4: checklist lists invite teammates, first backup and custom domain',
+    'wizard step 4: checklist lists invite teammates, another device, first backup and custom domain',
+  );
+  check(
+    addressStepText.includes('Admin → Access') || checklistText.includes('Admin → Access'),
+    'setup points to Admin → Access for same-Wi-Fi and remote access',
   );
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -285,9 +320,49 @@ try {
   await page.waitForFunction(() => document.body.innerText.includes('Online'), null, { timeout: 15000 });
   check(true, 'Open my workspace: team bar shows "Northwind Studio" and the Admin is online');
 
-  section('4. Admin -> Get your team in: invite link, second user, open/close sign-up');
+  section('4. Admin -> Access and Get your team in: LAN addresses, QR, remote guides, invite link');
   await page.getByRole('button', { name: 'Admin', exact: true }).click();
   const adminDialog = page.getByRole('dialog');
+  await adminDialog.getByRole('tab', { name: 'Access', exact: true }).click();
+  await adminDialog.getByTestId('access-panel').waitFor();
+  await adminDialog.getByTestId('access-listen').waitFor();
+  const accessListen = await adminDialog.getByTestId('access-listen').innerText();
+  check(accessListen.includes(String(PORT)), `Access panel reports the actual listening port ${PORT}`);
+  const accessRows = await adminDialog.getByTestId('access-address').count();
+  check(accessRows === lanUrls.length, `Access panel lists ${accessRows} local network address(es), matching the start log`);
+  if (lanUrls.length > 0) {
+    const firstRow = adminDialog.getByTestId('access-address').first();
+    const rowText = await firstRow.innerText();
+    const rowAddress = await firstRow.getByLabel('Network address 1').inputValue();
+    check(
+      rowText.toUpperCase().includes('PRIVATE LAN') && rowAddress === lanUrls[0],
+      `first address is labelled Private LAN and uses port ${PORT}: ${rowAddress}`,
+    );
+    const qrSrc = await firstRow.getByTestId('access-qr').getAttribute('src');
+    check(
+      typeof qrSrc === 'string' && qrSrc.startsWith('data:image/png;base64,'),
+      'Access panel shows a server-generated PNG QR code for the reachable LAN address',
+    );
+    await firstRow.getByRole('button', { name: 'Copy', exact: true }).click();
+    await firstRow.getByRole('button', { name: 'Copied', exact: true }).waitFor({ timeout: 4000 });
+    const copiedLan = await page.evaluate(() => navigator.clipboard.readText());
+    check(copiedLan === lanUrls[0], `Access panel Copy puts the LAN address on the clipboard: ${copiedLan}`);
+  } else {
+    log('  info LAN address and QR rows skipped: no non-loopback address on this machine');
+  }
+  check((await adminDialog.getByTestId('remote-access-status').innerText()).trim() === 'Off', 'Remote access is Off by default');
+  const remoteText = await adminDialog.getByTestId('remote-access').innerText();
+  check(
+    remoteText.includes('Tailscale') && remoteText.includes('tailscale serve') && remoteText.includes('tailscale cert'),
+    'Remote access shows the Tailscale guide with tailscale serve and tailscale cert',
+  );
+  check(
+    remoteText.includes('reverse_proxy') && remoteText.includes('proxy_set_header Upgrade') && remoteText.includes('KANDO_BASE_URL=https://kando.example.com'),
+    'Remote access shows the own-domain guide with Caddy, nginx WebSocket headers and KANDO_BASE_URL',
+  );
+  const firstStep = adminDialog.getByTestId('tailscale-guide').getByRole('checkbox').first();
+  await firstStep.check();
+  check(await firstStep.isChecked(), 'Remote access guide steps are checkable');
   await adminDialog.getByRole('tab', { name: 'Get your team in' }).click();
   await adminDialog.getByTestId('get-team-in-panel').waitFor();
   check((await adminDialog.getByTestId('get-team-in-server-url').inputValue()) === BASE, 'panel shows the server address');
@@ -429,6 +504,80 @@ try {
   );
   if (afterErrors.length > 0) {
     log(`  info after restart the open tabs logged ${afterErrors.length} dropped-connection message(s) while the server was down`);
+  }
+
+  if (lanUrls.length > 0) {
+    const lanBase = lanUrls[0];
+    section(`5b. Admin signs in through the LAN address ${lanBase}: live events, invite link and Access panel`);
+    const lanCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await lanCtx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: lanBase });
+    const lanPage = await lanCtx.newPage();
+    lanPage.on('console', (msg) => {
+      if (msg.type() === 'error') serverErrors.push(`${msg.text()} @ ${msg.location().url ?? ''}`);
+    });
+    lanPage.on('pageerror', (err) => serverErrors.push(String(err)));
+    await lanPage.goto(`${lanBase}/`, { waitUntil: 'domcontentloaded' });
+    await lanPage.getByTestId('team-auth-title').filter({ hasText: 'Sign in to Northwind Studio' }).waitFor();
+    check(true, 'LAN sign-in page loads from the non-loopback address');
+    await lanPage.locator('#auth-email').fill('nora@northwind.test');
+    await lanPage.locator('#auth-password').fill('kando-north-1');
+    await lanPage.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await lanPage.getByTestId('team-bar').filter({ hasText: 'Northwind Studio' }).waitFor({ timeout: 15000 });
+    await lanPage.waitForFunction(() => document.body.innerText.includes('Online'), null, { timeout: 15000 });
+    check(true, 'Admin signs in through the LAN address and the team bar shows Online');
+    const sseOk = await lanPage.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const es = new EventSource('/api/events');
+          es.onopen = () => {
+            es.close();
+            resolve(true);
+          };
+          es.onerror = () => {
+            es.close();
+            resolve(false);
+          };
+          setTimeout(() => {
+            es.close();
+            resolve(false);
+          }, 5000);
+        }),
+    );
+    check(sseOk === true, 'live events (SSE /api/events) connect over the LAN address');
+    const pwaAssets = await lanPage.evaluate(async () => {
+      const manifest = await fetch('/manifest.webmanifest');
+      const manifestJson = manifest.ok ? await manifest.json() : null;
+      const sw = await fetch('/sw.js');
+      return { manifestOk: manifest.ok, startUrl: manifestJson?.start_url, swOk: sw.ok };
+    });
+    check(
+      pwaAssets.manifestOk && Boolean(pwaAssets.startUrl) && pwaAssets.swOk,
+      'PWA manifest and service worker are served from the LAN address (install needs HTTPS off localhost)',
+    );
+    await lanPage.getByRole('button', { name: 'Admin', exact: true }).click();
+    const lanDialog = lanPage.getByRole('dialog');
+    await lanDialog.getByRole('tab', { name: 'Get your team in' }).click();
+    await lanDialog.getByTestId('get-team-in-panel').waitFor();
+    const lanServerUrl = await lanDialog.getByTestId('get-team-in-server-url').inputValue();
+    check(lanServerUrl === lanBase, `Get your team in shows the address the Admin is using: ${lanServerUrl}`);
+    await lanDialog.getByRole('button', { name: 'Create invite link' }).click();
+    const lanCreated = lanDialog.getByTestId('created-invite');
+    await lanCreated.waitFor();
+    const lanInviteUrl = await lanCreated.getByLabel('New invite link').inputValue();
+    check(
+      lanInviteUrl.startsWith(`${lanBase}/invite/`),
+      `invite link created from the LAN address: ${lanInviteUrl.replace(/\/invite\/.*/, '/invite/…')}`,
+    );
+    await lanDialog.getByRole('tab', { name: 'Access', exact: true }).click();
+    await lanDialog.getByTestId('access-panel').waitFor();
+    check(
+      (await lanDialog.getByTestId('access-listen').innerText()).includes(String(PORT)) &&
+        (await lanDialog.getByTestId('access-address').count()) === lanUrls.length,
+      'Access panel works when opened through the LAN address',
+    );
+    await lanCtx.close();
+  } else {
+    log('  info LAN admin sign-in check skipped: this machine has no private LAN address');
   }
 
   section('6. scripts/install.sh against a local mirror of the release files');

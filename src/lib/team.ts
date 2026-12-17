@@ -29,6 +29,9 @@ export interface TeamServerInfo {
   setupComplete?: boolean;
   serverUrl?: string;
   lanUrls?: string[];
+  listenPort?: number;
+  boundLocalOnly?: boolean;
+  bindCommand?: string;
 }
 
 export interface TeamSetupStatus {
@@ -39,6 +42,9 @@ export interface TeamSetupStatus {
   signupOpen: boolean;
   serverUrl: string;
   lanUrls: string[];
+  listenPort?: number;
+  boundLocalOnly?: boolean;
+  bindCommand?: string;
   version: string;
   authenticated: boolean;
   isAdmin: boolean;
@@ -177,6 +183,62 @@ export interface TeamAdminOverview {
   you: { id: string };
   hosted?: boolean;
   workspace?: { id: string; name: string };
+}
+
+export interface TeamAccessListen {
+  host: string;
+  displayHost: string;
+  port: number;
+  bindAddress: string;
+  localhostOnly: boolean;
+  allInterfaces: boolean;
+  loopbackUrl: string;
+  bindCommand: string;
+  envHint: string;
+  windowsEnvHint: string;
+  hint?: string;
+}
+
+export interface TeamAccessAddress {
+  url: string;
+  ip: string;
+  port: number;
+  interface: string;
+  label: string;
+  private: boolean;
+  reachable: boolean;
+  qr?: string;
+}
+
+export interface TeamTailscaleInfo {
+  cliFound: boolean;
+  connected: boolean;
+  addresses: string[];
+  dnsName?: string;
+  urls: string[];
+  magicDnsUrl?: string;
+  httpsUrl?: string;
+  error?: string;
+}
+
+export interface TeamRemoteAccess {
+  status: 'off' | 'configured';
+  enabled: boolean;
+  summary: string;
+  httpsBaseUrl: boolean;
+  baseUrl?: string;
+  tailscale: TeamTailscaleInfo;
+}
+
+export interface TeamAdminAccess {
+  hosted: boolean;
+  listen: TeamAccessListen;
+  addresses: TeamAccessAddress[];
+  baseUrl?: string;
+  currentUrl: string;
+  firewallNote: string;
+  installNote: string;
+  remote: TeamRemoteAccess;
 }
 
 export interface TeamPlan {
@@ -449,6 +511,7 @@ export const teamApi = {
   readAllNotifications: () =>
     request<{ ok: boolean; unread: number }>('/api/notifications/read-all', { method: 'POST' }),
   adminOverview: () => request<TeamAdminOverview>('/api/admin/overview'),
+  adminAccess: () => request<TeamAdminAccess>('/api/admin/access'),
   adminCreateMember: (body: {
     email: string;
     displayName: string;
@@ -606,7 +669,11 @@ export function inviteTokenFromUrl(): string | null {
   }
 }
 
-export function inviteUrlFor(path: string): string {
+export function inviteUrlFor(path: string, baseUrl?: string): string {
+  const base = (baseUrl ?? '').trim().replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(base)) {
+    return `${base}${path.startsWith('/') ? path : `/${path}`}`;
+  }
   if (typeof window === 'undefined') return path;
   return `${window.location.origin}${path}`;
 }

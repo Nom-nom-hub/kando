@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Board } from '../types';
-import { isTeamReadOnly, isTeamServed, roleLabel, teamHasFeature, type TeamEntitlements } from './team';
+import { inviteUrlFor, isTeamReadOnly, isTeamServed, roleLabel, teamHasFeature, type TeamEntitlements } from './team';
 import { normalizeServerUrl } from '../components/TeamDialog';
 
 function makeBoard(
@@ -13,6 +13,16 @@ function makeBoard(
 describe('team helpers', () => {
   it('detects team mode only when the server flag is present', () => {
     expect(isTeamServed()).toBe(false);
+  });
+
+  it('builds invite links from KANDO_BASE_URL when set, otherwise the page', () => {
+    expect(inviteUrlFor('/invite/token-1', 'https://kando.example.com/')).toBe(
+      'https://kando.example.com/invite/token-1',
+    );
+    expect(inviteUrlFor('/invite/token-2', 'http://192.168.1.20:8080')).toBe(
+      'http://192.168.1.20:8080/invite/token-2',
+    );
+    expect(inviteUrlFor('/invite/token-3', '')).toBe('/invite/token-3');
   });
 
   it('normalizes server addresses', () => {

@@ -17,10 +17,12 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"kando/internal/access"
 	"kando/internal/licensing"
 	"kando/internal/server"
 	"kando/internal/store"
@@ -48,7 +50,7 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `Kando team server
 
 Usage:
-  kando serve [--port 8080] [--data-dir ./kando-data]
+  kando serve [--port 8080] [--bind 0.0.0.0] [--data-dir ./kando-data]
   kando backup [--data-dir ./kando-data]
   kando restore [--data-dir ./kando-data] <backup-file.json>
   kando seed
@@ -56,6 +58,7 @@ Usage:
 
 Environment (self-hosted default):
   PORT          Port to listen on (default 8080)
+  KANDO_BIND    Address to listen on (default all network interfaces; use 127.0.0.1 for this computer only)
   DATA_DIR      Data folder for kando.db and backups (default ./kando-data)
   KANDO_WEB_DIR Optional folder with a built web app to serve instead of the embedded one
   KANDO_SECURE_COOKIES Set to 1 to force Secure cookies when TLS ends at a proxy that does not set X-Forwarded-Proto
@@ -116,8 +119,14 @@ func runSeed() int {
 func runServe(args []string) int {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	port := flags.String("port", envOr("PORT", "8080"), "port to listen on")
+	bind := flags.String("bind", "", "address to listen on (default all network interfaces; use 127.0.0.1 for this computer only)")
 	dataDir := flags.String("data-dir", envOr("DATA_DIR", "./kando-data"), "data folder")
 	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	listenHost, err := access.ResolveBind(*bind, os.Getenv(access.BindEnv))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Could not start the server:", err)
 		return 2
 	}
 	webDir := os.Getenv("KANDO_WEB_DIR")
@@ -126,13 +135,26 @@ func runServe(args []string) int {
 	if err == nil {
 		webFS = sub
 	}
+	addr := access.ListenAddr(listenHost, *port)
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Could not listen on %s: %v\n", addr, err)
+		return 1
+	}
+	actualPort := 0
+	if tcpAddr, ok := listener.Addr().(*net.TCPAddr); ok {
+		actualPort = tcpAddr.Port
+	}
 	srv, err := server.New(server.Config{
-		DataDir: *dataDir,
-		WebFS:   webFS,
-		WebDir:  webDir,
-		Version: Version,
+		DataDir:    *dataDir,
+		WebFS:      webFS,
+		WebDir:     webDir,
+		Version:    Version,
+		ListenHost: listenHost,
+		ListenPort: actualPort,
 	})
 	if err != nil {
+		_ = listener.Close()
 		fmt.Fprintln(os.Stderr, "Could not start the server:", err)
 		return 1
 	}
@@ -142,12 +164,6 @@ func runServe(args []string) int {
 	defer cancel()
 	srv.StartBackground(ctx)
 
-	addr := ":" + *port
-	listener, err := net.Listen("tcp", addr)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Could not listen on port %s: %v\n", *port, err)
-		return 1
-	}
 	httpServer := &http.Server{
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -159,10 +175,23 @@ func runServe(args []string) int {
 		webMode = "folder " + webDir
 	}
 	mode := srv.Mode()
+	listen := access.BuildListenInfo(listenHost, actualPort)
 	log.Printf("Kando team server %s (%s mode)", Version, mode)
-	log.Printf("  Local:   http://localhost:%s", *port)
-	for _, ip := range lanIPs() {
-		log.Printf("  Network: http://%s:%s", ip, *port)
+	if listen.AllInterfaces || listen.LocalhostOnly {
+		log.Printf("  Local:   %s", listen.LoopbackURL)
+	} else {
+		log.Printf("  Local:   http://%s", net.JoinHostPort(listen.Host, strconv.Itoa(actualPort)))
+	}
+	if listen.LocalhostOnly {
+		log.Printf("  Access:  localhost only. Restart with --bind 0.0.0.0 (or KANDO_BIND=0.0.0.0) to let other devices on your Wi-Fi connect.")
+	} else if listen.AllInterfaces {
+		for _, network := range access.DetectAddresses(actualPort, listenHost) {
+			if network.Reachable {
+				log.Printf("  Network: %s", network.URL)
+			}
+		}
+	} else {
+		log.Printf("  Network: http://%s", net.JoinHostPort(listen.Host, strconv.Itoa(actualPort)))
 	}
 	log.Printf("  Data:    %s", absData)
 	log.Printf("  Web:     %s", webMode)
@@ -265,22 +294,4 @@ func runRestore(args []string) int {
 	fmt.Println("Start the server again with: kando serve")
 	fmt.Println("All sessions were cleared, so everyone signs in again.")
 	return 0
-}
-
-func lanIPs() []string {
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, addr := range addrs {
-		ipNet, ok := addr.(*net.IPNet)
-		if !ok || ipNet.IP.IsLoopback() {
-			continue
-		}
-		if ip4 := ipNet.IP.To4(); ip4 != nil && !ip4.IsLinkLocalUnicast() {
-			out = append(out, ip4.String())
-		}
-	}
-	return out
 }

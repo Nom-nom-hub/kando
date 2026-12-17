@@ -26,6 +26,7 @@ import {
 } from '../lib/team';
 import { formatBytes, formatTimestamp } from '../lib/date';
 import { Modal } from './Modal';
+import { AccessPanel } from './AccessPanel';
 import { BillingPanel } from './BillingPanel';
 import { GetTeamInPanel } from './GetTeamInPanel';
 
@@ -34,12 +35,13 @@ interface AdminDialogProps {
   onClose: () => void;
 }
 
-type AdminTab = 'members' | 'team' | 'invites' | 'billing' | 'server' | 'backups';
+type AdminTab = 'members' | 'team' | 'access' | 'invites' | 'billing' | 'server' | 'backups';
 
 const ROLES: WorkspaceRole[] = ['Admin', 'Member', 'Observer', 'Guest'];
 const TABS: Array<{ id: AdminTab; label: string }> = [
   { id: 'members', label: 'Members' },
   { id: 'team', label: 'Get your team in' },
+  { id: 'access', label: 'Access' },
   { id: 'invites', label: 'Invites' },
   { id: 'billing', label: 'Plan & billing' },
   { id: 'server', label: 'Server' },
@@ -266,8 +268,10 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
     });
   };
 
+  const inviteBase = overview?.server.serverUrl;
+
   const copyInvite = async (invite: TeamAdminInvite) => {
-    const ok = await copyText(inviteUrlFor(invite.path));
+    const ok = await copyText(inviteUrlFor(invite.path, inviteBase));
     if (ok) {
       setCopiedToken(invite.token);
       setNotice('Invite link copied.');
@@ -416,7 +420,7 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
           className="kando-scroll mt-3 flex flex-none gap-1 overflow-x-auto border-b border-line px-5 sm:px-7"
         >
           {(overview?.hosted
-            ? TABS.filter((item) => item.id !== 'server' && item.id !== 'team')
+            ? TABS.filter((item) => item.id !== 'server' && item.id !== 'team' && item.id !== 'access')
             : TABS.filter((item) => item.id !== 'invites')
           ).map((item) => {
             const selected = tab === item.id;
@@ -815,6 +819,9 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
                 />
               ) : null}
 
+              {/* ------------------------------ Access ------------------------------ */}
+              {tab === 'access' && !overview.hosted ? <AccessPanel /> : null}
+
               {/* ------------------------------ Invites ------------------------------ */}
               {tab === 'invites' && overview.hosted ? (
                 <div className="space-y-4">
@@ -887,7 +894,7 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
                         <input
                           readOnly
                           aria-label="New invite link"
-                          value={inviteUrlFor(createdInvite.path)}
+                          value={inviteUrlFor(createdInvite.path, inviteBase)}
                           onFocus={(event) => event.currentTarget.select()}
                           className="h-10 min-w-0 flex-1 basis-[220px] rounded-xl border border-line bg-surface px-3 text-[12px] font-semibold text-ink"
                         />
@@ -935,7 +942,7 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
                                 {formatWhen(invite.expiresAt)}
                               </p>
                               <p className="mt-1 truncate text-[11.5px] font-semibold text-ink-soft">
-                                {inviteUrlFor(invite.path)}
+                                {inviteUrlFor(invite.path, inviteBase)}
                               </p>
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5">

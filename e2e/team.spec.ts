@@ -245,3 +245,110 @@ test('self-hosted get your team in: copy an invite, switch sign-up, see the free
   await joinContext.close();
   await adminContext.close();
 });
+
+test('admin access panel shows LAN addresses, QR, localhost-only warning and remote access guides', async ({
+  browser,
+}) => {
+  const adminContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await adminContext.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: SERVER });
+  const adminPage = await adminContext.newPage();
+  const errors = collectErrors(adminPage);
+
+  // Sign in as the Admin from the first test.
+  await adminPage.goto(`${SERVER}/`);
+  await expect(adminPage.getByTestId('team-auth-title')).toContainText('Sign in to');
+  await adminPage.locator('#auth-email').fill('ada@example.com');
+  await adminPage.locator('#auth-password').fill('password-ada-1');
+  await adminPage.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(adminPage.getByTestId('team-bar')).toBeVisible();
+
+  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  const adminDialog = adminPage.getByRole('dialog');
+  await adminDialog.getByTestId('entitlements-card').waitFor();
+  await adminDialog.getByRole('tab', { name: 'Access', exact: true }).click();
+  const panel = adminDialog.getByTestId('access-panel');
+  await expect(panel).toBeVisible();
+
+  // The panel reports the actual listening port and lists real LAN addresses.
+  await expect(adminDialog.getByTestId('access-listen')).toContainText('Listening on port 8080');
+  const rows = adminDialog.getByTestId('access-address');
+  await expect(rows.first()).toBeVisible();
+  const first = rows.first();
+  await expect(first).toHaveAttribute('data-reachable', 'true');
+  await expect(first).toContainText('Private LAN');
+  await expect(first.getByLabel('Network address 1')).toHaveValue(/^http:\/\/.+:8080$/);
+  const qr = first.getByTestId('access-qr');
+  await expect(qr).toBeVisible();
+  expect(await qr.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+
+  // One-click copy works.
+  await first.getByRole('button', { name: 'Copy', exact: true }).click();
+  await expect(first.getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
+
+  // Remote access is off by default. Both guides are visible with checkable steps.
+  await expect(adminDialog.getByTestId('remote-access-status')).toHaveText('Off');
+  await expect(adminDialog.getByTestId('remote-access')).toContainText(
+    'Remote access is off by default',
+  );
+  const tailscaleGuide = adminDialog.getByTestId('tailscale-guide');
+  const domainGuide = adminDialog.getByTestId('domain-guide');
+  await expect(tailscaleGuide).toBeVisible();
+  await expect(tailscaleGuide).toContainText('Tailscale');
+  await expect(tailscaleGuide).toContainText('tailscale serve');
+  await expect(tailscaleGuide).toContainText('tailscale cert');
+  await expect(domainGuide).toBeVisible();
+  await expect(domainGuide).toContainText('reverse_proxy');
+  await expect(domainGuide).toContainText('proxy_set_header Upgrade');
+  await expect(domainGuide).toContainText('KANDO_BASE_URL=https://kando.example.com');
+  await expect(domainGuide).toContainText('Opening a port exposes Kando to the internet');
+
+  const tailscaleStep = tailscaleGuide.getByRole('checkbox').first();
+  await expect(tailscaleStep).not.toBeChecked();
+  await tailscaleStep.check();
+  await expect(tailscaleStep).toBeChecked();
+  const domainStep = domainGuide.getByRole('checkbox').first();
+  await expect(domainStep).not.toBeChecked();
+  await domainStep.check();
+  await expect(domainStep).toBeChecked();
+
+  // Localhost-only warning state: override the access response, then refresh in the panel.
+  await adminPage.route('**/api/admin/access', async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.listen = {
+      ...data.listen,
+      host: '127.0.0.1',
+      displayHost: '127.0.0.1 (this computer only)',
+      bindAddress: `127.0.0.1:${data.listen.port}`,
+      localhostOnly: true,
+      allInterfaces: false,
+      bindCommand: `kando serve --bind 0.0.0.0 --port ${data.listen.port}`,
+      hint: 'Kando is bound to 127.0.0.1, so only this computer can connect.',
+    };
+    const baseAddress = data.addresses[0] ?? {
+      url: `http://192.168.1.20:${data.listen.port}`,
+      ip: '192.168.1.20',
+      port: data.listen.port,
+      interface: 'en0',
+      label: 'Private LAN',
+      private: true,
+    };
+    data.addresses = [{ ...baseAddress, reachable: false, qr: '' }];
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(data),
+    });
+  });
+  await adminDialog.getByRole('button', { name: 'Refresh', exact: true }).click();
+  const warning = adminDialog.getByTestId('localhost-only-warning');
+  await expect(warning).toBeVisible();
+  await expect(warning).toContainText('kando serve --bind 0.0.0.0 --port 8080');
+  await expect(adminDialog.getByTestId('access-listen')).toContainText('This computer only');
+  await expect(rows.first()).toHaveAttribute('data-reachable', 'false');
+  await expect(rows.first()).toContainText('Not reachable right now');
+  await expect(rows.first().getByTestId('access-qr')).toHaveCount(0);
+
+  expect(errors).toEqual([]);
+  await adminContext.close();
+});

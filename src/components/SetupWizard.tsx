@@ -9,6 +9,7 @@ import {
   KeyRound,
   Link2,
   ShieldCheck,
+  Smartphone,
   TriangleAlert,
   UserPlus,
   Users,
@@ -670,6 +671,24 @@ export function SetupWizard({ initial, onAuthed, onFinished }: SetupWizardProps)
                       firewall while Kando is running.
                     </p>
                   </div>
+                ) : status.boundLocalOnly ? (
+                  <div
+                    data-testid="setup-localhost-only"
+                    className="rounded-2xl border border-[#F0D79A] bg-[#FBF0D2] px-4 py-3 text-[12px] leading-relaxed text-[#71500A]"
+                  >
+                    <p className="flex items-start gap-2 font-bold">
+                      <TriangleAlert size={15} aria-hidden="true" className="mt-0.5 shrink-0" />
+                      Only this computer can connect right now
+                    </p>
+                    <p className="mt-1.5">
+                      Kando is bound to localhost only. To let phones and other computers on your
+                      Wi-Fi connect, stop Kando and restart it with:
+                    </p>
+                    <code className="mt-2 block break-all rounded-xl border border-line bg-paper px-3 py-2 font-mono text-[11.5px] font-semibold text-ink">
+                      {status.bindCommand ||
+                        `kando serve --bind 0.0.0.0 --port ${status.listenPort || 8080}`}
+                    </code>
+                  </div>
                 ) : (
                   <p className="rounded-2xl border border-line bg-paper px-4 py-3 text-[12px] leading-relaxed text-muted">
                     No local network address was found on this computer. Teammates on your network
@@ -677,6 +696,19 @@ export function SetupWizard({ initial, onAuthed, onFinished }: SetupWizardProps)
                     domain later.
                   </p>
                 )}
+
+                <div
+                  data-testid="setup-remote-hint"
+                  className="rounded-2xl border border-line bg-paper px-4 py-3 text-[11.5px] leading-relaxed text-muted"
+                >
+                  <p className="font-bold text-ink-soft">Want to use Kando outside your home?</p>
+                  <p className="mt-1">
+                    After setup, open <span className="font-bold text-ink-soft">Admin → Access</span>{' '}
+                    for guided remote access steps. The recommended path is Tailscale (private, no
+                    router ports). You can also use your own domain with HTTPS. Remote access
+                    stays off until you set it up.
+                  </p>
+                </div>
 
                 <div className="rounded-2xl border border-line bg-surface px-3.5 py-3 text-[11.5px] leading-relaxed text-muted">
                   Keep this computer on and Kando running while your team works. Closing the server
@@ -769,6 +801,22 @@ export function SetupWizard({ initial, onAuthed, onFinished }: SetupWizardProps)
                   <li className="rounded-2xl border border-line bg-paper px-4 py-3">
                     <div className="flex items-start gap-3">
                       <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-canvas text-ink">
+                        <Smartphone size={15} aria-hidden="true" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-bold text-ink">Open Kando on another device</p>
+                        <p className="mt-1 text-[12px] leading-relaxed text-muted">
+                          Open <span className="font-bold text-ink-soft">Admin → Access</span> to
+                          see this server&apos;s local network addresses and QR codes. The same
+                          panel has remote access steps for Tailscale (recommended) and your own
+                          domain with HTTPS.
+                        </p>
+                      </div>
+                    </div>
+                  </li>
+                  <li className="rounded-2xl border border-line bg-paper px-4 py-3">
+                    <div className="flex items-start gap-3">
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-canvas text-ink">
                         {backupDone ? (
                           <Check size={15} aria-hidden="true" className="text-fern" />
                         ) : (
@@ -814,8 +862,10 @@ export function SetupWizard({ initial, onAuthed, onFinished }: SetupWizardProps)
                           <span className="font-semibold text-muted">(optional)</span>
                         </p>
                         <p className="mt-1 text-[12px] leading-relaxed text-muted">
-                          To reach Kando from outside your network, put it behind HTTPS with a
-                          reverse proxy such as Caddy or nginx and point a domain at it.
+                          To reach Kando from outside your network, open{' '}
+                          <span className="font-bold text-ink-soft">Admin → Access</span> and
+                          follow the Tailscale steps (recommended), or put Kando behind HTTPS with
+                          a reverse proxy such as Caddy or nginx and point a domain at it.
                         </p>
                         <a
                           href={GUIDE_URL}

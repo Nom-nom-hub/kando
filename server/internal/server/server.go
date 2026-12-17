@@ -15,12 +15,14 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"text/template"
 	"time"
 	"unicode/utf8"
 
+	"kando/internal/access"
 	"kando/internal/auth"
 	"kando/internal/billing"
 	"kando/internal/email"
@@ -60,8 +62,14 @@ type Config struct {
 	BillingNote    string
 	EmailSender    email.Sender
 	BaseURL        string
+	// ListenHost and ListenPort report the address the server is bound to.
+	// An empty ListenHost means all network interfaces.
+	ListenHost string
+	ListenPort int
 	// LANIPs overrides the auto-detected local network addresses (tests only).
 	LANIPs []string
+	// TailscaleProbe overrides Tailscale detection (tests only).
+	TailscaleProbe func(context.Context) access.TailscaleInfo
 }
 
 // Server is the HTTP server and its dependencies.
@@ -75,15 +83,18 @@ type Server struct {
 	now     func() time.Time
 	wsMu    sync.Mutex
 
-	mode        string
-	production  bool
-	operators   map[string]bool
-	billing     billing.Provider
-	billingNote string
-	testBilling *billing.TestProvider
-	mailer      email.Sender
-	baseURL     string
-	lanIPs      []string
+	mode           string
+	production     bool
+	operators      map[string]bool
+	billing        billing.Provider
+	billingNote    string
+	testBilling    *billing.TestProvider
+	mailer         email.Sender
+	baseURL        string
+	listenHost     string
+	listenPort     int
+	lanIPs         []string
+	tailscaleProbe func(context.Context) access.TailscaleInfo
 }
 
 func envTrue(key string) bool {
@@ -188,21 +199,24 @@ func New(cfg Config) (*Server, error) {
 		version = "1.0.0"
 	}
 	s := &Server{
-		store:       st,
-		hub:         NewHub(),
-		dataDir:     st.DataDir,
-		webFS:       cfg.WebFS,
-		webDir:      cfg.WebDir,
-		version:     version,
-		now:         nowFn,
-		mode:        mode,
-		production:  production,
-		operators:   operators,
-		billing:     provider,
-		billingNote: note,
-		mailer:      mailer,
-		baseURL:     baseURL,
-		lanIPs:      cfg.LANIPs,
+		store:          st,
+		hub:            NewHub(),
+		dataDir:        st.DataDir,
+		webFS:          cfg.WebFS,
+		webDir:         cfg.WebDir,
+		version:        version,
+		now:            nowFn,
+		mode:           mode,
+		production:     production,
+		operators:      operators,
+		billing:        provider,
+		billingNote:    note,
+		mailer:         mailer,
+		baseURL:        baseURL,
+		listenHost:     cfg.ListenHost,
+		listenPort:     cfg.ListenPort,
+		lanIPs:         cfg.LANIPs,
+		tailscaleProbe: cfg.TailscaleProbe,
 	}
 	if tp, ok := provider.(*billing.TestProvider); ok {
 		tp.ListInvoicesFn = func(ctx context.Context, customerID string) ([]billing.Invoice, error) {
@@ -281,6 +295,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/notifications/{id}/read", s.handleReadNotification)
 
 	mux.HandleFunc("GET /api/admin/overview", s.handleAdminOverview)
+	mux.HandleFunc("GET /api/admin/access", s.handleAdminAccess)
 	mux.HandleFunc("POST /api/admin/members", s.handleAdminCreateMember)
 	mux.HandleFunc("PATCH /api/admin/members/{id}", s.handleAdminUpdateMember)
 	mux.HandleFunc("DELETE /api/admin/members/{id}", s.handleAdminDeleteMember)
@@ -408,6 +423,9 @@ type ServerInfo struct {
 	SetupComplete   bool     `json:"setupComplete"`
 	ServerURL       string   `json:"serverUrl,omitempty"`
 	LanURLs         []string `json:"lanUrls,omitempty"`
+	ListenPort      int      `json:"listenPort,omitempty"`
+	BoundLocalOnly  bool     `json:"boundLocalOnly,omitempty"`
+	BindCommand     string   `json:"bindCommand,omitempty"`
 }
 
 func (s *Server) signupMode(ctx context.Context) string {
@@ -478,23 +496,28 @@ func (s *Server) setupCompleteForCount(ctx context.Context, users int) bool {
 	return marker != "0"
 }
 
-// detectLANIPs lists the non-loopback IPv4 addresses of this computer.
-func detectLANIPs() []string {
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return nil
+// listenPortForRequest returns the port Kando is actually listening on.
+// When the server is created without a configured port (unit tests), it falls
+// back to the port in the request address.
+func (s *Server) listenPortForRequest(r *http.Request) int {
+	if s.listenPort > 0 {
+		return s.listenPort
 	}
-	var out []string
-	for _, addr := range addrs {
-		ipNet, ok := addr.(*net.IPNet)
-		if !ok || ipNet.IP.IsLoopback() {
-			continue
+	if r != nil {
+		if _, p, err := net.SplitHostPort(strings.TrimSpace(r.Host)); err == nil {
+			if n, err := strconv.Atoi(p); err == nil && n > 0 {
+				return n
+			}
 		}
-		if ip4 := ipNet.IP.To4(); ip4 != nil && !ip4.IsLinkLocalUnicast() {
-			out = append(out, ip4.String())
+		if r.TLS != nil {
+			return 443
 		}
 	}
-	return out
+	return 80
+}
+
+func (s *Server) listenInfoForRequest(r *http.Request) access.ListenInfo {
+	return access.BuildListenInfo(s.listenHost, s.listenPortForRequest(r))
 }
 
 // publicURL returns the address to share with the team: KANDO_BASE_URL when
@@ -509,31 +532,29 @@ func (s *Server) publicURL(r *http.Request) string {
 	}
 	host := strings.TrimSpace(r.Host)
 	if host == "" {
-		host = "localhost:8080"
+		host = fmt.Sprintf("localhost:%d", s.listenPortForRequest(r))
 	}
 	return scheme + "://" + host
 }
 
 // lanAddresses lists the addresses teammates on the same local network use.
-// They are shown only when the server runs without a public base URL.
+// They are shown only when the server runs without a public base URL and is
+// not bound to localhost only.
 func (s *Server) lanAddresses(r *http.Request) []string {
 	out := []string{}
-	if s.IsHosted() || s.baseURL != "" {
+	if s.IsHosted() || s.baseURL != "" || access.IsLoopbackHost(s.listenHost) {
 		return out
 	}
-	port := ""
-	if _, p, err := net.SplitHostPort(r.Host); err == nil {
-		port = p
+	port := s.listenPortForRequest(r)
+	var addresses []access.Address
+	if s.lanIPs != nil {
+		addresses = access.AddressesFromIPList(s.lanIPs, port, s.listenHost)
+	} else {
+		addresses = access.DetectAddresses(port, s.listenHost)
 	}
-	ips := s.lanIPs
-	if ips == nil {
-		ips = detectLANIPs()
-	}
-	for _, ip := range ips {
-		if port != "" {
-			out = append(out, "http://"+net.JoinHostPort(ip, port))
-		} else {
-			out = append(out, "http://"+ip)
+	for _, address := range addresses {
+		if address.Reachable {
+			out = append(out, address.URL)
 		}
 	}
 	return out
@@ -544,35 +565,45 @@ func (s *Server) serverInfoFor(r *http.Request) ServerInfo {
 	info := s.serverInfo(r.Context())
 	info.ServerURL = s.publicURL(r)
 	info.LanURLs = s.lanAddresses(r)
+	listen := s.listenInfoForRequest(r)
+	info.ListenPort = listen.Port
+	info.BoundLocalOnly = listen.LocalhostOnly
+	info.BindCommand = listen.BindCommand
 	return info
 }
 
 // SetupStatus is the public state of the first-run setup wizard.
 type SetupStatus struct {
-	Hosted        bool     `json:"hosted"`
-	NeedsSetup    bool     `json:"needsSetup"`
-	SetupComplete bool     `json:"setupComplete"`
-	ServerName    string   `json:"serverName"`
-	SignupOpen    bool     `json:"signupOpen"`
-	ServerURL     string   `json:"serverUrl"`
-	LanURLs       []string `json:"lanUrls"`
-	Version       string   `json:"version"`
-	Authenticated bool     `json:"authenticated"`
-	IsAdmin       bool     `json:"isAdmin"`
+	Hosted         bool     `json:"hosted"`
+	NeedsSetup     bool     `json:"needsSetup"`
+	SetupComplete  bool     `json:"setupComplete"`
+	ServerName     string   `json:"serverName"`
+	SignupOpen     bool     `json:"signupOpen"`
+	ServerURL      string   `json:"serverUrl"`
+	LanURLs        []string `json:"lanUrls"`
+	ListenPort     int      `json:"listenPort,omitempty"`
+	BoundLocalOnly bool     `json:"boundLocalOnly,omitempty"`
+	BindCommand    string   `json:"bindCommand,omitempty"`
+	Version        string   `json:"version"`
+	Authenticated  bool     `json:"authenticated"`
+	IsAdmin        bool     `json:"isAdmin"`
 }
 
 func (s *Server) setupStatus(r *http.Request) SetupStatus {
 	ctx := r.Context()
 	info := s.serverInfoFor(r)
 	status := SetupStatus{
-		Hosted:        s.IsHosted(),
-		NeedsSetup:    info.NeedsSetup,
-		SetupComplete: info.SetupComplete,
-		ServerName:    info.Name,
-		SignupOpen:    info.SignupOpen,
-		ServerURL:     info.ServerURL,
-		LanURLs:       info.LanURLs,
-		Version:       info.Version,
+		Hosted:         s.IsHosted(),
+		NeedsSetup:     info.NeedsSetup,
+		SetupComplete:  info.SetupComplete,
+		ServerName:     info.Name,
+		SignupOpen:     info.SignupOpen,
+		ServerURL:      info.ServerURL,
+		LanURLs:        info.LanURLs,
+		ListenPort:     info.ListenPort,
+		BoundLocalOnly: info.BoundLocalOnly,
+		BindCommand:    info.BindCommand,
+		Version:        info.Version,
 	}
 	if status.LanURLs == nil {
 		status.LanURLs = []string{}

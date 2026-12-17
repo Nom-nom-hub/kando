@@ -87,6 +87,7 @@ export function GetTeamInPanel({
   const signupOpen = overview.settings.signupOpen;
   const ent = overview.entitlements;
   const serverUrl = overview.server.serverUrl || window.location.origin;
+  const inviteBase = overview.server.serverUrl;
   const lanUrls = overview.server.lanUrls ?? [];
 
   const run = async (key: string, action: () => Promise<string | null>) => {
@@ -356,14 +357,14 @@ export function GetTeamInPanel({
               <input
                 readOnly
                 aria-label="New invite link"
-                value={inviteUrlFor(createdInvite.path)}
+                value={inviteUrlFor(createdInvite.path, inviteBase)}
                 onFocus={(event) => event.currentTarget.select()}
                 className="h-10 min-w-0 flex-1 basis-[220px] rounded-xl border border-line bg-surface px-3 text-[12px] font-semibold text-ink"
               />
               <button
                 type="button"
                 onClick={() =>
-                  void copy(inviteUrlFor(createdInvite.path), `invite-${createdInvite.token}`, 'Invite link')
+                  void copy(inviteUrlFor(createdInvite.path, inviteBase), `invite-${createdInvite.token}`, 'Invite link')
                 }
                 className={BTN_PRIMARY}
               >
@@ -406,14 +407,14 @@ export function GetTeamInPanel({
                       Expires {formatWhen(invite.expiresAt)}
                     </p>
                     <p className="mt-1 truncate text-[11.5px] font-semibold text-ink-soft">
-                      {inviteUrlFor(invite.path)}
+                      {inviteUrlFor(invite.path, inviteBase)}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() =>
-                        void copy(inviteUrlFor(invite.path), `invite-${invite.token}`, 'Invite link')
+                        void copy(inviteUrlFor(invite.path, inviteBase), `invite-${invite.token}`, 'Invite link')
                       }
                       className={BTN_SECONDARY}
                     >
