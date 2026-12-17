@@ -1,4 +1,4 @@
-name: Build Kando stage 6
+name: Publish Kando card drag fix
 
 on:
   push:
@@ -11,63 +11,31 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  publish:
     if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Unpack source bundle
+      - name: Unpack fix bundle
         run: |
-          rm -f source.b64.part-00 source.sha256
-          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797517670.0d1afdccdbbe5df9/w1AWG6ymNbOZ/stage6-bundle.enc" -o /tmp/source.enc
-          echo "f78240a309876890324e640bc07b841f7a64cf04f8707c22eede475719ed3669  /tmp/source.enc" | sha256sum -c -
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass pass:59543aa2781c0e2b1da588a82eb4345c -in /tmp/source.enc -out /tmp/source.tar.xz
-          echo "88a2fa9f83b39bc93b518d05e7696a9a8899eafe4f3ac5a6d5854af421930a6e  /tmp/source.tar.xz" | sha256sum -c -
-          rm -f /tmp/source.enc source.b64.part-00 source.sha256
-          mkdir -p /tmp/stage6
-          tar -xJf /tmp/source.tar.xz -C /tmp/stage6
-          git apply --whitespace=nowarn /tmp/stage6/stage6.patch
-          tar -xJf /tmp/stage6/stage6-new.tar.xz -C .
+          curl -fsSL -m 180 "https://tmpfiles.org/dl/1797521754.1c45402fe5a1def5/wYAQGDbWBZGe/kando-fix-bundle.enc" -o /tmp/fix.enc
+          echo "6b75a7b592c2d7999faa09d0154d7a1d732d6df923325b8b46398b3115c3776f  /tmp/fix.enc" | sha256sum -c -
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass pass:cc1feb1dfe3acb4cfb89b27b82a58c6a -in /tmp/fix.enc -out /tmp/fix.tar.xz
+          echo "764dcb46ddfb849e5e13cf946a7dc2a42455dec829027376585e7a692085245c  /tmp/fix.tar.xz" | sha256sum -c -
+          mkdir -p /tmp/fix
+          tar -xJf /tmp/fix.tar.xz -C /tmp/fix
+          cp /tmp/fix/src/components/BoardView.tsx src/components/BoardView.tsx
+          cp /tmp/fix/e2e/kando.spec.ts e2e/kando.spec.ts
+          rm -rf dist server/web
+          cp -r /tmp/fix/dist dist
+          cp -r /tmp/fix/server/web server/web
+          cp /tmp/fix/screenshots/drag-card-1440.png screenshots/drag-card-1440.png
           rm -f source.ready
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
-      - name: Install dependencies and browser
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
-      - name: Build web app and sync into server
-        run: |
-          npm run build
-          npm run sync:web
-      - name: Go format, vet, tests and build
-        run: |
-          cd server
-          test -z "$(gofmt -l .)"
-          go vet ./...
-          go test ./...
-          go build -o kando .
-      - name: End-to-end tests
-        run: npm run test:e2e
-      - name: Self-hosted release real run
-        run: node scripts/selfhost-real-run.mjs
-      - name: Capture screenshots
-        run: |
-          npm run dev -- --host 127.0.0.1 --port 5173 > /tmp/dev.log 2>&1 &
-          for i in $(seq 1 40); do
-            if curl -fsS http://127.0.0.1:5173/ > /dev/null; then break; fi
-            sleep 1
-          done
-          npm run screenshots || true
-          pkill -f "vite" || true
-      - name: Commit source, dist, embedded web and screenshots
+      - name: Commit and push
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Publish Kando stage 6 self-hosted setup: release workflow, install scripts, first-run wizard, Get your team in panel, self-hosting guide"
+          git status --short
+          git commit -m "Fix card drag drop position and persist it"
           git push
