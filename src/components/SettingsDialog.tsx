@@ -30,6 +30,7 @@ interface SettingsDialogProps {
   onImportJson: (text: string, mode: 'replace' | 'merge') => void;
   onRequestReset: () => void;
   teamMode?: boolean;
+  canUseCustomThemes?: boolean;
   teamEmail?: string | null;
   teamRole?: string | null;
   serverName?: string | null;
@@ -65,6 +66,7 @@ export function SettingsDialog({
   onImportJson,
   onRequestReset,
   teamMode = false,
+  canUseCustomThemes = true,
   teamEmail = null,
   teamRole = null,
   serverName = null,
@@ -276,15 +278,20 @@ export function SettingsDialog({
               <div className="mt-1.5 grid grid-cols-3 gap-2">
                 {THEMES.map((option) => {
                   const Icon = option.icon;
-                  const selected = theme === option.id;
+                  const locked = !canUseCustomThemes && option.id !== 'light';
+                  const selected = (canUseCustomThemes ? theme : 'light') === option.id;
                   return (
                     <button
                       key={option.id}
                       type="button"
                       aria-pressed={selected}
                       aria-label={`Theme: ${option.label}`}
-                      onClick={() => onSetTheme(option.id)}
-                      className={`flex h-11 items-center justify-center gap-2 rounded-2xl border text-[12.5px] font-bold transition ${
+                      disabled={locked}
+                      title={locked ? 'Custom themes need Pro or Team.' : undefined}
+                      onClick={() => {
+                        if (!locked) onSetTheme(option.id);
+                      }}
+                      className={`flex h-11 items-center justify-center gap-2 rounded-2xl border text-[12.5px] font-bold transition disabled:cursor-not-allowed disabled:opacity-45 ${
                         selected
                           ? 'border-ink bg-ink text-paper'
                           : 'border-line bg-surface text-ink-soft hover:border-line-strong'
@@ -297,6 +304,14 @@ export function SettingsDialog({
                   );
                 })}
               </div>
+              {!canUseCustomThemes ? (
+                <p className="mt-2 text-[11.5px] font-semibold text-muted">
+                  Custom themes need Pro or Team.{' '}
+                  <a href="/billing" className="font-bold text-ember-strong underline">
+                    See plans
+                  </a>
+                </p>
+              ) : null}
             </div>
             <div className="mt-3.5" role="group" aria-label="Density">
               <p className="text-[12px] font-bold text-ink-soft">Density</p>

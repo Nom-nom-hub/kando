@@ -60,8 +60,9 @@ GitHub account, or set `KANDO_GITHUB_TOKEN` before you run a script.
   again. Your accounts, boards, uploads and backups stay in the data folder.
 - `kando backup` and `kando restore` work from the command line. Admin → Backups downloads,
   writes and restores backups in the browser.
-- Self-hosted Kando is free for up to 10 active users. A license key adds more seats. An expired
-  key or a downgrade never locks or deletes your data.
+- Self-hosted Kando is free for up to 10 active users. A Team license key at the same flat $30
+  per month unlocks unlimited active users. An expired key or a downgrade never locks or deletes
+  your data.
 
 ## More help
 

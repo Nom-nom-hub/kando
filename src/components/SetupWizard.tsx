@@ -834,8 +834,9 @@ export function SetupWizard({ initial, onAuthed, onFinished }: SetupWizardProps)
                   <KeyRound size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-fern" />
                   <span>
                     Self-hosted Kando is free for up to 10 active users. If your team grows, add a
-                    license key later in Admin → Server. An expired key never locks or deletes your
-                    data; boards stay readable and exportable.
+                    Team license key later in Admin → Server for unlimited active users at the same
+                    flat $30 per month. An expired key never locks or deletes your data; boards stay
+                    readable and exportable.
                   </span>
                 </p>
 

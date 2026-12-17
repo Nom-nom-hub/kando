@@ -296,8 +296,10 @@ try {
   const freeNote = await adminDialog.getByTestId('get-team-in-free-note').innerText();
   check(
     freeNote.includes('Free for up to 10 active users') &&
-      freeNote.includes('More than 10 active users needs a license key with more seats.'),
-    'free plan note: free up to 10 active users, more needs a license key',
+      freeNote.includes(
+        'More than 10 active users needs a Team license key at the same flat $30 per month for unlimited active users.',
+      ),
+    'free plan note: free up to 10 active users, more needs a Team license key at $30/month flat',
   );
   check(freeNote.includes('Expiry never locks or deletes your data.'), 'free plan note: expiry never locks or deletes data');
   check((await adminDialog.getByTestId('signup-mode-invite').getAttribute('aria-checked')) === 'true', 'sign-up mode starts at Invite only (from the wizard)');

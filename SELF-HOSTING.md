@@ -147,8 +147,9 @@ Open **Admin → Get your team in** in the web app:
 - **One-time invite links:** pick a role (Member, Admin, Observer or Guest) and choose **Create
   invite link**, then **Copy link**. Send the link to one person. It works once and expires after
   7 days. You can copy or revoke pending links at any time. This server sends no email.
-- **Free plan note:** shows how many of the 10 active users are in use, how to add a license key,
-  and that expiry never locks or deletes data.
+- **Free plan note:** shows how many of the 10 active users are in use, how to add a Team license
+  key at the same flat $30 per month for unlimited active users, and that expiry never locks or
+  deletes data.
 
 ## Where your data lives
 
@@ -359,14 +360,15 @@ or newer and Node.js 22 or newer.
   is needed.
 - An **active user** is a non-Guest account that signed in or was active in the last 30 days.
   **Guests** are free and read-only. Observers count as active users when they sign in.
-- To add more than 10 active users, get a license key with more seats and paste it in
-  **Admin → Server → License key**. Keys are checked offline by the server; no activation call is
-  made. The source repository includes `kando-keygen` for whoever issues your keys.
+- To add more than 10 active users, get a **Team license key** at the same flat **$30 per month**
+  for unlimited active users and paste it in **Admin → Server → License key**. Keys are checked
+  offline by the server; no activation call is made. The source repository includes `kando-keygen`
+  for whoever issues your keys.
 - **Expiry and downgrades never lock or delete data.** If a key expires or the server is over its
   limit: boards and cards stay readable and exportable, Admins and Guests can still sign in,
-  existing members keep working, and only new seats (new accounts, invites, or sign-ins for
-  additional non-Admin accounts) are paused. Free a seat by deactivating, removing, or changing a
-  member to Guest in **Admin → Members**, or by adding seats.
+  existing members keep working, and only new users (new accounts, invites, or sign-ins for
+  additional non-Admin accounts) are paused. Free capacity by deactivating, removing, or changing a
+  member to Guest in **Admin → Members**, or by adding a Team license key.
 - A license key with no expiry date lasts until it is removed. If you enter an expired or damaged
   key, the app shows a plain notice and the free 10-user limit applies; nothing is deleted.
 

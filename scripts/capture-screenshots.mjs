@@ -1068,12 +1068,18 @@ async function openBoard(page, boardId = 'board-product-launch') {
     };
     await okSignup({ email: 'owner@kando.test', displayName: 'Maya Owner', password: 'kando-owner-1', workspaceName: 'Kando HQ' });
 
-    // Acme Studio: paid Team plan, 8 seats, 4 active users, two paid invoices.
+    // Acme Studio: paid Team plan (flat $30/month), 4 active users, two paid invoices.
     const acme = await request.newContext({ baseURL: HOSTED_BASE });
     const acmeSignup = await acme.post('/api/auth/signup', {
       data: { email: 'alice@acme.test', displayName: 'Alice Morgan', password: 'kando-acme-1', workspaceName: 'Acme Studio' },
     });
     if (!acmeSignup.ok()) throw new Error(`Acme signup failed: ${acmeSignup.status()}`);
+    const checkout = await (
+      await acme.post('/api/billing/checkout', { data: { plan: 'team' } })
+    ).json();
+    if (!checkout.sessionId) throw new Error('Hosted seed: test checkout did not start');
+    await acme.post(`/api/billing/test/session/${checkout.sessionId}/complete`);
+    await acme.post('/api/billing/test/renew');
     for (const [email, name] of [
       ['ben@acme.test', 'Ben Carter'],
       ['chloe@acme.test', 'Chloe Park'],
@@ -1087,12 +1093,6 @@ async function openBoard(page, boardId = 'board-product-launch') {
       await memberCtx.post('/api/auth/login', { data: { email, password: 'kando-acme-2' } });
       await memberCtx.dispose();
     }
-    const checkout = await (
-      await acme.post('/api/billing/checkout', { data: { plan: 'team', seats: 8 } })
-    ).json();
-    if (!checkout.sessionId) throw new Error('Hosted seed: test checkout did not start');
-    await acme.post(`/api/billing/test/session/${checkout.sessionId}/complete`);
-    await acme.post('/api/billing/test/renew');
     await acme.dispose();
 
     // Northwind Lab: a Free workspace next to Acme Studio in the owner console.
@@ -1112,7 +1112,7 @@ async function openBoard(page, boardId = 'board-product-launch') {
     }
     await ownerApi.put('/api/owner/settings', { data: { signupMode: 'open' } });
     await ownerApi.post('/api/owner/keys', {
-      data: { customer: 'Harbor Studio', email: 'buyer@harbor.test', seats: 25, expires: '2027-12-31' },
+      data: { customer: 'Harbor Studio', email: 'buyer@harbor.test', expires: '2027-12-31' },
     });
     await ownerApi.dispose();
     await seedApi.dispose();
@@ -1139,7 +1139,7 @@ async function openBoard(page, boardId = 'board-product-launch') {
       await context.close();
     }
 
-    // Public read-only pricing page at both widths (full page, all four plans).
+    // Public read-only pricing page at both widths (full page, all three plans).
     for (const [width, height, name, mobile] of [
       [1440, 900, 'pricing-1440.png', false],
       [390, 844, 'pricing-390.png', true],
@@ -1150,7 +1150,8 @@ async function openBoard(page, boardId = 'board-product-launch') {
       );
       await page.goto(`${HOSTED_BASE}/pricing`, { waitUntil: 'networkidle' });
       await page.getByTestId('pricing-page').waitFor();
-      await page.getByTestId('plan-card-business').waitFor();
+      await page.getByTestId('plan-card-pro').waitFor();
+      await page.getByTestId('plan-card-team').waitFor();
       await settle(page, 450);
       await shot(page, name, { fullPage: true });
       await context.close();

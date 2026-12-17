@@ -2,20 +2,20 @@
 
 Command: `node scripts/selfhost-real-run.mjs` (Linux x86_64 test machine, Go 1.24.6, Node 22, Chromium from Playwright, no external accounts or network services).
 
-What it does: cross-builds the five release binaries, starts the Linux release binary on its own (embedded web app, no `dist/`, no `KANDO_*` settings), walks the first-run setup wizard in a real browser, checks Copy buttons and the backup download, uses **Admin → Get your team in** to create an invite link, add a second user and switch sign-up, restarts the server on the same data folder, and runs `scripts/install.sh` against a local mock release mirror. PowerShell is not installed on the Linux test machine, so `scripts/install.ps1` and `start-kando.cmd` were not executed here.
+What it does: cross-builds the five release binaries, starts the Linux release binary on its own (embedded web app, no `dist/`, no `KANDO_*` settings), walks the first-run setup wizard in a real browser, checks Copy buttons and the backup download, uses **Admin → Get your team in** to check the free plan note (free up to 10 active users, Team license key at $30 per month flat for unlimited active users), create an invite link, add a second user and switch sign-up, restarts the server on the same data folder, and runs `scripts/install.sh` against a local mock release mirror. PowerShell is not installed on the Linux test machine, so `scripts/install.ps1` and `start-kando.cmd` were not executed here.
 
 Captured output:
 
 ```text
 Kando stage 6 real run: self-hosted release path, version 1.1.0, no external services.
-Work folder: /tmp/kando-selfhost-realrun-VNpAiH
+Work folder: /tmp/kando-selfhost-realrun-H2OeTy
 
 == 1. Build release binaries for all five targets
-  ok   windows-amd64: kando.exe is a MZ file, 14.3 MB
-  ok   linux-amd64: kando is a ELF file, 13.9 MB
+  ok   windows-amd64: kando.exe is a MZ file, 14.4 MB
+  ok   linux-amd64: kando is a ELF file, 14.0 MB
   ok   linux-arm64: kando is a ELF file, 13.4 MB
-  ok   macos-amd64: kando is a Mach-O file, 14.2 MB
-  ok   macos-arm64: kando is a Mach-O file, 13.7 MB
+  ok   macos-amd64: kando is a Mach-O file, 14.3 MB
+  ok   macos-arm64: kando is a Mach-O file, 13.8 MB
   ok   linux binary version: Kando team server 1.1.0
   ok   scripts/start-kando.cmd starts kando.exe serve
   ok   scripts/install.sh and scripts/install.ps1 are present
@@ -43,7 +43,7 @@ Work folder: /tmp/kando-selfhost-realrun-VNpAiH
   ok   Copy button puts the server address on the clipboard: http://127.0.0.1:18083
   ok   Copy button puts the network address on the clipboard: http://10.90.227.136:18083
   ok   wizard step 4: checklist lists invite teammates, first backup and custom domain
-  ok   checklist backup download: kando-backup-2026-12-17-135245.json (1491 bytes)
+  ok   checklist backup download: kando-backup-2026-12-17-160053.json (1491 bytes)
   ok   backup file: format=kando-server-backup, version=1
   ok   backup file: holds the first Admin account and its Admin membership
   ok   backup file: stores a password hash, not the password
@@ -53,7 +53,7 @@ Work folder: /tmp/kando-selfhost-realrun-VNpAiH
 == 4. Admin -> Get your team in: invite link, second user, open/close sign-up
   ok   panel shows the server address
   ok   panel lists the server address and 1 network address(es)
-  ok   free plan note: free up to 10 active users, more needs a license key
+  ok   free plan note: free up to 10 active users, more needs a Team license key at $30/month flat
   ok   free plan note: expiry never locks or deletes data
   ok   sign-up mode starts at Invite only (from the wizard)
   ok   invite-only: public sign-up is refused -> 403
@@ -73,7 +73,7 @@ Work folder: /tmp/kando-selfhost-realrun-VNpAiH
 
 == 5. Restart on the same data folder: setup stays done, sessions and accounts survive
   ok   automatic daily backup on the server: backup-2026-12-17.json
-  ok   kando backup CLI writes today's backup: Backup is ready: /tmp/kando-selfhost-realrun-VNpAiH/data/backups/backup-2026-12-17.json
+  ok   kando backup CLI writes today's backup: Backup is ready: /tmp/kando-selfhost-realrun-H2OeTy/data/backups/backup-2026-12-17.json
   ok   after restart: health needsSetup=false, setupComplete=true
   ok   after restart: GET /api/setup is complete for a signed-out visitor, serverName=Northwind Studio
   ok   after restart: the Admin session survives and the wizard does not show again
@@ -86,8 +86,8 @@ Work folder: /tmp/kando-selfhost-realrun-VNpAiH
 == 6. scripts/install.sh against a local mirror of the release files
   ok   install.sh downloaded the archive from the mock release mirror
   ok   install.sh verified the SHA-256 checksum from SHA256SUMS.txt
-  ok   install.sh installed the binary to /tmp/kando-selfhost-realrun-VNpAiH/installed/kando
-  ok   install.sh created the data folder: /tmp/kando-selfhost-realrun-VNpAiH/installed-data
+  ok   install.sh installed the binary to /tmp/kando-selfhost-realrun-H2OeTy/installed/kando
+  ok   install.sh created the data folder: /tmp/kando-selfhost-realrun-H2OeTy/installed-data
   ok   installed binary runs: Kando team server 1.1.0
   ok   installed server answers with defaults: ok=true, version=1.1.0, needsSetup=true
   ok   installed server setup status: serverUrl=http://127.0.0.1:18084

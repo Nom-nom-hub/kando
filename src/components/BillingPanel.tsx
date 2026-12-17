@@ -67,7 +67,14 @@ function statusLabel(status: string): string {
 
 function planFeatures(plan: TeamPlan): string[] {
   if (plan.featureLabels && plan.featureLabels.length > 0) return plan.featureLabels;
-  if (plan.id === 'free') return ['Up to 10 active users', 'Boards, lists, cards and comments'];
+  if (plan.id === 'free') {
+    return [
+      'Full local app, unlimited',
+      `Hosted: up to ${plan.activeUserLimit || 3} active users`,
+      `Self-hosted: up to ${plan.selfHostedActiveUserLimit || 10} active users`,
+      'All views, basic automation, custom fields, Trello import',
+    ];
+  }
   return plan.features;
 }
 
@@ -78,22 +85,12 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [seats, setSeats] = useState(1);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmCancelPro, setConfirmCancelPro] = useState(false);
 
-  const applyOverview = useCallback(
-    (data: TeamBillingOverview) => {
-      setOverview(data);
-      setSeats((current) => {
-        if (data.plan.perSeat && data.subscription.plan === data.plan.id && data.subscription.seats > 0) {
-          return data.subscription.seats;
-        }
-        if (current > 1) return current;
-        return Math.max(1, data.entitlements.activeUsers || 1);
-      });
-    },
-    [],
-  );
+  const applyOverview = useCallback((data: TeamBillingOverview) => {
+    setOverview(data);
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -172,18 +169,15 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
 
   const startCheckout = (planId: string) => {
     void run(`checkout-${planId}`, async () => {
-      const res = await teamApi.billingCheckout({
-        plan: planId,
-        ...(planId === 'team' ? { seats: Math.max(1, seats) } : {}),
-      });
+      const res = await teamApi.billingCheckout({ plan: planId });
       window.location.assign(res.url);
       return null;
     });
   };
 
-  const openPortal = () => {
-    void run('portal', async () => {
-      const res = await teamApi.billingPortal();
+  const openPortal = (scope?: 'pro') => {
+    void run(scope === 'pro' ? 'portal-pro' : 'portal', async () => {
+      const res = await teamApi.billingPortal(scope);
       if (res.url.includes('portal=test')) {
         await refresh('Test billing has no separate portal: use the test actions on this page.');
         return null;
@@ -193,30 +187,52 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
     });
   };
 
-  const cancelPlan = () => {
-    void run('cancel', async () => {
-      const res = await teamApi.billingCancel();
-      setConfirmCancel(false);
-      await refresh(
-        res.cancelAtPeriodEnd
-          ? 'Cancellation scheduled. The plan stays active until the end of the billing period.'
-          : 'Plan cancelled. This workspace is now on Free; nothing was deleted.',
-      );
+  const cancelPlan = (scope?: 'pro') => {
+    void run(scope === 'pro' ? 'cancel-pro' : 'cancel', async () => {
+      const res = await teamApi.billingCancel(scope);
+      if (scope === 'pro') {
+        setConfirmCancelPro(false);
+        await refresh(
+          res.cancelAtPeriodEnd
+            ? 'Pro cancellation scheduled. Pro stays active until the end of the billing period.'
+            : 'Pro cancelled. Pro features stopped; nothing was deleted.',
+        );
+      } else {
+        setConfirmCancel(false);
+        await refresh(
+          res.cancelAtPeriodEnd
+            ? 'Cancellation scheduled. The plan stays active until the end of the billing period.'
+            : 'Plan cancelled. This workspace is now on Free; nothing was deleted.',
+        );
+      }
       return null;
     });
   };
 
-  const testAction = (kind: 'renew' | 'fail' | 'cancel') => {
-    void run(`test-${kind}`, async () => {
+  const testAction = (kind: 'renew' | 'fail' | 'cancel', scope?: 'pro') => {
+    const key = scope === 'pro' ? `test-pro-${kind}` : `test-${kind}`;
+    void run(key, async () => {
       if (kind === 'renew') {
-        await teamApi.testRenew();
-        await refresh('Test renewal recorded: the period was extended and a paid invoice was added.');
+        await teamApi.testRenew(scope);
+        await refresh(
+          scope === 'pro'
+            ? 'Test Pro renewal recorded: the period was extended and a paid invoice was added.'
+            : 'Test renewal recorded: the period was extended and a paid invoice was added.',
+        );
       } else if (kind === 'fail') {
-        await teamApi.testFail();
-        await refresh('Test failed payment recorded: the workspace is past due and a notice is shown.');
+        await teamApi.testFail(scope);
+        await refresh(
+          scope === 'pro'
+            ? 'Test Pro failed payment recorded: Pro is past due and a notice is shown.'
+            : 'Test failed payment recorded: the workspace is past due and a notice is shown.',
+        );
       } else {
-        await teamApi.testCancel();
-        await refresh('Test cancellation recorded: the workspace is back on Free and nothing was deleted.');
+        await teamApi.testCancel(scope);
+        await refresh(
+          scope === 'pro'
+            ? 'Test Pro cancellation recorded: Pro features stopped and nothing was deleted.'
+            : 'Test cancellation recorded: the workspace is back on Free and nothing was deleted.',
+        );
       }
       return null;
     });
@@ -224,7 +240,7 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
 
   const sortedPlans = useMemo(() => {
     if (!overview) return [];
-    const order: Record<string, number> = { pro: 1, team: 2, business: 3 };
+    const order: Record<string, number> = { pro: 1, team: 2 };
     return overview.plans
       .filter((plan) => plan.id !== 'free')
       .slice()
@@ -270,13 +286,17 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
           Self-hosted server
         </h3>
         <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
-          Plans and billing are for hosted Kando. This server is self-hosted: use the license key
-          in Admin → Server to raise the active-user limit. Keys are checked offline and never
-          lock or delete data.
+          Plans and billing are for hosted Kando. This server is self-hosted: free up to 10 active
+          users, then a Team license key at the same flat $30 per month. Use the license key in
+          Admin → Server to unlock unlimited active users. Keys are checked offline and never lock
+          or delete data.
         </p>
         {overview.license?.info?.valid ? (
           <p className="mt-2.5 rounded-2xl border border-fern/25 bg-fern-soft px-3.5 py-2.5 text-[12.5px] font-semibold text-ink">
-            Licensed to {overview.license.info.customer} · {overview.license.info.seats} seats
+            Licensed to {overview.license.info.customer} ·{' '}
+            {overview.license.info.plan === 'team' || !overview.license.info.seats
+              ? 'Unlimited active users'
+              : `${overview.license.info.seats} active users`}
             {overview.license.info.expires ? ` · valid through ${overview.license.info.expires}` : ' · no expiry'}
           </p>
         ) : null}
@@ -284,7 +304,7 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
     );
   }
 
-  const { plan, subscription, entitlements, invoices, testMode } = overview;
+  const { plan, subscription, userSubscription, entitlements, invoices, testMode } = overview;
   const unpaid = plan.id === 'free' || subscription.status === 'canceled';
   const canceledPaid = subscription.status === 'canceled';
   const statusText = statusLabel(subscription.status);
@@ -292,8 +312,9 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
   const unlimited = limit === 0;
   const usedPct = unlimited ? 0 : Math.min(100, Math.round((entitlements.activeUsers / Math.max(1, limit)) * 100));
   const isTeamCurrent = plan.id === 'team' && !unpaid;
-  const isProCurrent = plan.id === 'pro' && !unpaid;
-  const teamTotal = Math.max(1, seats) * 300;
+  const proActive = userSubscription.plan === 'pro' && userSubscription.status !== 'canceled';
+  const proStatusText = statusLabel(userSubscription.status);
+  const canManagePro = overview.canManagePro !== false;
 
   return (
     <div className="space-y-4" data-testid="billing-panel">
@@ -377,7 +398,7 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
 
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="rounded-2xl border border-line bg-surface px-3.5 py-3">
-            <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">Seats used</p>
+            <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">Active users</p>
             <p className="mt-1 text-[19px] font-bold leading-none text-ink">
               {entitlements.activeUsers}{' '}
               <span className="text-[12.5px] font-semibold text-muted">
@@ -409,11 +430,9 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
                 ? 'The paid plan ended; Free limits apply and data stays safe.'
                 : subscription.cancelAtPeriodEnd
                   ? 'Cancellation is scheduled for the end of this period.'
-                  : plan.id === 'pro'
-                    ? 'Billed once a year.'
-                    : plan.id === 'team'
-                      ? `Billed monthly${subscription.seats > 0 ? ` for ${subscription.seats} seats` : ''}.`
-                      : 'Free forever. No card needed.'}
+                  : plan.id === 'team'
+                    ? 'Flat monthly price for the whole workspace.'
+                    : 'Free forever. No card needed.'}
             </p>
           </div>
           <div className="rounded-2xl border border-line bg-surface px-3.5 py-3">
@@ -457,7 +476,7 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
             {subscription.customerId && !unpaid ? (
               <button
                 type="button"
-                onClick={openPortal}
+                onClick={() => openPortal()}
                 disabled={busy !== null}
                 data-testid="billing-manage"
                 className={BTN_PRIMARY}
@@ -488,7 +507,8 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
           </div>
         ) : (
           <p className="mt-3 text-[11.5px] font-semibold text-muted">
-            Only a workspace Admin can change the plan or open billing.
+            Only a workspace Admin can change the Team plan or open workspace billing. You can
+            manage your own Pro plan below.
           </p>
         )}
 
@@ -510,7 +530,7 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
             <div className="mt-2.5 flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={cancelPlan}
+                onClick={() => cancelPlan()}
                 disabled={busy !== null}
                 className="h-9 rounded-full bg-ink px-4 text-[12px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
               >
@@ -526,6 +546,189 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
             </div>
           </div>
         ) : null}
+      </section>
+
+      {/* Personal Pro plan */}
+      <section
+        data-testid="billing-pro-plan"
+        className="rounded-[22px] border border-line bg-paper p-4 sm:p-5"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
+              Your Pro plan
+            </p>
+            <p className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+              <span
+                data-testid="billing-pro-name"
+                className="font-display text-[26px] font-semibold leading-none tracking-[-0.02em] text-ink"
+              >
+                {proActive ? 'Pro' : 'Free'}
+              </span>
+              <span className="text-[13px] font-bold text-ink-soft">
+                {proActive ? '$39 / year' : '$0'}
+              </span>
+            </p>
+          </div>
+          <span
+            data-testid="billing-pro-status"
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11.5px] font-bold ${
+              proActive && userSubscription.status === 'active'
+                ? 'border-fern/25 bg-fern-soft text-ink'
+                : userSubscription.status === 'past_due'
+                  ? 'border-[#F0D79A] bg-[#FBF0D2] text-[#71500A]'
+                  : 'border-line bg-surface text-ink-soft'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${
+                proActive && userSubscription.status === 'active'
+                  ? 'bg-fern'
+                  : userSubscription.status === 'past_due'
+                    ? 'bg-[#B07D2B]'
+                    : 'bg-muted'
+              }`}
+            />
+            {proStatusText}
+          </span>
+        </div>
+
+        {proActive ? (
+          <>
+            <p className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">
+              Pro is for one person. It works in the local app and any hosted workspace you join,
+              and it does not raise a workspace user cap.
+            </p>
+            <p className="mt-2 text-[12px] font-semibold text-muted">
+              {userSubscription.status === 'canceled'
+                ? 'Pro ended. Pro features stopped; nothing was deleted.'
+                : userSubscription.cancelAtPeriodEnd
+                  ? 'Pro cancellation is scheduled for the end of this period.'
+                  : `Renews ${userSubscription.currentPeriodEnd ? formatDate(userSubscription.currentPeriodEnd) : '—'} · billed once a year.`}
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {userSubscription.customerId ? (
+                <button
+                  type="button"
+                  onClick={() => openPortal('pro')}
+                  disabled={busy !== null}
+                  data-testid="billing-pro-manage"
+                  className={BTN_PRIMARY}
+                >
+                  <CreditCard size={14} aria-hidden="true" />
+                  {busy === 'portal-pro' ? 'Opening…' : 'Manage Pro billing'}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => setConfirmCancelPro(true)}
+                disabled={busy !== null || userSubscription.cancelAtPeriodEnd}
+                data-testid="billing-pro-cancel"
+                className={BTN_DANGER}
+              >
+                <XCircle size={14} aria-hidden="true" />
+                {userSubscription.cancelAtPeriodEnd ? 'Pro cancellation scheduled' : 'Cancel Pro'}
+              </button>
+            </div>
+            {testMode ? (
+              <div className="mt-3 flex flex-wrap gap-2" data-testid="billing-pro-test-actions">
+                <button
+                  type="button"
+                  onClick={() => testAction('renew', 'pro')}
+                  disabled={busy !== null}
+                  data-testid="test-pro-renew"
+                  className={BTN_SECONDARY}
+                >
+                  <RotateCcw size={14} aria-hidden="true" />
+                  {busy === 'test-pro-renew' ? 'Simulating…' : 'Simulate Pro renewal'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => testAction('fail', 'pro')}
+                  disabled={busy !== null}
+                  data-testid="test-pro-fail"
+                  className={BTN_SECONDARY}
+                >
+                  <TriangleAlert size={14} aria-hidden="true" />
+                  {busy === 'test-pro-fail' ? 'Simulating…' : 'Simulate Pro failed payment'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => testAction('cancel', 'pro')}
+                  disabled={busy !== null}
+                  data-testid="test-pro-cancel"
+                  className={BTN_DANGER}
+                >
+                  <XCircle size={14} aria-hidden="true" />
+                  {busy === 'test-pro-cancel' ? 'Simulating…' : 'Simulate Pro cancellation'}
+                </button>
+              </div>
+            ) : null}
+            {confirmCancelPro ? (
+              <div
+                role="alertdialog"
+                aria-label="Confirm cancel Pro plan"
+                className="mt-3 rounded-2xl border border-[#F0D79A] bg-[#FBF0D2] p-3.5"
+              >
+                <p className="text-[12.5px] font-bold text-[#71500A]">Cancel your Pro plan?</p>
+                <p className="mt-1 text-[11.5px] leading-relaxed text-[#71500A]/85">
+                  {testMode
+                    ? 'The test provider cancels Pro now and Pro features stop.'
+                    : 'Pro stays active until the end of the current period, then Pro features stop.'}{' '}
+                  No boards, cards or files are deleted.
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => cancelPlan('pro')}
+                    disabled={busy !== null}
+                    className="h-9 rounded-full bg-ink px-4 text-[12px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
+                  >
+                    {busy === 'cancel-pro' ? 'Cancelling…' : 'Yes, cancel Pro'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmCancelPro(false)}
+                    className="h-9 rounded-full border border-line-strong bg-surface px-4 text-[12px] font-bold text-ink transition hover:bg-canvas"
+                  >
+                    Keep Pro
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </>
+        ) : isTeamCurrent ? (
+          <p className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">
+            Team includes every Pro feature for every member. You do not need a separate Pro plan.
+          </p>
+        ) : (
+          <>
+            <p className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">
+              Pro is $39 per year for one person. It adds advanced automation, time tracking,
+              dependencies, workload, portfolios, saved filters, advanced export and custom themes.
+              It works in the local app and any hosted workspace you join, and it does not raise a
+              workspace user cap.
+            </p>
+            {userSubscription.plan === 'pro' && userSubscription.status === 'canceled' ? (
+              <p className="mt-2 text-[12px] font-semibold text-muted">
+                Pro ended. Pro features stopped; nothing was deleted.
+              </p>
+            ) : null}
+            {canManagePro ? (
+              <button
+                type="button"
+                onClick={() => startCheckout('pro')}
+                disabled={busy !== null}
+                data-testid="billing-pro-upgrade"
+                className={`${BTN_PRIMARY} mt-3`}
+              >
+                {busy === 'checkout-pro' ? 'Starting checkout…' : 'Upgrade to Pro'}
+                {busy === 'checkout-pro' ? null : <ArrowUpRight size={14} aria-hidden="true" />}
+              </button>
+            ) : null}
+          </>
+        )}
       </section>
 
       {/* Test actions */}
@@ -583,18 +786,20 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
             <h3 className="text-[13.5px] font-bold text-ink">Change plan</h3>
             <p className="mt-1 text-xs leading-relaxed text-muted">
               Upgrades apply as soon as payment succeeds. Downgrades never lock or delete data; they
-              only stop new seats and new paid features above the plan.
+              only stop new users and new paid features above the plan.
             </p>
           </div>
           <span className="rounded-full border border-line bg-surface px-3 py-1 text-[11.5px] font-bold text-ink-soft">
-            Free includes {entitlements.freeLimit} active users
+            Free includes {entitlements.freeLimit} active users hosted
           </span>
         </div>
 
         <div className="mt-4 grid gap-3 lg:grid-cols-3">
           {sortedPlans.map((item) => {
-            const isCurrent = (isProCurrent && item.id === 'pro') || (isTeamCurrent && item.id === 'team');
+            const isCurrent = (item.id === 'pro' && proActive) || (item.id === 'team' && isTeamCurrent);
             const available = item.available;
+            const includedInTeam = item.id === 'pro' && isTeamCurrent;
+            const canBuy = item.id === 'pro' ? canManagePro : canManage;
             return (
               <article
                 key={item.id}
@@ -630,29 +835,6 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
                   ))}
                 </ul>
 
-                {item.id === 'team' && available && !isCurrent ? (
-                  <label className="mt-3 flex items-center justify-between gap-2 rounded-2xl border border-line bg-paper px-3 py-2">
-                    <span className="text-[11.5px] font-bold text-ink-soft">Seats</span>
-                    <span className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        aria-label="Team seats"
-                        min={1}
-                        max={500}
-                        value={seats}
-                        onChange={(event) => {
-                          const next = Number(event.target.value);
-                          setSeats(Number.isFinite(next) ? Math.min(500, Math.max(1, Math.trunc(next))) : 1);
-                        }}
-                        className="h-8 w-16 rounded-full border border-line bg-surface px-2.5 text-center text-[12.5px] font-bold text-ink focus:border-ember-strong"
-                      />
-                      <span className="text-[11.5px] font-bold text-ink">
-                        {formatMoney(teamTotal)} / mo
-                      </span>
-                    </span>
-                  </label>
-                ) : null}
-
                 <div className="mt-3">
                   {isCurrent ? (
                     <button
@@ -662,6 +844,14 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
                     >
                       <Check size={14} aria-hidden="true" /> Current plan
                     </button>
+                  ) : includedInTeam ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex h-10 w-full cursor-default items-center justify-center gap-1.5 rounded-full border border-line bg-paper px-4 text-[12.5px] font-bold text-ink-soft"
+                    >
+                      <Check size={14} aria-hidden="true" /> Included in Team
+                    </button>
                   ) : !available ? (
                     <button
                       type="button"
@@ -670,7 +860,7 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
                     >
                       Available later
                     </button>
-                  ) : canManage ? (
+                  ) : canBuy ? (
                     <button
                       type="button"
                       onClick={() => startCheckout(item.id)}
@@ -680,16 +870,18 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
                     >
                       {busy === `checkout-${item.id}`
                         ? 'Starting checkout…'
-                        : unpaid
-                          ? `Upgrade to ${item.name}`
-                          : `Switch to ${item.name}`}
+                        : item.id === 'pro'
+                          ? 'Upgrade to Pro'
+                          : unpaid
+                            ? 'Upgrade to Team'
+                            : 'Switch to Team'}
                       {busy === `checkout-${item.id}` ? null : (
                         <ArrowUpRight size={14} aria-hidden="true" />
                       )}
                     </button>
                   ) : (
                     <p className="text-center text-[11.5px] font-semibold text-muted">
-                      Admin only
+                      {item.id === 'team' ? 'Admin only' : 'Sign in to buy Pro'}
                     </p>
                   )}
                 </div>

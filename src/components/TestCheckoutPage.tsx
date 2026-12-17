@@ -150,8 +150,8 @@ export function TestCheckoutPage() {
                     <p className="text-[13.5px] font-bold text-ink">{session.planName} plan</p>
                     <p className="mt-0.5 text-[12px] leading-relaxed text-muted">
                       {session.plan === 'team'
-                        ? `${session.seats} ${session.seats === 1 ? 'seat' : 'seats'} · billed monthly · ${session.priceLabel}`
-                        : `Billed yearly · ${session.priceLabel}`}
+                        ? `Flat monthly price for the whole workspace · ${session.priceLabel}`
+                        : `For one person · billed yearly · ${session.priceLabel}`}
                     </p>
                   </div>
                   <p className="font-display text-[22px] font-semibold leading-none tracking-[-0.02em] text-ink">
@@ -191,8 +191,8 @@ export function TestCheckoutPage() {
                     Payment failed (test). No money moved.
                   </p>
                   <p className="mt-1">
-                    Kando marked the workspace as past due and sent a payment-failed email. You can
-                    go back to Plan &amp; billing or try the payment again.
+                    Kando marked the plan as past due and sent a payment-failed email. You can go
+                    back to Plan &amp; billing or try the payment again.
                   </p>
                 </div>
               ) : null}

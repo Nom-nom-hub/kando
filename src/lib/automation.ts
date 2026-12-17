@@ -36,6 +36,41 @@ import { makeId, normalizeTitle } from './ids';
 import { toggleVote, toggleWatch } from './pro';
 
 export const AUTOMATION_AUTHOR = 'Automation';
+
+export const BASIC_AUTOMATION_TRIGGERS = new Set<AutomationTriggerType>([
+  'card_created',
+  'card_moved_to_list',
+  'label_added',
+  'member_assigned',
+  'checklist_completed',
+]);
+
+export const BASIC_AUTOMATION_ACTIONS = new Set<AutomationActionType>([
+  'move_to_list',
+  'add_label',
+  'assign_member',
+  'set_priority',
+  'add_comment',
+  'archive_card',
+]);
+
+/** Mirrors isAdvancedAutomationRule in the Go server. Free includes basic
+ * rules: no conditions, one basic trigger and one basic action. */
+export function isAdvancedAutomationRule(rule: AutomationRule): boolean {
+  if (rule.conditions.length > 0) return true;
+  if (rule.actions.length > 1) return true;
+  if (!BASIC_AUTOMATION_TRIGGERS.has(rule.trigger.type)) return true;
+  if (rule.actions.length === 1 && !BASIC_AUTOMATION_ACTIONS.has(rule.actions[0].type)) return true;
+  return false;
+}
+
+export function templateIsAdvanced(templateId: string): boolean {
+  return (
+    templateId === 'done-archive' ||
+    templateId === 'due-soon-label' ||
+    templateId === 'requests-assign'
+  );
+}
 export const MAX_CHAINED_RUNS = 10;
 export const MAX_RUNS_PER_PASS = 100;
 const LOG_LIMIT = 300;

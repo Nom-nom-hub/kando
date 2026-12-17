@@ -3,6 +3,35 @@ import { ArrowRight, Check } from 'lucide-react';
 import { teamApi, type TeamPlan } from '../lib/team';
 import { Wordmark } from './Brand';
 
+const FREE_FEATURES = [
+  'boards',
+  'lists',
+  'cards',
+  'comments',
+  'attachments',
+  'checklists',
+  'labels',
+  'views',
+  'templates',
+  'reports',
+  'timeline',
+  'dashboard',
+  'basic-automation',
+  'custom-fields',
+  'trello-import',
+];
+
+const PRO_FEATURES = [
+  'advanced-automation',
+  'time-tracking',
+  'dependencies',
+  'workload',
+  'portfolios',
+  'saved-filters',
+  'advanced-export',
+  'custom-themes',
+];
+
 const FALLBACK_PLANS: TeamPlan[] = [
   {
     id: 'free',
@@ -10,11 +39,18 @@ const FALLBACK_PLANS: TeamPlan[] = [
     priceCents: 0,
     priceLabel: '$0',
     interval: '',
-    perSeat: false,
-    activeUserLimit: 10,
-    features: ['boards', 'lists', 'cards', 'comments', 'attachments', 'checklists', 'labels'],
+    activeUserLimit: 3,
+    selfHostedActiveUserLimit: 10,
+    features: FREE_FEATURES,
+    featureLabels: [
+      'Full local app, unlimited',
+      'Hosted: up to 3 active users',
+      'Self-hosted: up to 10 active users',
+      'All views, basic automation, custom fields, Trello import',
+      'Read-only guests are free and use no seat',
+    ],
     available: true,
-    tagline: 'Free forever for small teams. No card needed.',
+    tagline: 'Free forever. Full local app, hosted up to 3 active users, self-hosted up to 10.',
   },
   {
     id: 'pro',
@@ -22,52 +58,37 @@ const FALLBACK_PLANS: TeamPlan[] = [
     priceCents: 3900,
     priceLabel: '$39 / year',
     interval: 'year',
-    perSeat: false,
-    activeUserLimit: 10,
-    features: ['automations', 'templates', 'reports', 'timeline', 'dashboard'],
+    activeUserLimit: 3,
+    selfHostedActiveUserLimit: 10,
+    features: [...FREE_FEATURES, ...PRO_FEATURES],
     featureLabels: [
-      'Everything in Free, up to 10 active users',
-      'Automations and rules',
-      'Templates',
-      'Reports, dashboard and timeline',
+      'For one person',
+      'Advanced automation, time tracking, dependencies',
+      'Workload, portfolios, saved filters',
+      'Advanced export and custom themes',
+      'Works in the local app and any hosted workspace you join',
+      'Does not raise a workspace user cap',
     ],
     available: true,
-    tagline: 'For one small team that wants the full board toolkit.',
+    tagline: 'For one person. Pro features in the local app and any hosted workspace you join.',
   },
   {
     id: 'team',
     name: 'Team',
-    priceCents: 300,
-    priceLabel: '$3 / user / month',
+    priceCents: 3000,
+    priceLabel: '$30 / month',
     interval: 'month',
-    perSeat: true,
     activeUserLimit: 0,
-    features: ['automations', 'unlimited-users', 'priority-support'],
+    selfHostedActiveUserLimit: 0,
+    features: [...FREE_FEATURES, ...PRO_FEATURES, 'unlimited-users'],
     featureLabels: [
-      'Everything in Pro',
-      'Unlimited active users',
-      'Billed per active seat, monthly',
-      'Priority support',
+      'Flat $30 per month for the whole workspace',
+      'Unlimited active users, hosted or self-hosted',
+      'Every Pro feature for every member',
+      'No seats, no minimum, no per-user math',
     ],
     available: true,
-    tagline: 'For growing teams. Pay only for the seats you use.',
-  },
-  {
-    id: 'business',
-    name: 'Business',
-    priceCents: 600,
-    priceLabel: '$6 / user / month',
-    interval: 'month',
-    perSeat: true,
-    activeUserLimit: 0,
-    features: ['unlimited-users', 'priority-support', 'sso', 'audit-log'],
-    featureLabels: [
-      'Everything in Team',
-      'Single sign-on (later option)',
-      'Audit log (later option)',
-    ],
-    available: false,
-    tagline: 'Later option. Kept in the plan table, not on sale yet.',
+    tagline: 'Flat for the whole workspace. Unlimited active users, hosted or self-hosted.',
   },
 ];
 
@@ -75,10 +96,11 @@ function featuresFor(plan: TeamPlan): string[] {
   if (plan.featureLabels && plan.featureLabels.length > 0) return plan.featureLabels;
   if (plan.id === 'free') {
     return [
-      `Up to ${plan.activeUserLimit || 10} active users`,
-      'Boards, lists, cards and comments',
-      'Attachments, checklists and labels',
-      'Guests are free and read-only',
+      'Full local app, unlimited',
+      `Hosted: up to ${plan.activeUserLimit || 3} active users`,
+      `Self-hosted: up to ${plan.selfHostedActiveUserLimit || 10} active users`,
+      'All views, basic automation, custom fields, Trello import',
+      'Read-only guests are free and use no seat',
     ];
   }
   return plan.features;
@@ -93,7 +115,7 @@ function planBadge(plan: TeamPlan): { text: string; className: string } {
     return { text: 'Free forever', className: 'border-fern/25 bg-fern-soft text-ink' };
   }
   if (plan.available) {
-    return { text: 'Available at launch', className: 'border-[#F0D79A] bg-[#FBF0D2] text-[#71500A]' };
+    return { text: 'Available now', className: 'border-[#F0D79A] bg-[#FBF0D2] text-[#71500A]' };
   }
   return { text: 'Later option', className: 'border-line bg-canvas text-ink-soft' };
 }
@@ -152,18 +174,19 @@ export function PricingPage() {
           <h1 className="mt-3 font-display text-[36px] font-semibold leading-[1.05] tracking-[-0.03em] text-ink sm:text-[52px]">
             Start free. Upgrade when your team grows.
           </h1>
-          <p className="mx-auto mt-4 max-w-[600px] text-[15.5px] leading-relaxed text-ink-soft">
-            Kando is free forever for small teams. Pro and Team plans arrive at launch — you can
-            create a free workspace today and switch plans later from Plan &amp; billing.
+          <p className="mx-auto mt-4 max-w-[640px] text-[15.5px] leading-relaxed text-ink-soft">
+            Free forever for the full local app, hosted up to 3 active users, and self-hosted up to
+            10. Pro is $39 per year for one person. Team is $30 per month flat for the whole
+            workspace.
           </p>
           <div className="mt-5 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[#F0D79A] bg-[#FBF0D2] px-4 py-2 text-[12.5px] font-bold text-[#71500A]">
             <span className="h-1.5 w-1.5 rounded-full bg-[#B07D2B]" aria-hidden="true" />
-            Paid plans arrive at launch. No card is needed to start.
+            No card is needed to start. All prices are in USD.
             {testMode ? <span className="font-semibold">· Test billing is on for previews</span> : null}
           </div>
         </div>
 
-        <div className="mt-10 grid gap-5 md:grid-cols-2 xl:grid-cols-4" data-testid="pricing-grid">
+        <div className="mt-10 grid gap-5 md:grid-cols-3" data-testid="pricing-grid">
           {plans.map((plan) => {
             const badge = planBadge(plan);
             const price = priceMain(plan);
@@ -173,11 +196,7 @@ export function PricingPage() {
                 key={plan.id}
                 data-testid={`plan-card-${plan.id}`}
                 className={`relative flex flex-col rounded-[28px] border p-6 shadow-card ${
-                  isPro
-                    ? 'border-ink bg-surface ring-2 ring-ink/10'
-                    : plan.id === 'business'
-                      ? 'border-line bg-paper/70'
-                      : 'border-line bg-surface'
+                  isPro ? 'border-ink bg-surface ring-2 ring-ink/10' : 'border-line bg-surface'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -197,12 +216,10 @@ export function PricingPage() {
                 </p>
                 <p className="mt-1 text-[12px] font-semibold text-muted">
                   {plan.id === 'free'
-                    ? 'Free forever · up to 10 active users'
+                    ? 'Free forever · hosted up to 3 active users · self-hosted up to 10'
                     : plan.id === 'pro'
-                      ? 'Billed once a year · up to 10 active users'
-                      : plan.perSeat
-                        ? 'Billed monthly per active seat'
-                        : 'Billed monthly'}
+                      ? 'Billed once a year · for one person · does not raise a workspace cap'
+                      : 'Flat $30 per month · unlimited active users · hosted or self-hosted'}
                 </p>
                 <p className="mt-3 min-h-[42px] text-[13px] leading-relaxed text-ink-soft">
                   {plan.tagline}
@@ -210,11 +227,7 @@ export function PricingPage() {
                 <ul className="mt-4 flex-1 space-y-2.5 border-t border-line pt-4 text-[13px] leading-snug text-ink-soft">
                   {featuresFor(plan).map((feature) => (
                     <li key={feature} className="flex items-start gap-2">
-                      <Check
-                        size={15}
-                        aria-hidden="true"
-                        className={`mt-0.5 shrink-0 ${plan.id === 'business' ? 'text-muted' : 'text-fern'}`}
-                      />
+                      <Check size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-fern" />
                       <span>{feature}</span>
                     </li>
                   ))}
@@ -262,13 +275,14 @@ export function PricingPage() {
             <h3 className="text-[13.5px] font-bold text-ink">What happens on downgrade?</h3>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
               Nothing is locked or deleted. Boards, cards and files stay readable and exportable;
-              only new seats above the plan limit and new paid features pause.
+              only new users above the plan limit and new paid features pause.
             </p>
           </div>
           <div>
             <h3 className="text-[13.5px] font-bold text-ink">Questions about plans?</h3>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
-              Plans are managed by a workspace Admin in Plan &amp; billing. All prices are in USD.
+              A workspace Admin manages Team. Each person can buy Pro in Plan &amp; billing. All
+              prices are in USD.
             </p>
           </div>
         </div>

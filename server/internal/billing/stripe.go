@@ -120,23 +120,22 @@ func (p *StripeProvider) CreateCheckout(ctx context.Context, req CheckoutRequest
 	if price == "" {
 		return CheckoutSession{}, fmt.Errorf("no Stripe price id is set for the %s plan", req.PlanID)
 	}
-	qty := req.Seats
-	if qty < 1 {
-		qty = 1
-	}
 	form := url.Values{}
 	form.Set("mode", "subscription")
 	form.Set("success_url", req.SuccessURL)
 	form.Set("cancel_url", req.CancelURL)
 	form.Set("client_reference_id", req.WorkspaceID)
 	form.Set("line_items[0][price]", price)
-	form.Set("line_items[0][quantity]", strconv.Itoa(qty))
+	// Both plans are flat prices: no quantity, no adjustable quantity and no
+	// per-seat metadata. Stripe bills one unit of the configured price.
 	form.Set("metadata[workspace_id]", req.WorkspaceID)
 	form.Set("metadata[plan]", req.PlanID)
-	form.Set("metadata[seats]", strconv.Itoa(qty))
 	form.Set("subscription_data[metadata][workspace_id]", req.WorkspaceID)
 	form.Set("subscription_data[metadata][plan]", req.PlanID)
-	form.Set("subscription_data[metadata][seats]", strconv.Itoa(qty))
+	if strings.TrimSpace(req.UserID) != "" {
+		form.Set("metadata[user_id]", req.UserID)
+		form.Set("subscription_data[metadata][user_id]", req.UserID)
+	}
 	if strings.TrimSpace(req.CustomerEmail) != "" {
 		form.Set("customer_email", strings.TrimSpace(req.CustomerEmail))
 	}
@@ -327,11 +326,8 @@ func (p *StripeProvider) ParseWebhook(payload []byte, signature string, now func
 	case "checkout.session.completed":
 		ev.Type = "checkout.session.completed"
 		ev.WorkspaceID = firstNonEmpty(str(meta, "workspace_id"), str(obj, "client_reference_id"))
+		ev.UserID = str(meta, "user_id")
 		ev.PlanID = strings.ToLower(str(meta, "plan"))
-		ev.Seats = intField(meta, "seats")
-		if ev.Seats < 1 {
-			ev.Seats = 1
-		}
 		ev.CustomerID = str(obj, "customer")
 		ev.SubscriptionID = str(obj, "subscription")
 		ev.Status = "active"
@@ -372,12 +368,20 @@ func (p *StripeProvider) ParseWebhook(payload []byte, signature string, now func
 			}
 		}
 		if details := mapField(obj, "subscription_details"); details != nil {
-			if m := mapField(details, "metadata"); m != nil && ev.WorkspaceID == "" {
-				ev.WorkspaceID = str(m, "workspace_id")
+			if m := mapField(details, "metadata"); m != nil {
+				if ev.WorkspaceID == "" {
+					ev.WorkspaceID = str(m, "workspace_id")
+				}
+				if ev.UserID == "" {
+					ev.UserID = str(m, "user_id")
+				}
 			}
 		}
 		if ev.WorkspaceID == "" && meta != nil {
 			ev.WorkspaceID = str(meta, "workspace_id")
+		}
+		if ev.UserID == "" && meta != nil {
+			ev.UserID = str(meta, "user_id")
 		}
 		ev.Invoice = inv
 	case "invoice.payment_failed":
@@ -399,22 +403,29 @@ func (p *StripeProvider) ParseWebhook(payload []byte, signature string, now func
 		}
 		if details := mapField(obj, "subscription_details"); details != nil {
 			if m := mapField(details, "metadata"); m != nil {
-				ev.WorkspaceID = str(m, "workspace_id")
+				if ev.WorkspaceID == "" {
+					ev.WorkspaceID = str(m, "workspace_id")
+				}
+				if ev.UserID == "" {
+					ev.UserID = str(m, "user_id")
+				}
 			}
 		}
 		if ev.WorkspaceID == "" && meta != nil {
 			ev.WorkspaceID = str(meta, "workspace_id")
+		}
+		if ev.UserID == "" && meta != nil {
+			ev.UserID = str(meta, "user_id")
 		}
 		ev.Invoice = inv
 	case "customer.subscription.updated", "customer.subscription.deleted":
 		ev.CustomerID = str(obj, "customer")
 		ev.SubscriptionID = str(obj, "id")
 		ev.PlanID = strings.ToLower(str(meta, "plan"))
-		ev.Seats = 0
+		ev.UserID = str(meta, "user_id")
 		if items := mapField(obj, "items"); items != nil {
 			if data, ok := items["data"].([]any); ok && len(data) > 0 {
 				if first, ok := data[0].(map[string]any); ok {
-					ev.Seats = intField(first, "quantity")
 					if price := mapField(first, "price"); price != nil {
 						if plan := p.planForPrice(str(price, "id")); plan != "" && ev.PlanID == "" {
 							ev.PlanID = plan
@@ -425,6 +436,9 @@ func (p *StripeProvider) ParseWebhook(payload []byte, signature string, now func
 		}
 		if meta != nil && ev.WorkspaceID == "" {
 			ev.WorkspaceID = str(meta, "workspace_id")
+		}
+		if meta != nil && ev.UserID == "" {
+			ev.UserID = str(meta, "user_id")
 		}
 		end := unixTime(int64Field(obj, "current_period_end"))
 		ev.CurrentPeriodEnd = end

@@ -17,14 +17,18 @@ import (
 )
 
 const (
-	// FreeActiveUserLimit is the number of active non-guest users the Free
-	// plan allows. The same rule applies to self-hosted servers without a key.
-	FreeActiveUserLimit = 10
+	// FreeHostedActiveUserLimit is the number of active non-guest users a
+	// hosted Free or Pro workspace allows. Pro is per person and never raises
+	// the workspace cap.
+	FreeHostedActiveUserLimit = 3
+	// FreeSelfHostedActiveUserLimit is the number of active non-guest users a
+	// self-hosted server allows without a Team license key.
+	FreeSelfHostedActiveUserLimit = 10
 	// ActiveWindowDays defines an active user: signed in or seen within 30 days.
 	ActiveWindowDays = 30
 	// TokenPrefix marks Kando license keys.
 	TokenPrefix = "KANDO1"
-	// MaxSeats is an upper bound so a malformed key cannot claim silly numbers.
+	// MaxSeats is an upper bound so a malformed legacy key cannot claim silly numbers.
 	MaxSeats = 100000
 	// DevSeed is the development signing seed shipped in this repo. Hosted
 	// mode and KANDO_PRODUCTION=1 refuse to start without KANDO_LICENSE_SEED,
@@ -97,101 +101,124 @@ func PublicKey() ed25519.PublicKey {
 	return signingKey().Public().(ed25519.PublicKey)
 }
 
-// ---------- plans ----------
+// ---------- features ----------
 
-// Plan is one row of the Kando plan table. One entitlement system reads it:
-// ActiveUserLimit 0 means unlimited users, and Features lists paid features.
-type Plan struct {
-	ID              string   `json:"id"`
-	Name            string   `json:"name"`
-	PriceCents      int      `json:"priceCents"`
-	PriceLabel      string   `json:"priceLabel"`
-	Interval        string   `json:"interval"` // "", "year" or "month"
-	PerSeat         bool     `json:"perSeat"`
-	ActiveUserLimit int      `json:"activeUserLimit"` // 0 = unlimited
-	Features        []string `json:"features"`
-	FeatureLabels   []string `json:"featureLabels,omitempty"`
-	Available       bool     `json:"available"`
-	Tagline         string   `json:"tagline"`
+// FreeFeatures are included in every plan, including the full local app.
+func FreeFeatures() []string {
+	return []string{
+		"boards", "lists", "cards", "comments", "attachments", "checklists", "labels",
+		"views", "templates", "reports", "timeline", "dashboard",
+		"basic-automation", "custom-fields", "trello-import",
+	}
 }
 
-// Plans is the approved Kando plan table. Business is kept as a later option.
+// ProFeatures are the per-person Pro features. Team includes all of them for
+// every member.
+func ProFeatures() []string {
+	return []string{
+		"advanced-automation", "time-tracking", "dependencies", "workload",
+		"portfolios", "saved-filters", "advanced-export", "custom-themes",
+	}
+}
+
+// ProPlanFeatures are the features of a Pro workspace plan row (Free + Pro).
+func ProPlanFeatures() []string {
+	return append(FreeFeatures(), ProFeatures()...)
+}
+
+// TeamFeatures are the features of a Team workspace or Team license key.
+func TeamFeatures() []string {
+	return append(ProPlanFeatures(), "unlimited-users")
+}
+
+func hasFeature(features []string, feature string) bool {
+	for _, f := range features {
+		if f == feature {
+			return true
+		}
+	}
+	return false
+}
+
+// ---------- plans ----------
+
+// Plan is one row of the Kando plan table. ActiveUserLimit is the hosted
+// workspace cap (0 means unlimited). SelfHostedActiveUserLimit is the
+// self-hosted cap (0 means unlimited). Pro is a per-person plan and does not
+// raise the workspace cap.
+type Plan struct {
+	ID                        string   `json:"id"`
+	Name                      string   `json:"name"`
+	PriceCents                int      `json:"priceCents"`
+	PriceLabel                string   `json:"priceLabel"`
+	Interval                  string   `json:"interval"`                  // "", "year" or "month"
+	ActiveUserLimit           int      `json:"activeUserLimit"`           // hosted cap; 0 = unlimited
+	SelfHostedActiveUserLimit int      `json:"selfHostedActiveUserLimit"` // self-hosted cap; 0 = unlimited
+	Features                  []string `json:"features"`
+	FeatureLabels             []string `json:"featureLabels,omitempty"`
+	Available                 bool     `json:"available"`
+	Tagline                   string   `json:"tagline"`
+}
+
+// Plans is the approved Kando plan table: Free, Pro and Team. Team is one flat
+// monthly price for the whole workspace, with no seats or per-user math.
 var Plans = []Plan{
 	{
-		ID:              "free",
-		Name:            "Free",
-		PriceCents:      0,
-		PriceLabel:      "$0",
-		Interval:        "",
-		PerSeat:         false,
-		ActiveUserLimit: FreeActiveUserLimit,
-		Features:        []string{"boards", "lists", "cards", "comments", "attachments", "checklists", "labels"},
-		Available:       true,
-		Tagline:         "Free forever for small teams. No card needed.",
-	},
-	{
-		ID:              "pro",
-		Name:            "Pro",
-		PriceCents:      3900,
-		PriceLabel:      "$39 / year",
-		Interval:        "year",
-		PerSeat:         false,
-		ActiveUserLimit: FreeActiveUserLimit,
-		Features: []string{
-			"boards", "lists", "cards", "comments", "attachments", "checklists", "labels",
-			"automations", "templates", "reports", "timeline", "dashboard",
-		},
+		ID:                        "free",
+		Name:                      "Free",
+		PriceCents:                0,
+		PriceLabel:                "$0",
+		Interval:                  "",
+		ActiveUserLimit:           FreeHostedActiveUserLimit,
+		SelfHostedActiveUserLimit: FreeSelfHostedActiveUserLimit,
+		Features:                  FreeFeatures(),
 		FeatureLabels: []string{
-			"Everything in Free, up to 10 active users",
-			"Automations and rules",
-			"Templates",
-			"Reports, dashboard and timeline",
+			"Full local app, unlimited",
+			"Hosted: up to 3 active users",
+			"Self-hosted: up to 10 active users",
+			"All views, basic automation, custom fields, Trello import",
+			"Read-only guests are free and use no seat",
 		},
 		Available: true,
-		Tagline:   "For one small team that wants the full board toolkit.",
+		Tagline:   "Free forever. Full local app, hosted up to 3 active users, self-hosted up to 10.",
 	},
 	{
-		ID:              "team",
-		Name:            "Team",
-		PriceCents:      300,
-		PriceLabel:      "$3 / user / month",
-		Interval:        "month",
-		PerSeat:         true,
-		ActiveUserLimit: 0,
-		Features: []string{
-			"boards", "lists", "cards", "comments", "attachments", "checklists", "labels",
-			"automations", "templates", "reports", "timeline", "dashboard",
-			"unlimited-users", "priority-support",
-		},
+		ID:                        "pro",
+		Name:                      "Pro",
+		PriceCents:                3900,
+		PriceLabel:                "$39 / year",
+		Interval:                  "year",
+		ActiveUserLimit:           FreeHostedActiveUserLimit,
+		SelfHostedActiveUserLimit: FreeSelfHostedActiveUserLimit,
+		Features:                  ProPlanFeatures(),
 		FeatureLabels: []string{
-			"Everything in Pro",
-			"Unlimited active users",
-			"Billed per active seat, monthly",
-			"Priority support",
+			"For one person",
+			"Advanced automation, time tracking, dependencies",
+			"Workload, portfolios, saved filters",
+			"Advanced export and custom themes",
+			"Works in the local app and any hosted workspace you join",
+			"Does not raise a workspace user cap",
 		},
 		Available: true,
-		Tagline:   "For growing teams. Pay only for the seats you use.",
+		Tagline:   "For one person. Pro features in the local app and any hosted workspace you join.",
 	},
 	{
-		ID:              "business",
-		Name:            "Business",
-		PriceCents:      600,
-		PriceLabel:      "$6 / user / month",
-		Interval:        "month",
-		PerSeat:         true,
-		ActiveUserLimit: 0,
-		Features: []string{
-			"boards", "lists", "cards", "comments", "attachments", "checklists", "labels",
-			"automations", "templates", "reports", "timeline", "dashboard",
-			"unlimited-users", "priority-support", "sso", "audit-log",
-		},
+		ID:                        "team",
+		Name:                      "Team",
+		PriceCents:                3000,
+		PriceLabel:                "$30 / month",
+		Interval:                  "month",
+		ActiveUserLimit:           0,
+		SelfHostedActiveUserLimit: 0,
+		Features:                  TeamFeatures(),
 		FeatureLabels: []string{
-			"Everything in Team",
-			"Single sign-on (later option)",
-			"Audit log (later option)",
+			"Flat $30 per month for the whole workspace",
+			"Unlimited active users, hosted or self-hosted",
+			"Every Pro feature for every member",
+			"No seats, no minimum, no per-user math",
 		},
-		Available: false,
-		Tagline:   "Later option. Kept in the plan table, not on sale yet.",
+		Available: true,
+		Tagline:   "Flat for the whole workspace. Unlimited active users, hosted or self-hosted.",
 	},
 }
 
@@ -213,11 +240,15 @@ func PlanList() []Plan {
 	return out
 }
 
-// Claims is the signed payload inside a license key.
+// Claims is the signed payload inside a license key. A Team key has
+// Plan "team" and no seats (Seats 0 means unlimited). Legacy seat keys have an
+// empty Plan and a positive Seats count; they still verify and unlock Team
+// features with that active-user cap.
 type Claims struct {
 	V        int    `json:"v"`
 	Customer string `json:"customer"`
-	Seats    int    `json:"seats"`
+	Plan     string `json:"plan,omitempty"`
+	Seats    int    `json:"seats,omitempty"`
 	Expires  string `json:"expires,omitempty"`
 	IssuedAt string `json:"issued_at,omitempty"`
 }
@@ -227,6 +258,7 @@ type LicenseInfo struct {
 	Valid    bool   `json:"valid"`
 	Reason   string `json:"reason,omitempty"`
 	Customer string `json:"customer,omitempty"`
+	Plan     string `json:"plan,omitempty"`
 	Seats    int    `json:"seats,omitempty"`
 	Expires  string `json:"expires,omitempty"`
 }
@@ -244,8 +276,18 @@ func Sign(claims Claims) (string, error) {
 	if strings.TrimSpace(claims.Customer) == "" {
 		return "", fmt.Errorf("customer name is required")
 	}
-	if claims.Seats <= 0 || claims.Seats > MaxSeats {
-		return "", fmt.Errorf("seats must be between 1 and %d", MaxSeats)
+	claims.Plan = strings.ToLower(strings.TrimSpace(claims.Plan))
+	switch claims.Plan {
+	case "team":
+		if claims.Seats != 0 {
+			return "", fmt.Errorf("Team license keys are unlimited and do not use seats")
+		}
+	case "":
+		if claims.Seats <= 0 || claims.Seats > MaxSeats {
+			return "", fmt.Errorf("seats must be between 1 and %d", MaxSeats)
+		}
+	default:
+		return "", fmt.Errorf("unsupported license plan %q", claims.Plan)
 	}
 	if claims.Expires != "" {
 		if _, err := time.Parse("2006-01-02", claims.Expires); err != nil {
@@ -291,8 +333,21 @@ func Verify(key string, now time.Time) LicenseInfo {
 	if err := json.Unmarshal(payload, &claims); err != nil {
 		return LicenseInfo{Reason: "This license key has an unknown format."}
 	}
-	if claims.V != 1 || claims.Seats <= 0 || claims.Seats > MaxSeats {
-		return LicenseInfo{Reason: "This license key has an unsupported seat count."}
+	if claims.V != 1 {
+		return LicenseInfo{Reason: "This license key has an unsupported version."}
+	}
+	plan := strings.ToLower(strings.TrimSpace(claims.Plan))
+	switch plan {
+	case "team":
+		if claims.Seats != 0 {
+			return LicenseInfo{Reason: "This Team license key has an unsupported seat count."}
+		}
+	case "":
+		if claims.Seats <= 0 || claims.Seats > MaxSeats {
+			return LicenseInfo{Reason: "This license key has an unsupported seat count."}
+		}
+	default:
+		return LicenseInfo{Reason: "This license key has an unknown plan."}
 	}
 	if claims.Expires != "" {
 		expires, err := time.Parse("2006-01-02", claims.Expires)
@@ -304,6 +359,7 @@ func Verify(key string, now time.Time) LicenseInfo {
 		if !now.Before(end) {
 			return LicenseInfo{
 				Customer: claims.Customer,
+				Plan:     plan,
 				Seats:    claims.Seats,
 				Expires:  claims.Expires,
 				Reason:   fmt.Sprintf("The license for %s expired on %s.", claims.Customer, claims.Expires),
@@ -313,6 +369,7 @@ func Verify(key string, now time.Time) LicenseInfo {
 	return LicenseInfo{
 		Valid:    true,
 		Customer: claims.Customer,
+		Plan:     plan,
 		Seats:    claims.Seats,
 		Expires:  claims.Expires,
 	}
@@ -320,52 +377,109 @@ func Verify(key string, now time.Time) LicenseInfo {
 
 // Entitlements is the plain-word limit result for admins and the API.
 type Entitlements struct {
-	ActiveUsers      int      `json:"activeUsers"`
-	Limit            int      `json:"limit"` // 0 means unlimited
-	FreeLimit        int      `json:"freeLimit"`
-	ActiveWindowDays int      `json:"activeWindowDays"`
-	Licensed         bool     `json:"licensed"`
-	Customer         string   `json:"customer,omitempty"`
-	Expires          string   `json:"expires,omitempty"`
-	OverLimit        bool     `json:"overLimit"`
-	Notice           string   `json:"notice,omitempty"`
-	LicenseProblem   string   `json:"licenseProblem,omitempty"`
-	Plan             string   `json:"plan,omitempty"`
-	PlanName         string   `json:"planName,omitempty"`
-	PlanStatus       string   `json:"planStatus,omitempty"`
-	PlanPriceLabel   string   `json:"planPriceLabel,omitempty"`
-	Features         []string `json:"features,omitempty"`
+	ActiveUsers        int      `json:"activeUsers"`
+	Limit              int      `json:"limit"` // 0 means unlimited
+	FreeLimit          int      `json:"freeLimit"`
+	ActiveWindowDays   int      `json:"activeWindowDays"`
+	Licensed           bool     `json:"licensed"`
+	Customer           string   `json:"customer,omitempty"`
+	Expires            string   `json:"expires,omitempty"`
+	OverLimit          bool     `json:"overLimit"`
+	Notice             string   `json:"notice,omitempty"`
+	LicenseProblem     string   `json:"licenseProblem,omitempty"`
+	Plan               string   `json:"plan,omitempty"`
+	PlanName           string   `json:"planName,omitempty"`
+	PlanStatus         string   `json:"planStatus,omitempty"`
+	PlanPriceLabel     string   `json:"planPriceLabel,omitempty"`
+	Features           []string `json:"features,omitempty"`
+	UserPlan           string   `json:"userPlan,omitempty"`
+	UserPlanName       string   `json:"userPlanName,omitempty"`
+	UserPlanStatus     string   `json:"userPlanStatus,omitempty"`
+	UserPlanPriceLabel string   `json:"userPlanPriceLabel,omitempty"`
+	ProActive          bool     `json:"proActive"`
 }
 
-// HasFeature reports whether the entitlement includes a paid feature.
+// HasFeature reports whether the entitlement includes a feature.
 func (e Entitlements) HasFeature(feature string) bool {
-	for _, f := range e.Features {
-		if f == feature {
-			return true
+	return hasFeature(e.Features, feature)
+}
+
+// ApplyUserPro overlays a per-person Pro subscription on workspace
+// entitlements. Pro adds its features for that person only and never changes
+// the workspace active-user limit. A canceled or expired Pro plan stops adding
+// features without locking or deleting any data.
+func ApplyUserPro(ent Entitlements, plan, status string) Entitlements {
+	plan = strings.ToLower(strings.TrimSpace(plan))
+	status = strings.ToLower(strings.TrimSpace(status))
+	if plan != "pro" {
+		ent.UserPlan = "free"
+		ent.UserPlanName = "Free"
+		ent.UserPlanStatus = "active"
+		ent.UserPlanPriceLabel = "$0"
+		ent.ProActive = false
+		return ent
+	}
+	ent.UserPlan = "pro"
+	ent.UserPlanName = "Pro"
+	ent.UserPlanStatus = status
+	ent.UserPlanPriceLabel = "$39 / year"
+	active := status == "" || status == "active" || status == "past_due"
+	ent.ProActive = active
+	if active {
+		for _, f := range ProFeatures() {
+			if !hasFeature(ent.Features, f) {
+				ent.Features = append(ent.Features, f)
+			}
+		}
+		if status == "past_due" {
+			note := "The last payment did not go through. Update billing in Plan & billing to keep Pro features."
+			if ent.Notice == "" {
+				ent.Notice = note
+			} else {
+				ent.Notice = ent.Notice + " " + note
+			}
 		}
 	}
-	return false
+	return ent
 }
 
-// Compute combines the active seat count and the license state. Over-limit
-// never hides or deletes data: it only blocks new users and explains the limit.
+// Compute combines the active user count and the self-hosted license state.
+// Over-limit never hides or deletes data: it only blocks new users and
+// explains the limit.
 func Compute(activeUsers int, info LicenseInfo, now time.Time) Entitlements {
-	limit := FreeActiveUserLimit
+	limit := FreeSelfHostedActiveUserLimit
+	features := FreeFeatures()
+	planID := "free"
+	planName := "Free"
+	priceLabel := "$0"
+	licensed := false
 	if info.Valid {
-		limit = info.Seats
+		licensed = true
+		planID = "team"
+		planName = "Team"
+		priceLabel = "$30 / month"
+		features = TeamFeatures()
+		if info.Plan == "team" || info.Seats == 0 {
+			limit = 0
+		} else {
+			// Legacy seat keys keep their active-user cap and unlock Team features.
+			limit = info.Seats
+		}
 	}
 	ent := Entitlements{
 		ActiveUsers:      activeUsers,
 		Limit:            limit,
-		FreeLimit:        FreeActiveUserLimit,
+		FreeLimit:        FreeSelfHostedActiveUserLimit,
 		ActiveWindowDays: ActiveWindowDays,
-		Licensed:         info.Valid && info.Customer != "",
+		Licensed:         licensed && info.Customer != "",
 		Customer:         info.Customer,
 		Expires:          info.Expires,
-		OverLimit:        activeUsers > limit,
-		Plan:             "selfhosted",
-		PlanName:         "Self-hosted",
+		OverLimit:        limit > 0 && activeUsers > limit,
+		Plan:             planID,
+		PlanName:         planName,
 		PlanStatus:       "active",
+		PlanPriceLabel:   priceLabel,
+		Features:         features,
 	}
 	if !info.Valid && info.Reason != "" {
 		ent.LicenseProblem = info.Reason
@@ -376,20 +490,20 @@ func Compute(activeUsers int, info LicenseInfo, now time.Time) Entitlements {
 			lead = ent.LicenseProblem + " "
 		}
 		ent.Notice = lead + fmt.Sprintf(
-			"This server has %d active users and its limit is %d. Boards and cards stay readable and exportable. Remove users in Admin, or add a license key with more seats.",
+			"This server has %d active users and its limit is %d. Boards and cards stay readable and exportable. Remove users in Admin, or add a Team license key for unlimited active users.",
 			activeUsers, limit,
 		)
 	} else if ent.LicenseProblem != "" {
 		ent.Notice = fmt.Sprintf(
 			"%s The free limit of %d active users applies. Boards and cards stay readable and exportable.",
-			ent.LicenseProblem, FreeActiveUserLimit,
+			ent.LicenseProblem, FreeSelfHostedActiveUserLimit,
 		)
 	}
 	return ent
 }
 
-// ComputePlan combines the active seat count with a workspace's plan and
-// subscription status. A canceled or expired plan falls back to Free limits
+// ComputePlan combines the active user count with a hosted workspace's plan
+// and subscription status. A canceled or expired plan falls back to Free limits
 // without locking or deleting any data. past_due keeps the plan as a grace
 // period and only adds a notice.
 func ComputePlan(activeUsers int, plan Plan, status string, now time.Time) Entitlements {
@@ -410,7 +524,7 @@ func ComputePlan(activeUsers int, plan Plan, status string, now time.Time) Entit
 	ent := Entitlements{
 		ActiveUsers:      activeUsers,
 		Limit:            limit,
-		FreeLimit:        FreeActiveUserLimit,
+		FreeLimit:        FreeHostedActiveUserLimit,
 		ActiveWindowDays: ActiveWindowDays,
 		Licensed:         effective.ID != "free",
 		OverLimit:        limit > 0 && activeUsers > limit,
@@ -423,8 +537,8 @@ func ComputePlan(activeUsers int, plan Plan, status string, now time.Time) Entit
 	notes := []string{}
 	if ended && plan.ID != "free" {
 		notes = append(notes, fmt.Sprintf(
-			"Your %s plan has ended. This workspace is on Free (%d active users). Boards and cards stay readable and exportable; new seats above the free limit need an upgrade.",
-			plan.Name, FreeActiveUserLimit,
+			"Your %s plan has ended. This workspace is on Free (%d active users). Boards and cards stay readable and exportable; new users above the free limit need an upgrade.",
+			plan.Name, FreeHostedActiveUserLimit,
 		))
 	}
 	if status == "past_due" {

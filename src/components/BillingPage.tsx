@@ -57,15 +57,15 @@ export function BillingPage() {
       <main className="mx-auto w-full max-w-[1040px] px-5 pb-16 pt-8 sm:px-8 sm:pt-10">
         <p className="flex items-center gap-2 text-[11.5px] font-bold uppercase tracking-[0.18em] text-ember-strong">
           <ShieldCheck size={14} aria-hidden="true" />
-          Workspace Admin
+          Plan &amp; billing
         </p>
         <h1 className="mt-2 font-display text-[34px] font-semibold leading-[1.06] tracking-[-0.03em] text-ink sm:text-[42px]">
           Plan &amp; billing
         </h1>
         <p className="mt-2 max-w-[640px] text-[14px] leading-relaxed text-ink-soft">
           {me?.authenticated && me.user
-            ? `${me.server.mode === 'hosted' ? 'Workspace' : 'Server'} for ${me.user.email}. See the current plan, seats used, invoices and upgrade options in one place.`
-            : 'See the current plan, seats used, invoices and upgrade options in one place.'}
+            ? `${me.server.mode === 'hosted' ? 'Workspace' : 'Server'} for ${me.user.email}. See the current plan, active users, your Pro plan, invoices and upgrade options in one place.`
+            : 'See the current plan, active users, your Pro plan, invoices and upgrade options in one place.'}
         </p>
 
         <div className="mt-6">
@@ -93,7 +93,7 @@ export function BillingPage() {
               </h2>
               <p className="mx-auto mt-2 max-w-[420px] text-[13.5px] leading-relaxed text-ink-soft">
                 {me.server.mode === 'hosted'
-                  ? 'Use your workspace account. Only a workspace Admin can change the plan.'
+                  ? 'Use your workspace account. A workspace Admin manages Team; each person can buy and manage Pro.'
                   : 'Sign in with your server account to continue.'}
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-2">

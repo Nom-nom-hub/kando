@@ -97,6 +97,7 @@ import {
   isTeamServed,
   pathPageFromLocation,
   teamApi,
+  teamHasFeature,
   type TeamSetupStatus,
   type TeamSnapshot,
 } from './lib/team';
@@ -232,6 +233,8 @@ export default function App() {
   const teamRef = useRef<TeamSession | null>(null);
   const teamSnapRef = useRef<TeamSnapshot | null>(null);
   const [teamSnap, setTeamSnap] = useState<TeamSnapshot | null>(null);
+  const featureOn = (feature: string) =>
+    !teamServed || teamHasFeature(teamSnap?.entitlements, feature);
   const [teamAuthRequired, setTeamAuthRequired] = useState(teamServed);
   const [teamAuthMessage, setTeamAuthMessage] = useState<string | null>(null);
   const [setupInfo, setSetupInfo] = useState<TeamSetupStatus | null>(null);
@@ -411,24 +414,26 @@ export default function App() {
 
   // Apply theme (Light / Dark / System) and density to the document.
   const theme = workspace?.settings.appearance.theme ?? 'light';
+  const customThemesAllowed = featureOn('custom-themes');
+  const effectiveTheme = customThemesAllowed ? theme : 'light';
   const density = workspace?.settings.appearance.density ?? 'comfortable';
   useEffect(() => {
     const root = document.documentElement;
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
-      const resolved = theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
+      const resolved = effectiveTheme === 'system' ? (media.matches ? 'dark' : 'light') : effectiveTheme;
       root.dataset.theme = resolved;
       root.style.colorScheme = resolved;
       const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
       if (meta) meta.content = resolved === 'dark' ? '#151A17' : '#F3EFE6';
     };
     apply();
-    if (theme === 'system') {
+    if (effectiveTheme === 'system') {
       media.addEventListener('change', apply);
       return () => media.removeEventListener('change', apply);
     }
     return undefined;
-  }, [theme]);
+  }, [effectiveTheme]);
 
   useEffect(() => {
     document.documentElement.dataset.density = density;
@@ -964,6 +969,10 @@ export default function App() {
   };
 
   const exportBoardCsv = (board: Board) => {
+    if (!featureOn('advanced-export')) {
+      showToast('Advanced export needs Pro or Team. Upgrade in Plan & billing.', undefined, 3500);
+      return;
+    }
     downloadFile(
       `kando-${slugify(board.title)}-${toISODate(new Date())}.csv`,
       boardToCsv(board),
@@ -1198,11 +1207,11 @@ export default function App() {
   const canUndo = undoText !== null;
   const canRedo = redoText !== null;
   const resolvedTheme: 'light' | 'dark' =
-    theme === 'system'
+    effectiveTheme === 'system'
       ? window.matchMedia('(prefers-color-scheme: dark)').matches
         ? 'dark'
         : 'light'
-      : theme;
+      : effectiveTheme;
   const nextTheme: ThemeMode = resolvedTheme === 'dark' ? 'light' : 'dark';
   const nextDensity: Density = density === 'compact' ? 'comfortable' : 'compact';
 
@@ -1286,7 +1295,7 @@ export default function App() {
       {
         id: 'export-csv',
         label: 'Export current board as CSV',
-        hint: currentBoard.title,
+        hint: featureOn('advanced-export') ? currentBoard.title : 'Needs Pro or Team',
         keywords: 'download spreadsheet',
         icon: <Download size={15} />,
         run: () => exportBoardCsv(currentBoard),
@@ -1439,8 +1448,13 @@ export default function App() {
       label: `Switch to ${nextTheme} theme`,
       keywords: 'dark light appearance toggle',
       icon: <Moon size={15} />,
-      run: () =>
-        commit((state) => setTheme(state, nextTheme), `Switch to ${nextTheme} theme`),
+      run: () => {
+        if (!featureOn('custom-themes')) {
+          showToast('Custom themes need Pro or Team. Upgrade in Plan & billing.', undefined, 3500);
+          return;
+        }
+        commit((state) => setTheme(state, nextTheme), `Switch to ${nextTheme} theme`);
+      },
     },
     {
       id: 'toggle-density',
@@ -1624,9 +1638,17 @@ export default function App() {
           readOnlyName={readOnlyName}
           viewerKey={viewerKey}
           teamMode={teamServed}
+          canUseFeature={featureOn}
         />
       ) : route.name === 'reports' ? (
-        <ReportsView workspace={workspace} now={now} onOpenCard={handleDigestJump} />
+        <ReportsView
+          workspace={workspace}
+          now={now}
+          canUseTimeTracking={featureOn('time-tracking')}
+          canUseWorkload={featureOn('workload')}
+          canExportCsv={featureOn('advanced-export')}
+          onOpenCard={handleDigestJump}
+        />
       ) : route.name === 'activity' ? (
         <WorkspaceActivityView workspace={workspace} now={now} onJump={handleDigestJump} />
       ) : route.name === 'my-cards' ? (
@@ -1653,6 +1675,8 @@ export default function App() {
           onOpenWorkspaceSettings={openWorkspaceSettings}
           onOpenMyCards={navigateMyCards}
           onOpenTrelloImport={() => setTrelloImportOpen(true)}
+          canUsePortfolios={featureOn('portfolios')}
+          canExportCsv={featureOn('advanced-export')}
         />
       )}
 
@@ -1692,7 +1716,13 @@ export default function App() {
           workspace={workspace}
           onClose={() => setSettingsOpen(false)}
           onSaveName={(name) => commit((state) => setDisplayName(state, name), 'Change display name')}
-          onSetTheme={(next) => commit((state) => setTheme(state, next), `Switch to ${next} theme`)}
+          onSetTheme={(next) => {
+            if (!featureOn('custom-themes') && next !== 'light') {
+              showToast('Custom themes need Pro or Team. Upgrade in Plan & billing.', undefined, 3500);
+              return;
+            }
+            commit((state) => setTheme(state, next), `Switch to ${next} theme`);
+          }}
           onSetDensity={(next) =>
             commit((state) => setDensity(state, next), `Switch to ${next} density`)
           }
@@ -1706,6 +1736,7 @@ export default function App() {
             setResetOpen(true);
           }}
           teamMode={teamServed}
+          canUseCustomThemes={featureOn('custom-themes')}
           teamEmail={teamSnap?.user.email ?? null}
           teamRole={teamSnap?.role ?? null}
           serverName={teamSnap?.server.name ?? null}
@@ -1760,6 +1791,7 @@ export default function App() {
             if (currentBoard?.id === boardSettingsBoard.id) goHome();
           }}
           onExportCsv={() => exportBoardCsv(boardSettingsBoard)}
+          canExportCsv={featureOn('advanced-export')}
         />
       ) : null}
 
@@ -1875,6 +1907,7 @@ export default function App() {
             setWorkspaceDialogNew(false);
           }}
           onChange={commit}
+          canUsePortfolios={featureOn('portfolios')}
         />
       ) : null}
 

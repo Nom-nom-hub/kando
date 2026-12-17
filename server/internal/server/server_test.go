@@ -808,7 +808,7 @@ func TestSeatCountingAndFreeLimit(t *testing.T) {
 		_ = u
 	}
 	s := adminClient.sync()
-	if s.Entitlements.ActiveUsers != 10 || s.Entitlements.Limit != licensing.FreeActiveUserLimit || s.Entitlements.OverLimit || s.Entitlements.Licensed {
+	if s.Entitlements.ActiveUsers != 10 || s.Entitlements.Limit != licensing.FreeSelfHostedActiveUserLimit || s.Entitlements.OverLimit || s.Entitlements.Licensed {
 		t.Fatalf("entitlements at 10 active: %+v", s.Entitlements)
 	}
 	if !strings.Contains(s.Entitlements.Notice, "") && s.Entitlements.Notice != "" {
@@ -1024,6 +1024,35 @@ func TestLicenseKeysUnlockSeatsAndExpiryNeverLocksData(t *testing.T) {
 		t.Errorf("backup after expiry should contain board data")
 	}
 	adminClient.must("GET", "/api/admin/overview", nil, http.StatusOK)
+}
+
+func TestSelfHostedTeamKeyUnlimitedUsers(t *testing.T) {
+	env := newTestEnv(t, nil)
+	adminClient := env.client()
+	adminClient.signup("admin@example.com", "Admin One")
+	key, err := licensing.Sign(licensing.Claims{Customer: "Team Co", Plan: "team"})
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	adminClient.must("PUT", "/api/admin/settings", map[string]any{"licenseKey": key}, http.StatusOK)
+	for i := 0; i < 12; i++ {
+		email := "team" + string(rune('a'+i)) + "@example.com"
+		env.addMember(adminClient, email, "Team "+string(rune('A'+i)), "Member")
+		env.client().login(email, "password123")
+	}
+	ent := adminClient.sync().Entitlements
+	if !ent.Licensed || ent.Limit != 0 || ent.ActiveUsers != 13 || ent.OverLimit || !ent.CanAddSeat() {
+		t.Fatalf("Team key should allow unlimited active users: %+v", ent)
+	}
+	if !ent.HasFeature("advanced-automation") || !ent.HasFeature("unlimited-users") {
+		t.Fatalf("Team key features missing: %+v", ent.Features)
+	}
+	// One more member can still be added and sign in.
+	env.addMember(adminClient, "team13@example.com", "Team Thirteen", "Member")
+	env.client().login("team13@example.com", "password123")
+	if ent := adminClient.sync().Entitlements; ent.ActiveUsers != 14 || ent.Limit != 0 {
+		t.Fatalf("Team key should not cap active users: %+v", ent)
+	}
 }
 
 // TestOverLimitKeepsDataReadable sets up 11 active users with a temporary

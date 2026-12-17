@@ -531,7 +531,7 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
                     ) : null}
                     <p className="mt-2.5 text-xs leading-relaxed text-muted">
                       {overview.hosted
-                        ? `${overview.entitlements.planName || 'Free'} sets the active-user limit for this workspace. `
+                        ? `${overview.entitlements.planName || 'Free'} sets the active-user limit for this workspace. Pro is per person and does not raise the workspace cap. `
                         : `Free self-hosted Kando allows up to ${overview.entitlements.freeLimit} active users. `}
                       Active means a non-Guest member who signed in within the last{' '}
                       {overview.entitlements.activeWindowDays} days. Guests are free and always
@@ -541,7 +541,11 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
                           ? ' The last payment did not go through; update billing to keep paid features.'
                           : ''
                         : overview.entitlements.licensed
-                          ? ` License: ${overview.entitlements.customer} · ${overview.entitlements.limit} seats${
+                          ? ` License: ${overview.entitlements.customer} · ${
+                              overview.entitlements.limit === 0
+                                ? 'Unlimited active users'
+                                : `${overview.entitlements.limit} active users`
+                            }${
                               overview.entitlements.expires
                                 ? ` · valid through ${overview.entitlements.expires}`
                                 : ' · no expiry'
@@ -1025,7 +1029,10 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
                       {overview.license.info.valid ? (
                         <p>
                           <span className="font-bold">Licensed to {overview.license.info.customer}</span>{' '}
-                          · {overview.license.info.seats} seats
+                          ·{' '}
+                          {overview.license.info.plan === 'team' || !overview.license.info.seats
+                            ? 'Unlimited active users'
+                            : `${overview.license.info.seats} active users`}
                           {overview.license.info.expires
                             ? ` · valid through ${overview.license.info.expires}`
                             : ' · no expiry date'}
@@ -1083,11 +1090,11 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
                       Keys are generated and checked offline — no activation server is called. Make
                       one in the <code className="rounded bg-canvas px-1 py-0.5">server</code> folder:
                       <code className="mt-1.5 block break-all rounded-xl bg-canvas px-2.5 py-2 font-mono text-[11px] text-ink-soft">
-                        go run ./cmd/kando-keygen -customer &quot;Acme Ltd&quot; -seats 25 -expires
-                        2027-12-31
+                        go run ./cmd/kando-keygen -customer &quot;Acme Ltd&quot; -expires 2027-12-31
                       </code>
-                      If a key expires or the server is over its limit, nothing is deleted: new
-                      seat users are blocked, boards stay readable and exportable, and Admins can
+                      Team keys unlock unlimited active users and every Pro feature for every
+                      member. If a key expires or the server is over its limit, nothing is deleted:
+                      new users are blocked, boards stay readable and exportable, and Admins can
                       remove users to get back under the limit.
                     </div>
                     <p className="mt-3 text-[11.5px] text-muted">

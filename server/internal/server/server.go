@@ -747,6 +747,18 @@ func (s *Server) requireMembership(w http.ResponseWriter, r *http.Request, user 
 	return m, true
 }
 
+func (s *Server) requireMembershipUser(w http.ResponseWriter, r *http.Request) (*store.User, *store.Membership, string, bool) {
+	user, hash, ok := s.requireUser(w, r)
+	if !ok {
+		return nil, nil, "", false
+	}
+	m, ok := s.requireMembership(w, r, user)
+	if !ok {
+		return nil, nil, "", false
+	}
+	return user, m, hash, true
+}
+
 func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) (*store.User, *store.Membership, string, bool) {
 	user, hash, ok := s.requireUser(w, r)
 	if !ok {
@@ -1199,6 +1211,24 @@ func (s *Server) entitlements(ctx context.Context, workspaceID string) (licensin
 	return licensing.Compute(active, info, now), nil
 }
 
+// entitlementsForUser overlays a hosted user's per-person Pro plan on the
+// workspace entitlements. Pro adds features for that person only and never
+// raises the workspace active-user cap.
+func (s *Server) entitlementsForUser(ctx context.Context, workspaceID, userID string) (licensing.Entitlements, error) {
+	ent, err := s.entitlements(ctx, workspaceID)
+	if err != nil {
+		return ent, err
+	}
+	if !s.IsHosted() || userID == "" {
+		return licensing.ApplyUserPro(ent, "", ""), nil
+	}
+	up, err := s.store.GetUserPlan(ctx, userID)
+	if err != nil {
+		return ent, err
+	}
+	return licensing.ApplyUserPro(ent, up.Plan, up.Status), nil
+}
+
 // isActiveWithinWindow reports whether a user counts as active right now.
 func isActiveWithinWindow(u *store.User, cutoff string) bool {
 	return (u.LastLoginAt != "" && u.LastLoginAt >= cutoff) || (u.LastSeenAt != "" && u.LastSeenAt >= cutoff)
@@ -1240,7 +1270,7 @@ func (s *Server) canCreateSeatUser(ctx context.Context, workspaceID, role string
 	}
 	if !ent.CanAddSeat() {
 		return false, fmt.Sprintf(
-			"This workspace has reached its limit of %d active users. Upgrade the plan for more seats, or remove an active user first. Boards stay readable.",
+			"This workspace has reached its limit of %d active users. Upgrade the workspace plan for more active users, or remove an active user first. Boards stay readable.",
 			ent.Limit,
 		)
 	}
@@ -1286,7 +1316,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	ent, _ := s.entitlements(r.Context(), m.WorkspaceID)
+	ent, _ := s.entitlementsForUser(r.Context(), m.WorkspaceID, user.ID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authenticated": true,
 		"user":          s.viewUser(user),
@@ -1313,7 +1343,7 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "Could not load the workspace.")
 		return
 	}
-	ent, err := s.entitlements(ctx, wsID)
+	ent, err := s.entitlementsForUser(ctx, wsID, user.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not check the workspace limits.")
 		return

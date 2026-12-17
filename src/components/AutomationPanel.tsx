@@ -6,6 +6,7 @@ import {
   Clock,
   Copy,
   Download,
+  Lock,
   Pencil,
   Plus,
   Trash2,
@@ -29,6 +30,8 @@ import type {
 import {
   ACTION_OPTIONS,
   AUTOMATION_TEMPLATES,
+  BASIC_AUTOMATION_ACTIONS,
+  BASIC_AUTOMATION_TRIGGERS,
   CONDITION_OPTIONS,
   TRIGGER_OPTIONS,
   addTemplateRule,
@@ -41,9 +44,11 @@ import {
   duplicateAutomationRule,
   exportAutomationRules,
   importAutomationRules,
+  isAdvancedAutomationRule,
   parseAutomationImport,
   runsLast24Hours,
   setAutomationRuleEnabled,
+  templateIsAdvanced,
   templateUnavailableReason,
   updateAutomationRule,
   validateAutomationRule,
@@ -56,6 +61,7 @@ interface AutomationPanelProps {
   board: Board;
   now: Date;
   readOnly?: boolean;
+  canUseAdvanced?: boolean;
   onClose: () => void;
   onChange: (updater: (state: KandoState) => KandoState, label?: string) => void;
 }
@@ -203,13 +209,18 @@ function cloneRule(rule: AutomationRule): AutomationRule {
 function TriggerFields({
   trigger,
   board,
+  restrictToBasic = false,
   onChange,
 }: {
   trigger: AutomationTrigger;
   board: Board;
+  restrictToBasic?: boolean;
   onChange: (trigger: AutomationTrigger) => void;
 }) {
   const lists = activeLists(board);
+  const triggerOptions = restrictToBasic
+    ? TRIGGER_OPTIONS.filter((option) => BASIC_AUTOMATION_TRIGGERS.has(option.value))
+    : TRIGGER_OPTIONS;
   return (
     <div className="space-y-3">
       <div>
@@ -225,7 +236,7 @@ function TriggerFields({
           }
           className={`${SELECT_CLASS} mt-1.5`}
         >
-          {TRIGGER_OPTIONS.map((option) => (
+          {triggerOptions.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>
@@ -632,15 +643,20 @@ function ActionFields({
   action,
   index,
   board,
+  restrictToBasic = false,
   onChange,
 }: {
   action: AutomationAction;
   index: number;
   board: Board;
+  restrictToBasic?: boolean;
   onChange: (action: AutomationAction) => void;
 }) {
   const n = index + 1;
   const lists = activeLists(board);
+  const actionOptions = restrictToBasic
+    ? ACTION_OPTIONS.filter((option) => BASIC_AUTOMATION_ACTIONS.has(option.value))
+    : ACTION_OPTIONS;
 
   return (
     <div className="grid gap-2 sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
@@ -655,7 +671,7 @@ function ActionFields({
         }
         className={SELECT_CLASS}
       >
-        {ACTION_OPTIONS.map((option) => (
+        {actionOptions.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>
@@ -840,6 +856,7 @@ export function AutomationPanel({
   board,
   now,
   readOnly = false,
+  canUseAdvanced = true,
   onClose,
   onChange,
 }: AutomationPanelProps) {
@@ -854,6 +871,8 @@ export function AutomationPanel({
 
   const rules = board.automation?.rules ?? [];
   const log = board.automation?.log ?? [];
+  const advancedLocked = !canUseAdvanced;
+  const restrictBuilder = advancedLocked && (draftIsNew || !draft || !isAdvancedAutomationRule(draft));
   const runsToday = runsLast24Hours(board.automation, undefined, now);
   const existingNames = useMemo(() => new Set(rules.map((rule) => rule.name)), [rules]);
 
@@ -897,6 +916,9 @@ export function AutomationPanel({
   const saveDraft = () => {
     if (!draft) return;
     const errors = validateAutomationRule(draft);
+    if (advancedLocked && draftIsNew && isAdvancedAutomationRule(draft)) {
+      errors.push('Advanced automation needs Pro or Team.');
+    }
     if (errors.length > 0) {
       setBuilderErrors(errors);
       return;
@@ -910,6 +932,7 @@ export function AutomationPanel({
   };
 
   const handleImport = () => {
+    if (advancedLocked) return;
     if (!importResult || !importResult.ok) return;
     const count = importResult.rules.length;
     onChange(
@@ -985,6 +1008,22 @@ export function AutomationPanel({
             </p>
           </div>
 
+          {advancedLocked ? (
+            <div
+              role="note"
+              data-testid="automation-upgrade-note"
+              className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-paper px-3.5 py-2.5 text-[12px] font-semibold leading-relaxed text-ink-soft"
+            >
+              <p>
+                Advanced automation needs Pro or Team. Free includes basic rules: one trigger, no
+                conditions, one action. Existing rules stay editable.
+              </p>
+              <a href="/billing" className="shrink-0 font-bold text-ember-strong underline">
+                See plans
+              </a>
+            </div>
+          ) : null}
+
           {view === 'list' ? (
             <>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
@@ -1019,18 +1058,25 @@ export function AutomationPanel({
                         <Plus size={15} aria-hidden="true" />
                         New rule
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setImportText('');
-                          setImportMode('merge');
-                          setView('import');
-                        }}
-                        className={SECONDARY_BUTTON}
-                      >
-                        <Upload size={14} aria-hidden="true" />
-                        Import
-                      </button>
+                      {advancedLocked ? (
+                        <a href="/billing" className={SECONDARY_BUTTON}>
+                          <Upload size={14} aria-hidden="true" />
+                          Import · Pro
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setImportText('');
+                            setImportMode('merge');
+                            setView('import');
+                          }}
+                          className={SECONDARY_BUTTON}
+                        >
+                          <Upload size={14} aria-hidden="true" />
+                          Import
+                        </button>
+                      )}
                     </>
                   ) : null}
                   <button
@@ -1068,18 +1114,28 @@ export function AutomationPanel({
                       {AUTOMATION_TEMPLATES.map((template) => {
                         const added = existingNames.has(template.name);
                         const reason = templateUnavailableReason(board, template.id);
-                        const disabled = readOnly || added || Boolean(reason);
+                        const locked = advancedLocked && templateIsAdvanced(template.id);
+                        const disabled = readOnly || added || Boolean(reason) || locked;
                         return (
                           <div
                             key={template.id}
                             className="flex h-full flex-col justify-between gap-3 rounded-2xl border border-line bg-paper p-3.5"
                           >
                             <div>
-                              <h4 className="text-[12.5px] font-bold leading-snug text-ink">
-                                {template.name}
-                              </h4>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h4 className="text-[12.5px] font-bold leading-snug text-ink">
+                                  {template.name}
+                                </h4>
+                                {locked ? (
+                                  <span className="rounded-full bg-ember-soft px-2 py-0.5 text-[10px] font-bold text-ember-strong">
+                                    Pro
+                                  </span>
+                                ) : null}
+                              </div>
                               <p className="mt-1 text-[11.5px] leading-relaxed text-muted">
-                                {reason ?? template.description}
+                                {locked
+                                  ? 'Advanced automation needs Pro or Team.'
+                                  : (reason ?? template.description)}
                               </p>
                             </div>
                             <button
@@ -1087,9 +1143,11 @@ export function AutomationPanel({
                               aria-label={`Add template ${template.name}`}
                               disabled={disabled}
                               title={
-                                added
-                                  ? 'This template rule is already on the board.'
-                                  : (reason ?? undefined)
+                                locked
+                                  ? 'Advanced automation needs Pro or Team.'
+                                  : added
+                                    ? 'This template rule is already on the board.'
+                                    : (reason ?? undefined)
                               }
                               onClick={() =>
                                 onChange(
@@ -1103,6 +1161,11 @@ export function AutomationPanel({
                                 <>
                                   <Check size={13} aria-hidden="true" />
                                   Added
+                                </>
+                              ) : locked ? (
+                                <>
+                                  <Lock size={13} aria-hidden="true" />
+                                  Pro
                                 </>
                               ) : (
                                 <>
@@ -1253,6 +1316,12 @@ export function AutomationPanel({
                                     <button
                                       type="button"
                                       aria-label={`Duplicate rule ${rule.name}`}
+                                      disabled={advancedLocked && isAdvancedAutomationRule(rule)}
+                                      title={
+                                        advancedLocked && isAdvancedAutomationRule(rule)
+                                          ? 'Advanced automation needs Pro or Team.'
+                                          : undefined
+                                      }
                                       onClick={() =>
                                         onChange(
                                           (state) =>
@@ -1430,6 +1499,7 @@ export function AutomationPanel({
                     <TriggerFields
                       trigger={draft.trigger}
                       board={board}
+                      restrictToBasic={restrictBuilder}
                       onChange={(trigger) =>
                         setDraft((current) => (current ? { ...current, trigger } : current))
                       }
@@ -1511,23 +1581,29 @@ export function AutomationPanel({
                       No conditions yet — this rule always matches.
                     </p>
                   )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDraft((current) =>
-                        current
-                          ? {
-                              ...current,
-                              conditions: [...current.conditions, defaultCondition('has_label')],
-                            }
-                          : current,
-                      )
-                    }
-                    className={`${SECONDARY_BUTTON} mt-3`}
-                  >
-                    <Plus size={14} aria-hidden="true" />
-                    Add condition
-                  </button>
+                  {restrictBuilder ? (
+                    <p className="mt-3 text-[11.5px] font-semibold text-muted">
+                      Conditions need Pro or Team.
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((current) =>
+                          current
+                            ? {
+                                ...current,
+                                conditions: [...current.conditions, defaultCondition('has_label')],
+                              }
+                            : current,
+                        )
+                      }
+                      className={`${SECONDARY_BUTTON} mt-3`}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      Add condition
+                    </button>
+                  )}
                 </section>
 
                 <section className="rounded-2xl border border-line bg-paper p-4">
@@ -1621,6 +1697,7 @@ export function AutomationPanel({
                               action={action}
                               index={index}
                               board={board}
+                              restrictToBasic={restrictBuilder}
                               onChange={(next) =>
                                 setDraft((current) =>
                                   current
@@ -1643,23 +1720,29 @@ export function AutomationPanel({
                       No actions yet. Add at least one action.
                     </p>
                   )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDraft((current) =>
-                        current
-                          ? {
-                              ...current,
-                              actions: [...current.actions, defaultAction('add_comment')],
-                            }
-                          : current,
-                      )
-                    }
-                    className={`${SECONDARY_BUTTON} mt-3`}
-                  >
-                    <Plus size={14} aria-hidden="true" />
-                    Add action
-                  </button>
+                  {!restrictBuilder || draft.actions.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((current) =>
+                          current
+                            ? {
+                                ...current,
+                                actions: [...current.actions, defaultAction('add_comment')],
+                              }
+                            : current,
+                        )
+                      }
+                      className={`${SECONDARY_BUTTON} mt-3`}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      Add action
+                    </button>
+                  ) : restrictBuilder ? (
+                    <p className="mt-3 text-[11.5px] font-semibold text-muted">
+                      One action per rule on Free. Multiple actions need Pro or Team.
+                    </p>
+                  ) : null}
                 </section>
 
                 <div className="rounded-2xl border border-line bg-canvas/60 px-4 py-3">
@@ -1701,7 +1784,7 @@ export function AutomationPanel({
             </div>
           ) : null}
 
-          {view === 'import' ? (
+          {view === 'import' && !advancedLocked ? (
             <div className="mt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <button type="button" onClick={closeBuilder} className={SECONDARY_BUTTON}>

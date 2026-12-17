@@ -161,7 +161,6 @@ type testSessionResp struct {
 		ID          string `json:"id"`
 		Plan        string `json:"plan"`
 		PlanName    string `json:"planName"`
-		Seats       int    `json:"seats"`
 		AmountCents int64  `json:"amountCents"`
 		Workspace   string `json:"workspace"`
 		SuccessURL  string `json:"successUrl"`
@@ -186,31 +185,33 @@ func periodEndTime(t *testing.T, raw string) time.Time {
 // ---------- plan table ----------
 
 func TestPlanTableIsExact(t *testing.T) {
-	if len(licensing.Plans) != 4 {
-		t.Fatalf("want 4 plans, got %d", len(licensing.Plans))
+	if len(licensing.Plans) != 3 {
+		t.Fatalf("want 3 plans, got %d", len(licensing.Plans))
 	}
 	cases := []struct {
-		id       string
-		cents    int
-		interval string
-		perSeat  bool
-		limit    int
-		avail    bool
+		id        string
+		cents     int
+		interval  string
+		hostedCap int
+		selfCap   int
+		avail     bool
 	}{
-		{"free", 0, "", false, 10, true},
-		{"pro", 3900, "year", false, 10, true},
-		{"team", 300, "month", true, 0, true},
-		{"business", 600, "month", true, 0, false},
+		{"free", 0, "", 3, 10, true},
+		{"pro", 3900, "year", 3, 10, true},
+		{"team", 3000, "month", 0, 0, true},
 	}
 	for _, tc := range cases {
 		plan, ok := licensing.PlanByID(tc.id)
 		if !ok {
 			t.Fatalf("plan %s missing", tc.id)
 		}
-		if plan.PriceCents != tc.cents || plan.Interval != tc.interval || plan.PerSeat != tc.perSeat ||
-			plan.ActiveUserLimit != tc.limit || plan.Available != tc.avail {
+		if plan.PriceCents != tc.cents || plan.Interval != tc.interval ||
+			plan.ActiveUserLimit != tc.hostedCap || plan.SelfHostedActiveUserLimit != tc.selfCap || plan.Available != tc.avail {
 			t.Fatalf("plan %s = %+v, want %+v", tc.id, plan, tc)
 		}
+	}
+	if _, ok := licensing.PlanByID("business"); ok {
+		t.Fatalf("business plan must not exist")
 	}
 }
 
@@ -581,47 +582,62 @@ func TestHostedPlanLimitsAndDowngrade(t *testing.T) {
 	signupResp := hostedSignup(t, admin, "admin@acme.test", "Admin", "Acme Team")
 	wsID := signupResp.Workspace.ID
 
-	// Free plan: $0, 10 active users.
+	// Free plan: $0, 3 active users hosted.
 	initial := billingOf(t, admin)
-	if initial.Plan.ID != "free" || initial.Plan.PriceCents != 0 || initial.Entitlements.Limit != 10 {
-		t.Fatalf("new workspace should be Free with limit 10: %+v", initial)
+	if initial.Plan.ID != "free" || initial.Plan.PriceCents != 0 || initial.Entitlements.Limit != 3 {
+		t.Fatalf("new workspace should be Free with limit 3: %+v", initial)
 	}
 	if initial.Subscription.Status != "active" || initial.Provider != "test" || !initial.TestMode || initial.Note != "" {
 		t.Fatalf("billing overview wrong: %+v", initial.Subscription)
 	}
-	if !initial.CanManage || len(initial.Invoices) != 0 {
-		t.Fatalf("new workspace billing page wrong: canManage=%v invoices=%d", initial.CanManage, len(initial.Invoices))
+	if !initial.CanManage || !initial.CanManagePro || len(initial.Invoices) != 0 {
+		t.Fatalf("new workspace billing page wrong: canManage=%v canManagePro=%v invoices=%d", initial.CanManage, initial.CanManagePro, len(initial.Invoices))
 	}
 
-	// Admin counts as active; add and sign in 9 more members to reach 10.
-	for i := 1; i <= 9; i++ {
+	// Admin counts as active; add and sign in 2 more members to reach 3.
+	for i := 1; i <= 2; i++ {
 		email := fmt.Sprintf("member%02d@acme.test", i)
 		env.addMember(admin, email, fmt.Sprintf("Member %02d", i), "Member")
 		env.client().login(email, "password123")
 	}
 	atLimit := billingOf(t, admin)
-	if atLimit.Entitlements.ActiveUsers != 10 || atLimit.Entitlements.Limit != 10 || !atLimit.Entitlements.OverLimit == false {
+	if atLimit.Entitlements.ActiveUsers != 3 || atLimit.Entitlements.Limit != 3 || atLimit.Entitlements.OverLimit {
 		t.Fatalf("active user count wrong at the free limit: %+v", atLimit.Entitlements)
 	}
-	// 11th active user is refused; a guest still fits.
+	// 4th active user is refused; a guest still fits.
 	admin.must("POST", "/api/admin/members", map[string]string{
-		"email": "member10@acme.test", "displayName": "Member Ten", "password": "password123", "role": "Member",
+		"email": "member03@acme.test", "displayName": "Member Three", "password": "password123", "role": "Member",
 	}, http.StatusForbidden)
-	admin.must("POST", "/api/admin/invites", map[string]string{"email": "member10@acme.test", "role": "Member"}, http.StatusForbidden)
+	admin.must("POST", "/api/admin/invites", map[string]string{"email": "member03@acme.test", "role": "Member"}, http.StatusForbidden)
 	admin.must("POST", "/api/admin/members", map[string]string{
 		"email": "guest@acme.test", "displayName": "Guest User", "password": "password123", "role": "Guest",
 	}, http.StatusCreated)
-	// Free plan blocks new automation rules, both on create and on update.
-	autoBoard := boardFixture("board-auto", "Automation board", "workspace")
-	autoBoard["automation"] = map[string]any{"rules": []any{map[string]any{"id": "rule-1", "name": "When done, move to Done"}}}
-	admin.must("POST", "/api/boards", map[string]any{"board": autoBoard}, http.StatusForbidden)
-	delete(autoBoard, "automation")
-	admin.must("POST", "/api/boards", map[string]any{"board": autoBoard}, http.StatusCreated)
+
+	basicRule := map[string]any{
+		"id": "rule-basic", "name": "Basic move",
+		"trigger": map[string]any{"type": "card_created"},
+		"actions": []any{map[string]any{"type": "move_to_list"}},
+	}
+	advancedRule := map[string]any{
+		"id": "rule-adv", "name": "Advanced rule",
+		"trigger":    map[string]any{"type": "card_created"},
+		"conditions": []any{map[string]any{"field": "priority", "op": "is", "value": "High"}},
+		"actions":    []any{map[string]any{"type": "move_to_list"}},
+	}
+	// Free includes basic automation but blocks advanced rules.
+	basicBoard := boardFixture("board-basic", "Basic board", "workspace")
+	basicBoard["automation"] = map[string]any{"rules": []any{basicRule}}
+	admin.must("POST", "/api/boards", map[string]any{"board": basicBoard}, http.StatusCreated)
+	advBoard := boardFixture("board-adv", "Advanced board", "workspace")
+	advBoard["automation"] = map[string]any{"rules": []any{advancedRule}}
+	admin.must("POST", "/api/boards", map[string]any{"board": advBoard}, http.StatusForbidden)
+	delete(advBoard, "automation")
+	admin.must("POST", "/api/boards", map[string]any{"board": advBoard}, http.StatusCreated)
 
 	// The workspace admin of another team cannot read this checkout session.
 	other := env.client()
 	hostedSignup(t, other, "other@beta.test", "Other", "Beta Team")
-	checkoutData := admin.must("POST", "/api/billing/checkout", map[string]any{"plan": "team", "seats": 12}, http.StatusOK)
+	checkoutData := admin.must("POST", "/api/billing/checkout", map[string]any{"plan": "team"}, http.StatusOK)
 	co := decode[checkoutResp](t, checkoutData)
 	if co.Provider != "test" || co.SessionID == "" || !strings.HasPrefix(co.URL, "https://app.kando.test/billing/test-checkout?session=") {
 		t.Fatalf("checkout response wrong: %+v", co)
@@ -629,12 +645,12 @@ func TestHostedPlanLimitsAndDowngrade(t *testing.T) {
 	other.must("GET", "/api/billing/test/session/"+co.SessionID, nil, http.StatusNotFound)
 	other.must("POST", "/api/billing/test/session/"+co.SessionID+"/complete", nil, http.StatusNotFound)
 
-	// Business is not on sale yet; free is not a checkout plan.
-	admin.must("POST", "/api/billing/checkout", map[string]any{"plan": "business", "seats": 5}, http.StatusBadRequest)
+	// Business is gone; free is not a checkout plan.
+	admin.must("POST", "/api/billing/checkout", map[string]any{"plan": "business"}, http.StatusBadRequest)
 	admin.must("POST", "/api/billing/checkout", map[string]any{"plan": "free"}, http.StatusBadRequest)
 
 	sess := decode[testSessionResp](t, admin.must("GET", "/api/billing/test/session/"+co.SessionID, nil, http.StatusOK))
-	if sess.Session.Plan != "team" || sess.Session.Seats != 12 || sess.Session.AmountCents != 3600 || sess.Session.Workspace != "Acme Team" {
+	if sess.Session.Plan != "team" || sess.Session.AmountCents != 3000 || sess.Session.Workspace != "Acme Team" {
 		t.Fatalf("test checkout session wrong: %+v", sess.Session)
 	}
 	// Complete the checkout. Clicking it twice must not create two invoices.
@@ -647,27 +663,27 @@ func TestHostedPlanLimitsAndDowngrade(t *testing.T) {
 	if team.Plan.ID != "team" || team.Subscription.Status != "active" || team.Entitlements.Plan != "team" || team.Entitlements.Limit != 0 {
 		t.Fatalf("Team upgrade not applied: %+v / %+v", team.Plan, team.Entitlements)
 	}
-	if team.Subscription.Seats != 12 || team.Subscription.CustomerID != billing.TestCustomerID(wsID) || team.Subscription.SubscriptionID != billing.TestSubscriptionID(wsID) {
+	if team.Subscription.CustomerID != billing.TestCustomerID(wsID) || team.Subscription.SubscriptionID != billing.TestSubscriptionID(wsID) {
 		t.Fatalf("Team subscription wrong: %+v", team.Subscription)
 	}
-	if len(team.Invoices) != 1 || team.Invoices[0].AmountCents != 3600 || team.Invoices[0].Status != "paid" || team.Invoices[0].Description != "Team plan" {
+	if len(team.Invoices) != 1 || team.Invoices[0].AmountCents != 3000 || team.Invoices[0].Status != "paid" || team.Invoices[0].Description != "Team plan" {
 		t.Fatalf("Team invoice wrong: %+v", team.Invoices)
 	}
-	if !team.Entitlements.HasFeature("automations") || !team.Entitlements.HasFeature("unlimited-users") {
+	if !team.Entitlements.HasFeature("advanced-automation") || !team.Entitlements.HasFeature("unlimited-users") {
 		t.Fatalf("Team features missing: %+v", team.Entitlements.Features)
 	}
 	wantEnd := env.clock.Now().AddDate(0, 1, 0)
 	if got := periodEndTime(t, team.Subscription.CurrentPeriodEnd); !got.Equal(wantEnd) {
 		t.Fatalf("Team period end = %s, want %s", got, wantEnd)
 	}
-	// Team allows the 11th active user and automation rules.
-	env.addMember(admin, "member10@acme.test", "Member Ten", "Member")
-	env.client().login("member10@acme.test", "password123")
-	autoBoard["automation"] = map[string]any{"rules": []any{map[string]any{"id": "rule-1", "name": "When done, move to Done"}}}
-	admin.must("PUT", "/api/boards/board-auto", map[string]any{"board": autoBoard, "baseRevision": 1}, http.StatusOK)
+	// Team allows the 4th active user and advanced rules.
+	env.addMember(admin, "member03@acme.test", "Member Three", "Member")
+	env.client().login("member03@acme.test", "password123")
+	advBoard["automation"] = map[string]any{"rules": []any{advancedRule}}
+	admin.must("PUT", "/api/boards/board-adv", map[string]any{"board": advBoard, "baseRevision": 1}, http.StatusOK)
 	over := billingOf(t, admin)
-	if over.Entitlements.ActiveUsers != 11 || over.Entitlements.Limit != 0 || over.Entitlements.OverLimit {
-		t.Fatalf("Team should allow 11 active users with no limit: %+v", over.Entitlements)
+	if over.Entitlements.ActiveUsers != 4 || over.Entitlements.Limit != 0 || over.Entitlements.OverLimit {
+		t.Fatalf("Team should allow 4 active users with no limit: %+v", over.Entitlements)
 	}
 
 	// Cancel: data stays, the workspace falls back to Free limits.
@@ -683,132 +699,187 @@ func TestHostedPlanLimitsAndDowngrade(t *testing.T) {
 	if afterCancel.Subscription.Status != "canceled" || afterCancel.Subscription.Plan != "team" {
 		t.Fatalf("subscription should record the canceled Team plan: %+v", afterCancel.Subscription)
 	}
-	if afterCancel.Entitlements.Limit != 10 || afterCancel.Entitlements.ActiveUsers != 11 || !afterCancel.Entitlements.OverLimit {
+	if afterCancel.Entitlements.Limit != 3 || afterCancel.Entitlements.ActiveUsers != 4 || !afterCancel.Entitlements.OverLimit {
 		t.Fatalf("canceled workspace should be over the Free limit: %+v", afterCancel.Entitlements)
 	}
-	if !strings.Contains(afterCancel.Entitlements.Notice, "ended") || !strings.Contains(afterCancel.Entitlements.Notice, "11 active users") {
+	if !strings.Contains(afterCancel.Entitlements.Notice, "ended") || !strings.Contains(afterCancel.Entitlements.Notice, "4 active users") {
 		t.Fatalf("canceled notice wrong: %q", afterCancel.Entitlements.Notice)
 	}
-	// Nothing is locked or deleted: the automation board and all members remain.
+	// Nothing is locked or deleted: the advanced board and all members remain.
 	still := decode[struct {
 		Board map[string]any `json:"board"`
-	}](t, admin.must("GET", "/api/boards/board-auto", nil, http.StatusOK))
+	}](t, admin.must("GET", "/api/boards/board-adv", nil, http.StatusOK))
 	if still.Board["automation"] == nil {
 		t.Fatalf("automation rules were lost on downgrade")
 	}
 	syncAfter := admin.sync()
-	if len(syncAfter.State.Boards) != 1 {
+	if len(syncAfter.State.Boards) != 2 {
 		t.Fatalf("boards disappeared after downgrade: %d", len(syncAfter.State.Boards))
 	}
-	// Existing automation rules can be kept while editing another field.
-	kept := boardFixture("board-auto", "Automation board (renamed)", "workspace")
-	kept["automation"] = map[string]any{"rules": []any{map[string]any{"id": "rule-1", "name": "When done, move to Done"}}}
-	admin.must("PUT", "/api/boards/board-auto", map[string]any{"board": kept, "baseRevision": 1}, http.StatusOK)
-	// A new rule is blocked, and no new seats are allowed.
-	added := boardFixture("board-auto", "Automation board (renamed)", "workspace")
-	added["automation"] = map[string]any{"rules": []any{
-		map[string]any{"id": "rule-1", "name": "When done, move to Done"},
-		map[string]any{"id": "rule-2", "name": "New paid rule"},
-	}}
-	admin.must("PUT", "/api/boards/board-auto", map[string]any{"board": added, "baseRevision": 2}, http.StatusForbidden)
+	// Existing advanced rules can be kept while editing another field.
+	kept := cloneMap(t, advBoard)
+	kept["title"] = "Advanced board (renamed)"
+	admin.must("PUT", "/api/boards/board-adv", map[string]any{"board": kept, "baseRevision": 1}, http.StatusOK)
+	// A new advanced rule is blocked, but a new basic rule is allowed.
+	added := cloneMap(t, kept)
+	added["automation"] = map[string]any{"rules": []any{advancedRule, map[string]any{
+		"id": "rule-adv-2", "name": "New paid rule",
+		"trigger":    map[string]any{"type": "card_created"},
+		"conditions": []any{map[string]any{"field": "priority", "op": "is", "value": "Low"}},
+		"actions":    []any{map[string]any{"type": "move_to_list"}},
+	}}}
+	admin.must("PUT", "/api/boards/board-adv", map[string]any{"board": added, "baseRevision": 2}, http.StatusForbidden)
+	basicAdded := cloneMap(t, basicBoard)
+	basicAdded["automation"] = map[string]any{"rules": []any{basicRule, map[string]any{
+		"id": "rule-basic-2", "name": "Second basic rule",
+		"trigger": map[string]any{"type": "card_created"},
+		"actions": []any{map[string]any{"type": "add_label"}},
+	}}}
+	admin.must("PUT", "/api/boards/board-basic", map[string]any{"board": basicAdded, "baseRevision": 1}, http.StatusOK)
+	// No new seat is allowed while over the Free limit.
 	admin.must("POST", "/api/admin/members", map[string]string{
-		"email": "member11@acme.test", "displayName": "Member Eleven", "password": "password123", "role": "Member",
+		"email": "member04@acme.test", "displayName": "Member Four", "password": "password123", "role": "Member",
 	}, http.StatusForbidden)
 	// Existing active members can still sign in while over the limit.
 	member := env.client()
-	member.login("member01@acme.test", "password123")
+	memberAuth := member.login("member01@acme.test", "password123")
 
-	// Upgrade to Pro yearly: flat price, automations included, yearly period.
-	proCheckout := decode[checkoutResp](t, admin.must("POST", "/api/billing/checkout", map[string]any{"plan": "pro"}, http.StatusOK))
-	proSess := decode[testSessionResp](t, admin.must("GET", "/api/billing/test/session/"+proCheckout.SessionID, nil, http.StatusOK))
-	if proSess.Session.Plan != "pro" || proSess.Session.Seats != 1 || proSess.Session.AmountCents != 3900 {
+	// Pro is per person: a member buys Pro, the workspace stays Free and the cap stays 3.
+	member.must("POST", "/api/billing/checkout", map[string]any{"plan": "team"}, http.StatusForbidden)
+	member.must("POST", "/api/billing/portal", nil, http.StatusForbidden)
+	member.must("POST", "/api/billing/cancel", nil, http.StatusForbidden)
+	proCheckout := decode[checkoutResp](t, member.must("POST", "/api/billing/checkout", map[string]any{"plan": "pro"}, http.StatusOK))
+	admin.must("GET", "/api/billing/test/session/"+proCheckout.SessionID, nil, http.StatusNotFound)
+	proSess := decode[testSessionResp](t, member.must("GET", "/api/billing/test/session/"+proCheckout.SessionID, nil, http.StatusOK))
+	if proSess.Session.Plan != "pro" || proSess.Session.AmountCents != 3900 {
 		t.Fatalf("Pro test session wrong: %+v", proSess.Session)
 	}
-	admin.must("POST", "/api/billing/test/session/"+proCheckout.SessionID+"/complete", nil, http.StatusOK)
-	pro := billingOf(t, admin)
-	if pro.Plan.ID != "pro" || pro.Subscription.Status != "active" || pro.Entitlements.Limit != 10 || !pro.Entitlements.HasFeature("automations") {
-		t.Fatalf("Pro upgrade wrong: %+v / %+v", pro.Plan, pro.Entitlements)
+	member.must("POST", "/api/billing/test/session/"+proCheckout.SessionID+"/complete", nil, http.StatusOK)
+	pro := billingOf(t, member)
+	if pro.Plan.ID != "free" || pro.UserSubscription.Plan != "pro" || pro.UserSubscription.Status != "active" ||
+		!pro.Entitlements.ProActive || pro.Entitlements.Limit != 3 || pro.Entitlements.ActiveUsers != 4 || !pro.Entitlements.OverLimit ||
+		!pro.Entitlements.HasFeature("advanced-automation") {
+		t.Fatalf("Pro upgrade wrong: %+v / %+v / %+v", pro.Plan, pro.UserSubscription, pro.Entitlements)
 	}
-	proEnd := periodEndTime(t, pro.Subscription.CurrentPeriodEnd)
+	proEnd := periodEndTime(t, pro.UserSubscription.CurrentPeriodEnd)
 	if want := env.clock.Now().AddDate(1, 0, 0); !proEnd.Equal(want) {
 		t.Fatalf("Pro period end = %s, want %s", proEnd, want)
 	}
-	if len(pro.Invoices) != 2 || pro.Invoices[0].AmountCents != 3900 && pro.Invoices[1].AmountCents != 3900 {
-		t.Fatalf("Pro invoice missing: %+v", pro.Invoices)
+	// The admin is still Free and does not get the member's Pro features.
+	adminView := billingOf(t, admin)
+	if adminView.Plan.ID != "free" || adminView.UserSubscription.Plan != "free" || adminView.Entitlements.ProActive ||
+		adminView.Entitlements.HasFeature("advanced-automation") || adminView.Entitlements.Limit != 3 || !adminView.Entitlements.OverLimit {
+		t.Fatalf("Pro leaked to the admin: %+v / %+v", adminView.UserSubscription, adminView.Entitlements)
 	}
-	// Adding a new rule works on Pro.
-	admin.must("PUT", "/api/boards/board-auto", map[string]any{"board": added, "baseRevision": 2}, http.StatusOK)
+	// Pro does not raise the workspace cap: the 5th active user is still refused.
+	admin.must("POST", "/api/admin/members", map[string]string{
+		"email": "member04@acme.test", "displayName": "Member Four", "password": "password123", "role": "Member",
+	}, http.StatusForbidden)
 
-	// Renewal extends the period by one year and records a paid invoice.
+	// Pro renewal, failed payment and recovery work for the member.
+	member.must("POST", "/api/billing/test/renew", map[string]any{"scope": "pro"}, http.StatusOK)
+	renewedPro := billingOf(t, member)
+	if got, want := periodEndTime(t, renewedPro.UserSubscription.CurrentPeriodEnd), proEnd.AddDate(1, 0, 0); !got.Equal(want) {
+		t.Fatalf("Pro renewal period end = %s, want %s", got, want)
+	}
+	if renewedPro.UserSubscription.Status != "active" || len(renewedPro.Invoices) != 3 {
+		t.Fatalf("Pro renewal wrong: %+v invoices=%d", renewedPro.UserSubscription, len(renewedPro.Invoices))
+	}
+	member.must("POST", "/api/billing/test/fail", map[string]any{"scope": "pro"}, http.StatusOK)
+	failedPro := billingOf(t, member)
+	if failedPro.UserSubscription.Status != "past_due" || !failedPro.Entitlements.ProActive ||
+		!strings.Contains(failedPro.Entitlements.Notice, "last payment did not go through") || len(failedPro.Invoices) != 4 {
+		t.Fatalf("Pro past_due wrong: %+v / %+v invoices=%d", failedPro.UserSubscription, failedPro.Entitlements, len(failedPro.Invoices))
+	}
+	member.must("POST", "/api/billing/test/renew", map[string]any{"scope": "pro"}, http.StatusOK)
+	recoveredPro := billingOf(t, member)
+	if recoveredPro.UserSubscription.Status != "active" || strings.Contains(recoveredPro.Entitlements.Notice, "last payment did not go through") || len(recoveredPro.Invoices) != 5 {
+		t.Fatalf("Pro recovery wrong: %+v %q invoices=%d", recoveredPro.UserSubscription, recoveredPro.Entitlements.Notice, len(recoveredPro.Invoices))
+	}
+	// The admin cannot cancel the member's Pro plan.
+	admin.must("POST", "/api/billing/cancel", map[string]any{"scope": "pro"}, http.StatusBadRequest)
+
+	// Admin upgrades the workspace to Team: flat $30/month, unlimited active users.
+	teamCheckout := decode[checkoutResp](t, admin.must("POST", "/api/billing/checkout", map[string]any{"plan": "team"}, http.StatusOK))
+	teamSess := decode[testSessionResp](t, admin.must("GET", "/api/billing/test/session/"+teamCheckout.SessionID, nil, http.StatusOK))
+	if teamSess.Session.Plan != "team" || teamSess.Session.AmountCents != 3000 {
+		t.Fatalf("Team test session wrong: %+v", teamSess.Session)
+	}
+	admin.must("POST", "/api/billing/test/session/"+teamCheckout.SessionID+"/complete", nil, http.StatusOK)
+	team2 := billingOf(t, admin)
+	if team2.Plan.ID != "team" || team2.Entitlements.Limit != 0 || team2.Entitlements.ActiveUsers != 4 || team2.Entitlements.OverLimit ||
+		!team2.Entitlements.HasFeature("advanced-automation") {
+		t.Fatalf("Team upgrade wrong: %+v / %+v", team2.Plan, team2.Entitlements)
+	}
+	teamEnd := periodEndTime(t, team2.Subscription.CurrentPeriodEnd)
+	if want := env.clock.Now().AddDate(0, 1, 0); !teamEnd.Equal(want) {
+		t.Fatalf("Team period end = %s, want %s", teamEnd, want)
+	}
 	admin.must("POST", "/api/billing/test/renew", nil, http.StatusOK)
-	renewed := billingOf(t, admin)
-	if got, want := periodEndTime(t, renewed.Subscription.CurrentPeriodEnd), proEnd.AddDate(1, 0, 0); !got.Equal(want) {
-		t.Fatalf("renewal period end = %s, want %s", got, want)
+	renewedTeam := billingOf(t, admin)
+	if got, want := periodEndTime(t, renewedTeam.Subscription.CurrentPeriodEnd), teamEnd.AddDate(0, 1, 0); !got.Equal(want) {
+		t.Fatalf("Team renewal period end = %s, want %s", got, want)
 	}
-	if len(renewed.Invoices) != 3 || renewed.Subscription.Status != "active" {
-		t.Fatalf("renewal invoice/status wrong: %d %s", len(renewed.Invoices), renewed.Subscription.Status)
-	}
-	// Failed payment: past_due keeps the plan as grace with a notice.
 	admin.must("POST", "/api/billing/test/fail", nil, http.StatusOK)
-	failed := billingOf(t, admin)
-	if failed.Subscription.Status != "past_due" || failed.Entitlements.Plan != "pro" || !strings.Contains(failed.Entitlements.Notice, "last payment did not go through") {
-		t.Fatalf("past_due handling wrong: %+v / %+v", failed.Subscription, failed.Entitlements)
+	failedTeam := billingOf(t, admin)
+	if failedTeam.Subscription.Status != "past_due" || failedTeam.Entitlements.Plan != "team" || !strings.Contains(failedTeam.Entitlements.Notice, "last payment did not go through") {
+		t.Fatalf("Team past_due wrong: %+v / %+v", failedTeam.Subscription, failedTeam.Entitlements)
 	}
-	if len(failed.Invoices) != 4 {
-		t.Fatalf("failed payment should add an open invoice: %d", len(failed.Invoices))
-	}
-	// Paying again clears past_due and extends the period.
 	admin.must("POST", "/api/billing/test/renew", nil, http.StatusOK)
-	recovered := billingOf(t, admin)
-	if recovered.Subscription.Status != "active" || strings.Contains(recovered.Entitlements.Notice, "last payment did not go through") || len(recovered.Invoices) != 5 {
-		t.Fatalf("recovery after past_due wrong: %+v %q invoices=%d", recovered.Subscription, recovered.Entitlements.Notice, len(recovered.Invoices))
+	recoveredTeam := billingOf(t, admin)
+	if recoveredTeam.Subscription.Status != "active" || strings.Contains(recoveredTeam.Entitlements.Notice, "last payment did not go through") {
+		t.Fatalf("Team recovery wrong: %+v %q", recoveredTeam.Subscription, recoveredTeam.Entitlements.Notice)
 	}
-	// Pro is limited to 10 active users, so 11 active users still shows the limit notice.
-	if !recovered.Entitlements.OverLimit || !strings.Contains(recovered.Entitlements.Notice, "11 active users") {
-		t.Fatalf("Pro over-limit notice wrong: %+v", recovered.Entitlements)
+	admin.must("POST", "/api/billing/test/cancel", nil, http.StatusOK)
+	canceledTeam := billingOf(t, admin)
+	if canceledTeam.Plan.ID != "free" || canceledTeam.Entitlements.Limit != 3 || canceledTeam.Entitlements.ActiveUsers != 4 || !canceledTeam.Entitlements.OverLimit ||
+		!strings.Contains(canceledTeam.Entitlements.Notice, "ended") {
+		t.Fatalf("Team cancel wrong: %+v / %+v", canceledTeam.Plan, canceledTeam.Entitlements)
 	}
-	// Portal and test actions need an Admin; a member gets 403.
-	member.must("POST", "/api/billing/checkout", map[string]any{"plan": "team", "seats": 2}, http.StatusForbidden)
-	member.must("POST", "/api/billing/portal", nil, http.StatusForbidden)
-	member.must("POST", "/api/billing/cancel", nil, http.StatusForbidden)
-	member.must("POST", "/api/billing/test/renew", nil, http.StatusForbidden)
+	// The member's Pro plan survives the workspace Team cancellation.
+	memberAfter := billingOf(t, member)
+	if memberAfter.UserSubscription.Plan != "pro" || !memberAfter.Entitlements.ProActive || memberAfter.Entitlements.Limit != 3 || !memberAfter.Entitlements.OverLimit {
+		t.Fatalf("member Pro after Team cancel wrong: %+v / %+v", memberAfter.UserSubscription, memberAfter.Entitlements)
+	}
 	// No test checkout session exists for a second workspace, and no cross-workspace cancel.
 	other.must("POST", "/api/billing/test/cancel", nil, http.StatusBadRequest)
 
 	// Emails went out through the layer and were stored in the outbox.
 	tpl := env.outboxTemplates()
-	if tpl["payment_succeeded"] < 4 || tpl["payment_failed"] != 1 || tpl["plan_cancelled"] != 1 {
+	if tpl["payment_succeeded"] < 7 || tpl["payment_failed"] != 2 || tpl["plan_cancelled"] != 2 {
 		t.Fatalf("billing emails missing: %+v", tpl)
 	}
 	if tpl["verify_signup"] < 2 || tpl["welcome"] < 2 || tpl["invite"] != 0 {
 		t.Fatalf("signup emails missing: %+v", tpl)
 	}
-	// Verify one payment email names the plan and workspace.
-	foundPaid := false
+	foundProPaid, foundTeamPaid := false, false
 	for _, msg := range env.capturedEmails() {
-		if msg.To == "admin@acme.test" && strings.Contains(msg.Subject, "Payment received") && strings.Contains(msg.Text, "Pro") && strings.Contains(msg.Text, "Acme Team") {
-			foundPaid = true
+		if msg.To == "member01@acme.test" && strings.Contains(msg.Subject, "Payment received") && strings.Contains(msg.Text, "Pro") && strings.Contains(msg.Text, "Acme Team") {
+			foundProPaid = true
+		}
+		if msg.To == "admin@acme.test" && strings.Contains(msg.Subject, "Payment received") && strings.Contains(msg.Text, "Team") && strings.Contains(msg.Text, "Acme Team") {
+			foundTeamPaid = true
 		}
 	}
-	if !foundPaid {
-		t.Fatalf("payment succeeded email to the admin is missing")
+	if !foundProPaid || !foundTeamPaid {
+		t.Fatalf("payment emails missing: pro=%v team=%v", foundProPaid, foundTeamPaid)
 	}
 
 	// Billing events are idempotent: replaying an event id is a no-op.
-	beforeEvents := len(recovered.Invoices)
+	beforeEvents := len(billingOf(t, member).Invoices)
 	wp, _, err := env.srv.planFor(context.Background(), wsID)
 	if err != nil {
 		t.Fatalf("planFor: %v", err)
 	}
 	dupEvent := billing.Event{
 		ID: "test_checkout_" + proCheckout.SessionID, Type: "checkout.session.completed",
-		WorkspaceID: wsID, PlanID: "pro", Seats: 1,
+		WorkspaceID: wsID, UserID: memberAuth.User.ID, PlanID: "pro",
 		Invoice: &billing.Invoice{ID: "inv_should_not_exist", AmountCents: 3900, Currency: "usd", Status: "paid"},
 	}
 	if err := env.srv.handleBillingEvent(context.Background(), dupEvent); err != nil {
 		t.Fatalf("replay event: %v", err)
 	}
-	if again := billingOf(t, admin); len(again.Invoices) != beforeEvents || again.Plan.ID != "pro" || wp.WorkspaceID != wsID {
+	if again := billingOf(t, member); len(again.Invoices) != beforeEvents || again.UserSubscription.Plan != "pro" || wp.WorkspaceID != wsID {
 		t.Fatalf("replayed event changed state: invoices %d -> %d", beforeEvents, len(again.Invoices))
 	}
 }
@@ -856,7 +927,7 @@ func TestWebhookSignatureAndIdempotency(t *testing.T) {
 			"id": id, "type": "checkout.session.completed",
 			"data": map[string]any{"object": map[string]any{
 				"id": "cs_live_1", "customer": "cus_live_1", "subscription": "sub_live_1",
-				"metadata": map[string]any{"workspace_id": wsID, "plan": "team", "seats": 3},
+				"metadata": map[string]any{"workspace_id": wsID, "plan": "team"},
 			}},
 		})
 	}
@@ -875,9 +946,9 @@ func TestWebhookSignatureAndIdempotency(t *testing.T) {
 	if status, _ := post(payload, stripeSignature(payload, webhookSecret, now.Add(-10*time.Minute))); status != http.StatusBadRequest {
 		t.Fatalf("stale signature: status %d, want 400", status)
 	}
-	tampered := bytes.Replace(payload, []byte(`"seats":3`), []byte(`"seats":999`), 1)
+	tampered := bytes.Replace(payload, []byte(`"plan":"team"`), []byte(`"plan":"pro"`), 1)
 	if bytes.Equal(tampered, payload) {
-		t.Fatalf("test payload has no seats field to tamper with: %s", payload)
+		t.Fatalf("test payload has no plan field to tamper with: %s", payload)
 	}
 	if status, _ := post(tampered, stripeSignature(payload, webhookSecret, now)); status != http.StatusBadRequest {
 		t.Fatalf("tampered payload: status %d, want 400", status)
@@ -891,7 +962,7 @@ func TestWebhookSignatureAndIdempotency(t *testing.T) {
 		t.Fatalf("valid webhook: status %d body %s", status, body)
 	}
 	team := billingOf(t, admin)
-	if team.Plan.ID != "team" || team.Subscription.Status != "active" || team.Subscription.Seats != 3 ||
+	if team.Plan.ID != "team" || team.Subscription.Status != "active" ||
 		team.Subscription.CustomerID != "cus_live_1" || team.Subscription.SubscriptionID != "sub_live_1" {
 		t.Fatalf("webhook checkout not applied: %+v / %+v", team.Plan, team.Subscription)
 	}
@@ -906,7 +977,7 @@ func TestWebhookSignatureAndIdempotency(t *testing.T) {
 	if status, _ := post(payload, stripeSignature(payload, webhookSecret, now)); status != http.StatusOK {
 		t.Fatalf("replayed webhook should answer 200")
 	}
-	if again := billingOf(t, admin); len(again.Invoices) != 0 || again.Subscription.Seats != 3 {
+	if again := billingOf(t, admin); len(again.Invoices) != 0 || again.Subscription.Status != "active" {
 		t.Fatalf("replayed webhook changed state")
 	}
 
@@ -917,7 +988,7 @@ func TestWebhookSignatureAndIdempotency(t *testing.T) {
 		"id": "evt_invoice_paid_1", "type": "invoice.paid",
 		"data": map[string]any{"object": map[string]any{
 			"id": "in_live_1", "customer": "cus_live_1", "subscription": "sub_live_1",
-			"amount_paid": 900, "currency": "usd", "status": "paid", "number": "INV-001",
+			"amount_paid": 3000, "currency": "usd", "status": "paid", "number": "INV-001",
 			"description": "Team plan", "created": now.Unix(), "period_start": now.Unix(), "period_end": base.Unix(),
 			"lines": map[string]any{"data": []any{map[string]any{"price": map[string]any{"id": "price_team"}}}},
 		}},
@@ -926,7 +997,7 @@ func TestWebhookSignatureAndIdempotency(t *testing.T) {
 		t.Fatalf("invoice.paid: status %d body %s", status, body)
 	}
 	paid := billingOf(t, admin)
-	if len(paid.Invoices) != 1 || paid.Invoices[0].AmountCents != 900 || paid.Invoices[0].Status != "paid" || paid.Invoices[0].Number != "INV-001" {
+	if len(paid.Invoices) != 1 || paid.Invoices[0].AmountCents != 3000 || paid.Invoices[0].Status != "paid" || paid.Invoices[0].Number != "INV-001" {
 		t.Fatalf("invoice not recorded: %+v", paid.Invoices)
 	}
 	if got, want := periodEndTime(t, paid.Subscription.CurrentPeriodEnd), base.AddDate(0, 1, 0); !got.Equal(want) {
@@ -948,7 +1019,7 @@ func TestWebhookSignatureAndIdempotency(t *testing.T) {
 		"id": "evt_invoice_failed_1", "type": "invoice.payment_failed",
 		"data": map[string]any{"object": map[string]any{
 			"id": "in_live_2", "customer": "cus_live_1", "subscription": "sub_live_1",
-			"amount_due": 900, "currency": "usd", "status": "open", "number": "INV-002",
+			"amount_due": 3000, "currency": "usd", "status": "open", "number": "INV-002",
 			"description": "Team plan", "created": now.Unix(),
 		}},
 	})
@@ -964,7 +1035,7 @@ func TestWebhookSignatureAndIdempotency(t *testing.T) {
 	}
 	failedSeen := false
 	for _, inv := range pastDue.Invoices {
-		if inv.ID == "in_live_2" && inv.Status == "open" && inv.AmountCents == 900 {
+		if inv.ID == "in_live_2" && inv.Status == "open" && inv.AmountCents == 3000 {
 			failedSeen = true
 		}
 	}
@@ -975,7 +1046,7 @@ func TestWebhookSignatureAndIdempotency(t *testing.T) {
 		t.Fatalf("payment_failed email missing: %+v", env.outboxTemplates())
 	}
 
-	// Subscription update: seat count and period end follow Stripe.
+	// Subscription update: status, cancel flag and period end follow Stripe.
 	newEnd := base.AddDate(0, 1, 0).AddDate(0, 2, 0)
 	subUpdated := mustJSON(t, map[string]any{
 		"id": "evt_sub_updated_1", "type": "customer.subscription.updated",
@@ -990,7 +1061,7 @@ func TestWebhookSignatureAndIdempotency(t *testing.T) {
 		t.Fatalf("subscription.updated: status %d body %s", status, body)
 	}
 	updated := billingOf(t, admin)
-	if updated.Subscription.Status != "active" || updated.Subscription.Seats != 7 || !updated.Subscription.CancelAtPeriodEnd ||
+	if updated.Subscription.Status != "active" || !updated.Subscription.CancelAtPeriodEnd ||
 		!periodEndTime(t, updated.Subscription.CurrentPeriodEnd).Equal(newEnd) {
 		t.Fatalf("subscription.updated not applied: %+v", updated.Subscription)
 	}
@@ -1032,20 +1103,65 @@ func TestWebhookSignatureAndIdempotency(t *testing.T) {
 	admin.must("GET", "/api/admin/overview", nil, http.StatusOK)
 	admin.must("GET", "/api/sync", nil, http.StatusOK)
 
-	// Webhook also works when the event is matched by customer or subscription id.
-	restore := mustJSON(t, map[string]any{
-		"id": "evt_restore_by_customer", "type": "checkout.session.completed",
+	// Pro is per person: a member's Pro checkout webhook adds Pro features for
+	// that member only and never changes the workspace plan or cap.
+	env.addMember(admin, "pro@acme.test", "Pro Member", "Member")
+	proMember := env.client()
+	proAuth := proMember.login("pro@acme.test", "password123")
+	proCheckout := mustJSON(t, map[string]any{
+		"id": "evt_pro_checkout", "type": "checkout.session.completed",
 		"data": map[string]any{"object": map[string]any{
-			"id": "cs_live_2", "customer": "cus_live_1", "subscription": "sub_live_1",
-			"metadata": map[string]any{"plan": "pro", "seats": 1},
+			"id": "cs_pro_1", "customer": "cus_pro_1", "subscription": "sub_pro_1",
+			"metadata": map[string]any{"workspace_id": wsID, "plan": "pro", "user_id": proAuth.User.ID},
 		}},
 	})
-	if status, body := post(restore, stripeSignature(restore, webhookSecret, now)); status != http.StatusOK {
-		t.Fatalf("customer-matched checkout: status %d body %s", status, body)
+	if status, body := post(proCheckout, stripeSignature(proCheckout, webhookSecret, now)); status != http.StatusOK {
+		t.Fatalf("pro checkout webhook: status %d body %s", status, body)
 	}
-	restored := billingOf(t, admin)
-	if restored.Plan.ID != "pro" || restored.Subscription.Status != "active" || restored.Entitlements.Limit != 10 {
-		t.Fatalf("customer-matched checkout not applied: %+v / %+v", restored.Plan, restored.Subscription)
+	proView := billingOf(t, proMember)
+	if proView.Plan.ID != "free" || proView.UserSubscription.Plan != "pro" || !proView.Entitlements.ProActive || proView.Entitlements.Limit != 3 ||
+		!proView.Entitlements.HasFeature("advanced-automation") {
+		t.Fatalf("pro webhook not applied: %+v / %+v / %+v", proView.Plan, proView.UserSubscription, proView.Entitlements)
+	}
+	proBase := periodEndTime(t, proView.UserSubscription.CurrentPeriodEnd)
+	adminView := billingOf(t, admin)
+	if adminView.Plan.ID != "free" || adminView.Entitlements.ProActive || adminView.Entitlements.HasFeature("advanced-automation") {
+		t.Fatalf("pro webhook leaked to the admin: %+v / %+v", adminView.Plan, adminView.Entitlements)
+	}
+	// Pro invoice.paid is matched by customer/subscription id and extends one year.
+	proInvoice := mustJSON(t, map[string]any{
+		"id": "evt_pro_invoice", "type": "invoice.paid",
+		"data": map[string]any{"object": map[string]any{
+			"id": "in_pro_1", "customer": "cus_pro_1", "subscription": "sub_pro_1",
+			"amount_paid": 3900, "currency": "usd", "status": "paid", "number": "PRO-001",
+			"description": "Pro plan", "created": now.Unix(),
+			"lines": map[string]any{"data": []any{map[string]any{"price": map[string]any{"id": "price_pro"}}}},
+		}},
+	})
+	if status, body := post(proInvoice, stripeSignature(proInvoice, webhookSecret, now)); status != http.StatusOK {
+		t.Fatalf("pro invoice.paid: status %d body %s", status, body)
+	}
+	proPaid := billingOf(t, proMember)
+	if proPaid.UserSubscription.Status != "active" || !proPaid.Entitlements.ProActive || proPaid.Entitlements.Limit != 3 {
+		t.Fatalf("pro invoice not applied: %+v / %+v", proPaid.UserSubscription, proPaid.Entitlements)
+	}
+	if got, want := periodEndTime(t, proPaid.UserSubscription.CurrentPeriodEnd), proBase.AddDate(1, 0, 0); !got.Equal(want) {
+		t.Fatalf("pro period end = %s, want %s", got, want)
+	}
+	// Pro cancellation stops Pro features for that member only.
+	proDeleted := mustJSON(t, map[string]any{
+		"id": "evt_pro_deleted", "type": "customer.subscription.deleted",
+		"data": map[string]any{"object": map[string]any{
+			"id": "sub_pro_1", "customer": "cus_pro_1", "status": "canceled",
+			"metadata": map[string]any{"workspace_id": wsID, "plan": "pro", "user_id": proAuth.User.ID},
+		}},
+	})
+	if status, body := post(proDeleted, stripeSignature(proDeleted, webhookSecret, now)); status != http.StatusOK {
+		t.Fatalf("pro subscription.deleted: status %d body %s", status, body)
+	}
+	proCanceled := billingOf(t, proMember)
+	if proCanceled.UserSubscription.Status != "canceled" || proCanceled.Entitlements.ProActive || proCanceled.Entitlements.Limit != 3 {
+		t.Fatalf("pro cancel not applied: %+v / %+v", proCanceled.UserSubscription, proCanceled.Entitlements)
 	}
 }
 
@@ -1077,7 +1193,7 @@ func TestBillingMissingKeysFallsBackToTestProvider(t *testing.T) {
 		Plans []licensing.Plan `json:"plans"`
 		Note  string           `json:"note"`
 	}](t, client.must("GET", "/api/plans", nil, http.StatusOK))
-	if len(plans.Plans) != 4 || plans.Note == "" {
+	if len(plans.Plans) != 3 || plans.Note == "" {
 		t.Fatalf("public plans wrong: %+v", plans)
 	}
 }
@@ -1134,8 +1250,8 @@ func TestStripeProviderHTTPFlow(t *testing.T) {
 	signupResp := hostedSignup(t, admin, "admin@acme.test", "Admin", "Acme Team")
 	wsID := signupResp.Workspace.ID
 
-	// Team monthly per seat: quantity is the seat count.
-	co := decode[checkoutResp](t, admin.must("POST", "/api/billing/checkout", map[string]any{"plan": "team", "seats": 4}, http.StatusOK))
+	// Team is one flat monthly price per workspace: no quantity, no seats.
+	co := decode[checkoutResp](t, admin.must("POST", "/api/billing/checkout", map[string]any{"plan": "team"}, http.StatusOK))
 	if co.Provider != "stripe" || co.URL != "https://checkout.stripe.com/c/pay/cs_live_fake" {
 		t.Fatalf("stripe checkout response wrong: %+v", co)
 	}
@@ -1143,21 +1259,24 @@ func TestStripeProviderHTTPFlow(t *testing.T) {
 	teamForm := forms["POST /v1/checkout/sessions"]
 	mu.Unlock()
 	if teamForm.Get("mode") != "subscription" || teamForm.Get("line_items[0][price]") != "price_team" ||
-		teamForm.Get("line_items[0][quantity]") != "4" || teamForm.Get("metadata[workspace_id]") != wsID ||
-		teamForm.Get("metadata[plan]") != "team" || teamForm.Get("metadata[seats]") != "4" ||
+		teamForm.Has("line_items[0][quantity]") || teamForm.Has("line_items[0][adjustable_quantity]") ||
+		teamForm.Get("metadata[workspace_id]") != wsID || teamForm.Get("metadata[plan]") != "team" ||
+		teamForm.Has("metadata[seats]") || teamForm.Has("metadata[user_id]") ||
 		teamForm.Get("customer_email") != "admin@acme.test" ||
 		teamForm.Get("success_url") != "https://app.kando.test/billing?checkout=success" ||
 		teamForm.Get("cancel_url") != "https://app.kando.test/billing?checkout=cancel" ||
 		teamForm.Get("subscription_data[metadata][workspace_id]") != wsID {
 		t.Fatalf("stripe Team checkout form wrong: %v", teamForm)
 	}
-	// Pro yearly: flat price, quantity 1.
-	admin.must("POST", "/api/billing/checkout", map[string]any{"plan": "pro", "seats": 9}, http.StatusOK)
+	// Pro yearly is a flat single price for one person: no quantity, no seats.
+	admin.must("POST", "/api/billing/checkout", map[string]any{"plan": "pro"}, http.StatusOK)
 	mu.Lock()
 	proForm := forms["POST /v1/checkout/sessions"]
 	mu.Unlock()
-	if proForm.Get("line_items[0][price]") != "price_pro" || proForm.Get("line_items[0][quantity]") != "1" ||
-		proForm.Get("metadata[plan]") != "pro" || proForm.Get("metadata[seats]") != "1" {
+	if proForm.Get("line_items[0][price]") != "price_pro" || proForm.Has("line_items[0][quantity]") ||
+		proForm.Has("line_items[0][adjustable_quantity]") || proForm.Get("metadata[plan]") != "pro" ||
+		proForm.Has("metadata[seats]") || proForm.Get("metadata[workspace_id]") != wsID ||
+		proForm.Get("metadata[user_id]") == "" || proForm.Get("subscription_data[metadata][user_id]") == "" {
 		t.Fatalf("stripe Pro checkout form wrong: %v", proForm)
 	}
 
@@ -1165,7 +1284,7 @@ func TestStripeProviderHTTPFlow(t *testing.T) {
 	admin.must("POST", "/api/billing/portal", nil, http.StatusBadRequest)
 	wp := &store.WorkspacePlan{
 		WorkspaceID: wsID, Plan: "team", Status: "active", Provider: "stripe",
-		CustomerID: "cus_live_1", SubscriptionID: "sub_live_1", Seats: 4, UpdatedAt: store.FormatTime(env.clock.Now()),
+		CustomerID: "cus_live_1", SubscriptionID: "sub_live_1", UpdatedAt: store.FormatTime(env.clock.Now()),
 	}
 	if err := env.srv.Store().SaveWorkspacePlan(context.Background(), wp); err != nil {
 		t.Fatalf("save plan: %v", err)
@@ -1231,12 +1350,12 @@ func TestOwnerConsoleAccessControl(t *testing.T) {
 	alice.must("POST", "/api/owner/waitlist/anything/approve", nil, http.StatusForbidden)
 	alice.must("POST", "/api/owner/waitlist/anything/decline", nil, http.StatusForbidden)
 	alice.must("POST", "/api/owner/waitlist/anything/invite", nil, http.StatusForbidden)
-	alice.must("POST", "/api/owner/keys", map[string]any{"customer": "Acme", "seats": 25}, http.StatusForbidden)
+	alice.must("POST", "/api/owner/keys", map[string]any{"customer": "Acme"}, http.StatusForbidden)
 	alice.must("POST", "/api/owner/keys/anything/revoke", nil, http.StatusForbidden)
 	// The non-operator admin cannot use self-hosted license settings in hosted mode.
 	alice.must("PUT", "/api/admin/settings", map[string]any{"licenseKey": "KANDO1.x.y"}, http.StatusForbidden)
 
-	// The operator sees every workspace with plan, seats and status.
+	// The operator sees every workspace with plan, active users and status.
 	ov := decode[struct {
 		Mode       string                   `json:"mode"`
 		SignupMode string                   `json:"signupMode"`
@@ -1269,7 +1388,7 @@ func TestOwnerConsoleAccessControl(t *testing.T) {
 		t.Fatalf("owner workspace names wrong: %+v", names)
 	}
 	if acme.Plan != "free" || acme.PlanName != "Free" || acme.Status != "active" || acme.ActiveUsers != 1 ||
-		acme.Limit != 10 || acme.OwnerEmail != "alice@acme.test" || acme.Users != 1 || acme.CreatedAt == "" {
+		acme.Limit != 3 || acme.OwnerEmail != "alice@acme.test" || acme.Users != 1 || acme.CreatedAt == "" {
 		t.Fatalf("owner workspace view wrong: %+v", *acme)
 	}
 	// Outbox shows signup emails, and the owner can see its content in test mode.
@@ -1295,7 +1414,7 @@ func TestOwnerConsoleAccessControl(t *testing.T) {
 	admin := envNoOps.client()
 	hostedSignup(t, admin, "admin@acme.test", "Admin", "Acme Team")
 	admin.must("GET", "/api/owner/overview", nil, http.StatusForbidden)
-	admin.must("POST", "/api/owner/keys", map[string]any{"customer": "Acme", "seats": 25}, http.StatusForbidden)
+	admin.must("POST", "/api/owner/keys", map[string]any{"customer": "Acme"}, http.StatusForbidden)
 }
 
 func TestOwnerLicenseKeysAndSelfHostedOperator(t *testing.T) {
@@ -1303,27 +1422,26 @@ func TestOwnerLicenseKeysAndSelfHostedOperator(t *testing.T) {
 	env := hostedTestEnv(t, nil)
 	owner := env.client()
 	hostedSignup(t, owner, "owner@kando.test", "Owner", "Kando HQ")
-	owner.must("POST", "/api/owner/keys", map[string]any{"customer": "", "seats": 25}, http.StatusBadRequest)
-	owner.must("POST", "/api/owner/keys", map[string]any{"customer": "Acme Ltd", "seats": 0}, http.StatusBadRequest)
-	owner.must("POST", "/api/owner/keys", map[string]any{"customer": "Acme Ltd", "seats": 25, "expires": "31/12/2027"}, http.StatusBadRequest)
+	owner.must("POST", "/api/owner/keys", map[string]any{"customer": ""}, http.StatusBadRequest)
+	owner.must("POST", "/api/owner/keys", map[string]any{"customer": "Acme Ltd", "expires": "31/12/2027"}, http.StatusBadRequest)
 	issued := decode[struct {
 		Key store.LicenseKey `json:"key"`
 	}](t, owner.must("POST", "/api/owner/keys", map[string]any{
-		"customer": "Acme Ltd", "email": "buyer@acme.test", "seats": 25, "expires": "2027-12-31",
+		"customer": "Acme Ltd", "email": "buyer@acme.test", "expires": "2027-12-31",
 	}, http.StatusCreated))
 	key := issued.Key
-	if key.ID == "" || key.Status != "active" || key.Seats != 25 || !strings.HasPrefix(key.Key, "KANDO1.") {
+	if key.ID == "" || key.Status != "active" || key.Seats != 0 || !strings.HasPrefix(key.Key, "KANDO1.") {
 		t.Fatalf("issued key wrong: %+v", key)
 	}
 	info := licensing.Verify(key.Key, env.clock.Now())
-	if !info.Valid || info.Customer != "Acme Ltd" || info.Seats != 25 || info.Expires != "2027-12-31" {
+	if !info.Valid || info.Customer != "Acme Ltd" || info.Plan != "team" || info.Seats != 0 || info.Expires != "2027-12-31" {
 		t.Fatalf("issued key does not verify: %+v", info)
 	}
 	if env.outboxTemplates()["license_key_delivery"] != 1 {
 		t.Fatalf("license key delivery email missing: %+v", env.outboxTemplates())
 	}
 	for _, msg := range env.capturedEmails() {
-		if msg.To == "buyer@acme.test" && strings.Contains(msg.Text, key.Key) && strings.Contains(msg.Text, "25") {
+		if msg.To == "buyer@acme.test" && strings.Contains(msg.Text, key.Key) && strings.Contains(msg.Text, "Unlimited active users") {
 			goto foundDelivery
 		}
 	}
@@ -1372,16 +1490,16 @@ foundDelivery:
 		Keys       []store.LicenseKey   `json:"keys"`
 	}](t, admin.must("GET", "/api/owner/overview", nil, http.StatusOK))
 	if selfOv.Mode != ModeSelfHosted || len(selfOv.Workspaces) != 1 || selfOv.Workspaces[0].Plan != "selfhosted" ||
-		selfOv.Workspaces[0].Limit != licensing.FreeActiveUserLimit {
+		selfOv.Workspaces[0].Limit != licensing.FreeSelfHostedActiveUserLimit {
 		t.Fatalf("self-hosted owner overview wrong: %+v", selfOv)
 	}
 	selfKey := decode[struct {
 		Key store.LicenseKey `json:"key"`
 	}](t, admin.must("POST", "/api/owner/keys", map[string]any{
-		"customer": "Self Hosted Co", "email": "admin@self.test", "seats": 40,
+		"customer": "Self Hosted Co", "email": "admin@self.test",
 	}, http.StatusCreated))
 	selfInfo := licensing.Verify(selfKey.Key.Key, selfEnv.clock.Now())
-	if !selfInfo.Valid || selfInfo.Seats != 40 || selfInfo.Customer != "Self Hosted Co" {
+	if !selfInfo.Valid || selfInfo.Plan != "team" || selfInfo.Seats != 0 || selfInfo.Customer != "Self Hosted Co" {
 		t.Fatalf("self-hosted key does not verify: %+v", selfInfo)
 	}
 	if selfEnv.outboxTemplates()["license_key_delivery"] != 1 {
@@ -1397,12 +1515,12 @@ foundDelivery:
 	member := selfEnv.client()
 	member.signup("member@self.test", "Member")
 	member.must("GET", "/api/owner/overview", nil, http.StatusForbidden)
-	member.must("POST", "/api/owner/keys", map[string]any{"customer": "Nope", "seats": 5}, http.StatusForbidden)
-	// A self-hosted buyer can apply the key in Admin → Server and raise the seat limit.
+	member.must("POST", "/api/owner/keys", map[string]any{"customer": "Nope"}, http.StatusForbidden)
+	// A self-hosted buyer can apply the key in Admin → Server for unlimited active users.
 	admin.must("PUT", "/api/admin/settings", map[string]any{"licenseKey": selfKey.Key.Key}, http.StatusOK)
 	ent := decode[SyncResponse](t, admin.must("GET", "/api/sync", nil, http.StatusOK)).Entitlements
-	if !ent.Licensed || ent.Limit != 40 || ent.Customer != "Self Hosted Co" {
-		t.Fatalf("self-hosted key did not raise the limit: %+v", ent)
+	if !ent.Licensed || ent.Limit != 0 || ent.Customer != "Self Hosted Co" || !ent.HasFeature("unlimited-users") {
+		t.Fatalf("self-hosted key did not unlock unlimited users: %+v", ent)
 	}
 	// Hosted admins cannot change license settings on the server.
 	envA := hostedTestEnv(t, nil)
@@ -1468,12 +1586,12 @@ func TestProductionSeedHandling(t *testing.T) {
 	}
 	// Keys signed with the generated seed verify; keys signed with the dev seed do not.
 	licensing.Configure(seed)
-	goodKey, err := licensing.Sign(licensing.Claims{Customer: "Real Co", Seats: 15})
+	goodKey, err := licensing.Sign(licensing.Claims{Customer: "Real Co", Plan: "team"})
 	if err != nil {
 		t.Fatalf("sign with generated seed: %v", err)
 	}
 	licensing.Configure(licensing.DevSeed)
-	devKey, err := licensing.Sign(licensing.Claims{Customer: "Dev Co", Seats: 15})
+	devKey, err := licensing.Sign(licensing.Claims{Customer: "Dev Co", Plan: "team"})
 	if err != nil {
 		t.Fatalf("sign with dev seed: %v", err)
 	}

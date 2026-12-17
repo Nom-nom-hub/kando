@@ -473,16 +473,18 @@ export function GetTeamInPanel({
         <p className="mt-3 text-[12.5px] leading-relaxed text-ink-soft">
           Self-hosted Kando is free for up to {ent.freeLimit} active users. Guests are free and
           read-only. Active means a non-Guest member who signed in in the last {ent.activeWindowDays}{' '}
-          days. More than {ent.freeLimit} active users needs a license key with more seats.
+          days. More than {ent.freeLimit} active users needs a Team license key at the same flat $30
+          per month for unlimited active users.
         </p>
         <p className="mt-2 rounded-2xl border border-fern/25 bg-fern-soft px-3.5 py-3 text-[12px] font-semibold leading-relaxed text-ink">
           Expiry never locks or deletes your data. If a license key expires or your team goes over
-          the limit, boards and cards stay readable and exportable. Only new seats pause until you
-          free a seat or add seats.
+          the limit, boards and cards stay readable and exportable. Only new users pause until you
+          free a user or add a Team license key.
         </p>
         {ent.licensed ? (
           <p className="mt-2 text-[12px] leading-relaxed text-muted">
-            License: {ent.customer} · {ent.limit} seats
+            License: {ent.customer} ·{' '}
+            {ent.limit === 0 ? 'Unlimited active users' : `${ent.limit} active users`}
             {ent.expires ? ` · valid through ${ent.expires}` : ' · no expiry date'}.
           </p>
         ) : null}

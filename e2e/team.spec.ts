@@ -200,7 +200,7 @@ test('self-hosted get your team in: copy an invite, switch sign-up, see the free
     'Free for up to 10 active users',
   );
   await expect(adminDialog.getByTestId('get-team-in-free-note')).toContainText(
-    'More than 10 active users needs a license key with more seats.',
+    'More than 10 active users needs a Team license key at the same flat $30 per month for unlimited active users.',
   );
   await expect(adminDialog.getByTestId('get-team-in-free-note')).toContainText(
     'Expiry never locks or deletes your data.',

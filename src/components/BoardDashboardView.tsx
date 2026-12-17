@@ -25,6 +25,7 @@ interface BoardDashboardViewProps {
   board: Board;
   filters: BoardFilters;
   now: Date;
+  canUseWorkload?: boolean;
   onOpenCard: (cardId: string) => void;
 }
 
@@ -255,7 +256,15 @@ function buildFilteredBoard(board: Board, filters: BoardFilters, now: Date): Boa
   };
 }
 
-function DashboardBody({ data, now }: { data: DashboardData; now: Date }) {
+function DashboardBody({
+  data,
+  now,
+  canUseWorkload = true,
+}: {
+  data: DashboardData;
+  now: Date;
+  canUseWorkload?: boolean;
+}) {
   const { stats } = data;
   const maxList = Math.max(1, ...data.lists.map((list) => list.total));
   const maxMember = Math.max(1, ...data.members.map((member) => member.total));
@@ -388,7 +397,20 @@ function DashboardBody({ data, now }: { data: DashboardData; now: Date }) {
           subtitle="Open and completed cards for each person"
           icon={<Users size={17} aria-hidden="true" />}
         >
-          {data.members.length === 0 ? (
+          {!canUseWorkload ? (
+            <div className="rounded-2xl border border-dashed border-line-strong bg-canvas/40 px-4 py-6 text-center">
+              <p className="text-[12.5px] font-bold text-ink">Workload needs Pro or Team.</p>
+              <p className="mt-1 text-[12px] leading-relaxed text-muted">
+                Upgrade to see open and completed cards for each person.
+              </p>
+              <a
+                href="/billing"
+                className="mt-2 inline-block text-[12px] font-bold text-ember-strong underline"
+              >
+                See plans
+              </a>
+            </div>
+          ) : data.members.length === 0 ? (
             <p className="text-[12.5px] text-muted">No members on this board yet.</p>
           ) : (
             <>
@@ -697,7 +719,13 @@ function DashboardBody({ data, now }: { data: DashboardData; now: Date }) {
   );
 }
 
-export function BoardDashboardView({ board, filters, now, onOpenCard }: BoardDashboardViewProps) {
+export function BoardDashboardView({
+  board,
+  filters,
+  now,
+  canUseWorkload = true,
+  onOpenCard,
+}: BoardDashboardViewProps) {
   void onOpenCard;
   const filteredActive = hasActiveFilters(filters);
   const filterCount = activeFilterCount(filters);
@@ -732,7 +760,7 @@ export function BoardDashboardView({ board, filters, now, onOpenCard }: BoardDas
         </div>
       </div>
 
-      <DashboardBody data={data} now={now} />
+      <DashboardBody data={data} now={now} canUseWorkload={canUseWorkload} />
     </div>
   );
 }

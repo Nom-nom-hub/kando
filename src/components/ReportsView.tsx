@@ -34,6 +34,9 @@ import { getActiveWorkspace } from '../lib/roles';
 interface ReportsViewProps {
   workspace: KandoState;
   now: Date;
+  canUseTimeTracking?: boolean;
+  canUseWorkload?: boolean;
+  canExportCsv?: boolean;
   onOpenCard?: (boardId: string, cardId: string) => void;
 }
 
@@ -241,7 +244,14 @@ function BurndownChart({ days }: { days: BurndownDay[] }) {
 const selectClass =
   'h-10 rounded-full border border-line bg-surface px-3.5 text-[12.5px] font-bold text-ink outline-none transition focus:border-ember-strong';
 
-export function ReportsView({ workspace, now, onOpenCard }: ReportsViewProps) {
+export function ReportsView({
+  workspace,
+  now,
+  canUseTimeTracking = true,
+  canUseWorkload = true,
+  canExportCsv = true,
+  onOpenCard,
+}: ReportsViewProps) {
   const activeWorkspace = getActiveWorkspace(workspace);
   const [range, setRange] = useState<ReportRange>(30);
   const [boardId, setBoardId] = useState<string>('all');
@@ -404,14 +414,25 @@ export function ReportsView({ workspace, now, onOpenCard }: ReportsViewProps) {
               <Printer size={15} aria-hidden="true" />
               Print / Save as PDF
             </button>
-            <button
-              type="button"
-              onClick={() => downloadCsv(data, now)}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-bold text-paper transition hover:bg-[#2b352f]"
-            >
-              <Download size={15} aria-hidden="true" />
-              Export CSV
-            </button>
+            {canExportCsv ? (
+              <button
+                type="button"
+                onClick={() => downloadCsv(data, now)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-bold text-paper transition hover:bg-[#2b352f]"
+              >
+                <Download size={15} aria-hidden="true" />
+                Export CSV
+              </button>
+            ) : (
+              <a
+                href="/billing"
+                title="Advanced export needs Pro or Team."
+                className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-4 text-[12.5px] font-bold text-ink transition hover:bg-canvas"
+              >
+                <Download size={15} aria-hidden="true" />
+                Export CSV · Pro
+              </a>
+            )}
           </div>
         </div>
 
@@ -490,9 +511,11 @@ export function ReportsView({ workspace, now, onOpenCard }: ReportsViewProps) {
                         <th scope="col" className="px-3 py-2.5 font-bold">
                           Completion
                         </th>
-                        <th scope="col" className="px-3 py-2.5 text-right font-bold">
-                          Time tracked
-                        </th>
+                        {canUseTimeTracking ? (
+                          <th scope="col" className="px-3 py-2.5 text-right font-bold">
+                            Time tracked
+                          </th>
+                        ) : null}
                       </tr>
                     </thead>
                     <tbody>
@@ -526,9 +549,11 @@ export function ReportsView({ workspace, now, onOpenCard }: ReportsViewProps) {
                               </span>
                             </div>
                           </td>
-                          <td className="px-3 py-2.5 text-right tabular-nums text-ink-soft">
-                            {formatTrackedMinutes(row.trackedMinutes)}
-                          </td>
+                          {canUseTimeTracking ? (
+                            <td className="px-3 py-2.5 text-right tabular-nums text-ink-soft">
+                              {formatTrackedMinutes(row.trackedMinutes)}
+                            </td>
+                          ) : null}
                         </tr>
                       ))}
                     </tbody>
@@ -542,7 +567,17 @@ export function ReportsView({ workspace, now, onOpenCard }: ReportsViewProps) {
               subtitle="Tracked time on active cards, including running timers"
               icon={<Timer size={16} aria-hidden="true" />}
             >
-              {data.timeByBoard.length === 0 ? (
+              {!canUseTimeTracking ? (
+                <div className="rounded-2xl border border-dashed border-line-strong bg-canvas/40 px-4 py-6 text-center">
+                  <p className="text-[12.5px] font-bold text-ink">Time tracking needs Pro or Team.</p>
+                  <a
+                    href="/billing"
+                    className="mt-2 inline-block text-[12px] font-bold text-ember-strong underline"
+                  >
+                    See plans
+                  </a>
+                </div>
+              ) : data.timeByBoard.length === 0 ? (
                 <EmptyBlock
                   title="No tracked time yet"
                   text="Start a timer on a card or add manual time. It will appear here per board."
@@ -579,7 +614,20 @@ export function ReportsView({ workspace, now, onOpenCard }: ReportsViewProps) {
             subtitle="Current active cards assigned to each member, plus time tracked"
             icon={<Users size={16} aria-hidden="true" />}
           >
-            {data.workload.length === 0 ? (
+            {!canUseWorkload ? (
+              <div className="rounded-2xl border border-dashed border-line-strong bg-canvas/40 px-4 py-6 text-center">
+                <p className="text-[12.5px] font-bold text-ink">Workload needs Pro or Team.</p>
+                <p className="mt-1 text-[12px] leading-relaxed text-muted">
+                  Upgrade to see active cards assigned to each member.
+                </p>
+                <a
+                  href="/billing"
+                  className="mt-2 inline-block text-[12px] font-bold text-ember-strong underline"
+                >
+                  See plans
+                </a>
+              </div>
+            ) : data.workload.length === 0 ? (
               <EmptyBlock
                 title="No workload yet"
                 text="Assign cards to members and their workload will appear here."

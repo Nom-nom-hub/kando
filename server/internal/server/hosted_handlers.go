@@ -147,7 +147,6 @@ type billingSubscriptionView struct {
 	PlanName          string `json:"planName"`
 	Status            string `json:"status"`
 	Provider          string `json:"provider"`
-	Seats             int    `json:"seats"`
 	CurrentPeriodEnd  string `json:"currentPeriodEnd"`
 	CancelAtPeriodEnd bool   `json:"cancelAtPeriodEnd"`
 	CustomerID        string `json:"customerId,omitempty"`
@@ -155,17 +154,19 @@ type billingSubscriptionView struct {
 }
 
 type billingOverview struct {
-	Hosted       bool                    `json:"hosted"`
-	Plan         licensing.Plan          `json:"plan"`
-	Subscription billingSubscriptionView `json:"subscription"`
-	Entitlements licensing.Entitlements  `json:"entitlements"`
-	Plans        []licensing.Plan        `json:"plans"`
-	Invoices     []billing.Invoice       `json:"invoices"`
-	Provider     string                  `json:"provider"`
-	TestMode     bool                    `json:"testMode"`
-	Note         string                  `json:"note,omitempty"`
-	CanManage    bool                    `json:"canManage"`
-	License      map[string]any          `json:"license,omitempty"`
+	Hosted           bool                    `json:"hosted"`
+	Plan             licensing.Plan          `json:"plan"`
+	Subscription     billingSubscriptionView `json:"subscription"`
+	UserSubscription billingSubscriptionView `json:"userSubscription"`
+	Entitlements     licensing.Entitlements  `json:"entitlements"`
+	Plans            []licensing.Plan        `json:"plans"`
+	Invoices         []billing.Invoice       `json:"invoices"`
+	Provider         string                  `json:"provider"`
+	TestMode         bool                    `json:"testMode"`
+	Note             string                  `json:"note,omitempty"`
+	CanManage        bool                    `json:"canManage"`
+	CanManagePro     bool                    `json:"canManagePro"`
+	License          map[string]any          `json:"license,omitempty"`
 }
 
 func (s *Server) storedInvoicesAsBilling(ctx context.Context, workspaceID string) []billing.Invoice {
@@ -196,7 +197,7 @@ func (s *Server) handleBillingOverview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	wsID := m.WorkspaceID
 	info := s.serverInfo(ctx)
-	ent, err := s.entitlements(ctx, wsID)
+	ent, err := s.entitlementsForUser(ctx, wsID, user.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not check the workspace plan.")
 		return
@@ -210,11 +211,14 @@ func (s *Server) handleBillingOverview(w http.ResponseWriter, r *http.Request) {
 		TestMode:     info.TestMode,
 		Note:         info.BillingNote,
 		CanManage:    m.Role == "Admin",
+		CanManagePro: true,
 	}
 	if !s.IsHosted() {
 		free, _ := licensing.PlanByID("free")
 		out.Plan = free
 		out.Subscription = billingSubscriptionView{Plan: "selfhosted", PlanName: "Self-hosted", Status: "active", Provider: "selfhosted"}
+		out.UserSubscription = billingSubscriptionView{Plan: "free", PlanName: "Free", Status: "active", Provider: "selfhosted"}
+		out.CanManagePro = false
 		key, _ := s.store.GetSetting(ctx, settingLicenseKey)
 		out.License = map[string]any{"key": key, "info": licensing.Verify(key, s.now())}
 		writeJSON(w, http.StatusOK, out)
@@ -233,8 +237,22 @@ func (s *Server) handleBillingOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Subscription = billingSubscriptionView{
 		Plan: wp.Plan, PlanName: plan.Name, Status: wp.Status, Provider: wp.Provider,
-		Seats: wp.Seats, CurrentPeriodEnd: wp.CurrentPeriodEnd, CancelAtPeriodEnd: wp.CancelAtPeriodEnd,
+		CurrentPeriodEnd: wp.CurrentPeriodEnd, CancelAtPeriodEnd: wp.CancelAtPeriodEnd,
 		CustomerID: wp.CustomerID, SubscriptionID: wp.SubscriptionID,
+	}
+	up, _ := s.store.GetUserPlan(ctx, user.ID)
+	if up == nil || up.Plan == "" {
+		up = &store.UserPlan{UserID: user.ID, Plan: "free", Status: "active"}
+	}
+	proPlan, _ := licensing.PlanByID("pro")
+	userPlanName := "Free"
+	if up.Plan == "pro" {
+		userPlanName = proPlan.Name
+	}
+	out.UserSubscription = billingSubscriptionView{
+		Plan: up.Plan, PlanName: userPlanName, Status: up.Status, Provider: up.Provider,
+		CurrentPeriodEnd: up.CurrentPeriodEnd, CancelAtPeriodEnd: up.CancelAtPeriodEnd,
+		CustomerID: up.CustomerID, SubscriptionID: up.SubscriptionID,
 	}
 	if s.billing != nil {
 		if s.billing.TestMode() {
@@ -251,12 +269,26 @@ func (s *Server) handleBillingOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 type checkoutRequest struct {
-	Plan  string `json:"plan"`
-	Seats int    `json:"seats"`
+	Plan string `json:"plan"`
+}
+
+type billingActionRequest struct {
+	Scope string `json:"scope"`
+}
+
+func readOptionalJSON(r *http.Request, dst any) {
+	if r.Body == nil {
+		return
+	}
+	_ = json.NewDecoder(r.Body).Decode(dst)
 }
 
 func (s *Server) handleBillingCheckout(w http.ResponseWriter, r *http.Request) {
-	user, m, _, ok := s.requireAdmin(w, r)
+	user, _, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	m, ok := s.requireMembership(w, r, user)
 	if !ok {
 		return
 	}
@@ -273,33 +305,22 @@ func (s *Server) handleBillingCheckout(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "Pick Pro or Team to upgrade.")
 		return
 	}
-	if !plan.Available {
-		writeErr(w, http.StatusBadRequest, "The "+plan.Name+" plan is a later option and is not on sale yet.")
+	if plan.ID == "team" && m.Role != "Admin" {
+		writeErr(w, http.StatusForbidden, "Only a workspace Admin can change the Team plan.")
 		return
 	}
 	ctx := r.Context()
 	wsID := m.WorkspaceID
-	seats := 1
-	if plan.PerSeat {
-		seats = req.Seats
-		if seats < 1 {
-			ent, _ := s.entitlements(ctx, wsID)
-			seats = ent.ActiveUsers
-			if seats < 1 {
-				seats = 1
-			}
-		}
-		if seats > licensing.MaxSeats {
-			writeErr(w, http.StatusBadRequest, "That seat count is too large.")
-			return
-		}
+	userID := ""
+	if plan.ID == "pro" {
+		userID = user.ID
 	}
 	session, err := s.billing.CreateCheckout(ctx, billing.CheckoutRequest{
 		WorkspaceID:   wsID,
+		UserID:        userID,
 		PlanID:        plan.ID,
 		PlanName:      plan.Name,
 		CustomerEmail: user.Email,
-		Seats:         seats,
 		SuccessURL:    s.emailLink("/billing?checkout=success"),
 		CancelURL:     s.emailLink("/billing?checkout=cancel"),
 	})
@@ -315,7 +336,7 @@ func (s *Server) handleBillingCheckout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBillingPortal(w http.ResponseWriter, r *http.Request) {
-	_, m, _, ok := s.requireAdmin(w, r)
+	user, m, _, ok := s.requireMembershipUser(w, r)
 	if !ok {
 		return
 	}
@@ -323,17 +344,34 @@ func (s *Server) handleBillingPortal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "Billing is only used on hosted Kando.")
 		return
 	}
-	wp, _, err := s.planFor(r.Context(), m.WorkspaceID)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "Could not load the plan.")
-		return
+	var req billingActionRequest
+	readOptionalJSON(r, &req)
+	customerID := ""
+	if strings.EqualFold(req.Scope, "pro") {
+		up, err := s.store.GetUserPlan(r.Context(), user.ID)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not load the Pro plan.")
+			return
+		}
+		customerID = up.CustomerID
+	} else {
+		if m.Role != "Admin" {
+			writeErr(w, http.StatusForbidden, "Only a workspace Admin can manage the Team plan.")
+			return
+		}
+		wp, _, err := s.planFor(r.Context(), m.WorkspaceID)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not load the plan.")
+			return
+		}
+		customerID = wp.CustomerID
 	}
-	if wp.CustomerID == "" {
+	if customerID == "" {
 		writeErr(w, http.StatusBadRequest, "Choose a paid plan first. A billing account is created at checkout.")
 		return
 	}
 	portal, err := s.billing.CreatePortal(r.Context(), billing.PortalRequest{
-		CustomerID: wp.CustomerID,
+		CustomerID: customerID,
 		ReturnURL:  s.emailLink("/billing"),
 	})
 	if err != nil {
@@ -344,7 +382,7 @@ func (s *Server) handleBillingPortal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBillingCancel(w http.ResponseWriter, r *http.Request) {
-	_, m, _, ok := s.requireAdmin(w, r)
+	user, m, _, ok := s.requireMembershipUser(w, r)
 	if !ok {
 		return
 	}
@@ -352,8 +390,50 @@ func (s *Server) handleBillingCancel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "Billing is only used on hosted Kando.")
 		return
 	}
+	var req billingActionRequest
+	readOptionalJSON(r, &req)
 	ctx := r.Context()
 	wsID := m.WorkspaceID
+	if strings.EqualFold(req.Scope, "pro") {
+		up, err := s.store.GetUserPlan(ctx, user.ID)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not load the Pro plan.")
+			return
+		}
+		if up.Plan != "pro" || up.SubscriptionID == "" || up.Status == "canceled" {
+			writeErr(w, http.StatusBadRequest, "There is no Pro plan to cancel.")
+			return
+		}
+		if s.billing.TestMode() {
+			eventID, _ := auth.NewID("evt")
+			ev := billing.Event{
+				ID: eventID, Type: "customer.subscription.deleted", WorkspaceID: wsID, UserID: user.ID,
+				PlanID: "pro", CustomerID: up.CustomerID, SubscriptionID: up.SubscriptionID, Status: "canceled",
+			}
+			if err := s.handleBillingEvent(ctx, ev); err != nil {
+				writeErr(w, http.StatusInternalServerError, "Could not cancel the Pro plan.")
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "canceled": true})
+			return
+		}
+		if err := s.billing.Cancel(ctx, up.SubscriptionID); err != nil {
+			writeErr(w, http.StatusBadGateway, "Could not cancel the Pro plan: "+err.Error())
+			return
+		}
+		up.CancelAtPeriodEnd = true
+		up.UpdatedAt = store.FormatTime(s.now())
+		if err := s.store.SaveUserPlan(ctx, up); err != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not save the Pro plan.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cancelAtPeriodEnd": true})
+		return
+	}
+	if m.Role != "Admin" {
+		writeErr(w, http.StatusForbidden, "Only a workspace Admin can manage the Team plan.")
+		return
+	}
 	wp, _, err := s.planFor(ctx, wsID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not load the plan.")
@@ -436,22 +516,54 @@ func (s *Server) handleBillingEvent(ctx context.Context, ev billing.Event) error
 	if ev.ID == "" {
 		ev.ID = fmt.Sprintf("evt_%d", now.UnixNano())
 	}
-	needsWorkspace := ev.Type == "checkout.session.completed" ||
+	needsBilling := ev.Type == "checkout.session.completed" ||
 		ev.Type == "invoice.paid" ||
 		ev.Type == "invoice.payment_failed" ||
 		ev.Type == "customer.subscription.updated" ||
 		ev.Type == "customer.subscription.deleted"
 
 	wsID := strings.TrimSpace(ev.WorkspaceID)
+	userID := strings.TrimSpace(ev.UserID)
 	var wp *store.WorkspacePlan
-	if wsID != "" {
-		p, err := s.store.GetWorkspacePlan(ctx, wsID)
-		if err != nil {
-			return err
+	var up *store.UserPlan
+	isProEvent := strings.EqualFold(ev.PlanID, "pro") || (userID != "" && ev.PlanID == "")
+	if isProEvent {
+		if userID == "" && ev.SubscriptionID != "" {
+			if p, err := s.store.FindUserPlanBySubscription(ctx, ev.SubscriptionID); err == nil {
+				up = p
+				userID = p.UserID
+			}
 		}
-		wp = p
-	} else if needsWorkspace {
-		if ev.SubscriptionID != "" {
+		if userID == "" && ev.CustomerID != "" {
+			if p, err := s.store.FindUserPlanByCustomer(ctx, ev.CustomerID); err == nil {
+				up = p
+				userID = p.UserID
+			}
+		}
+		if userID == "" {
+			return billing.ErrUnknownWorkspace
+		}
+		if up == nil {
+			p, err := s.store.GetUserPlan(ctx, userID)
+			if err != nil {
+				return err
+			}
+			up = p
+		}
+		if wsID != "" {
+			if p, err := s.store.GetWorkspacePlan(ctx, wsID); err == nil {
+				wp = p
+			}
+		}
+	} else {
+		if wsID != "" {
+			p, err := s.store.GetWorkspacePlan(ctx, wsID)
+			if err != nil {
+				return err
+			}
+			wp = p
+		}
+		if wp == nil && ev.SubscriptionID != "" {
 			if p, err := s.store.FindWorkspacePlanBySubscription(ctx, ev.SubscriptionID); err == nil {
 				wp = p
 				wsID = p.WorkspaceID
@@ -463,36 +575,55 @@ func (s *Server) handleBillingEvent(ctx context.Context, ev billing.Event) error
 				wsID = p.WorkspaceID
 			}
 		}
+		if wp == nil && ev.SubscriptionID != "" {
+			if p, err := s.store.FindUserPlanBySubscription(ctx, ev.SubscriptionID); err == nil {
+				up = p
+				userID = p.UserID
+			}
+		}
+		if wp == nil && up == nil && ev.CustomerID != "" {
+			if p, err := s.store.FindUserPlanByCustomer(ctx, ev.CustomerID); err == nil {
+				up = p
+				userID = p.UserID
+			}
+		}
+		if wp == nil && up == nil && userID != "" {
+			if p, err := s.store.GetUserPlan(ctx, userID); err == nil {
+				up = p
+			}
+		}
 	}
-	if needsWorkspace && wp == nil {
+	if needsBilling && wp == nil && up == nil {
 		return billing.ErrUnknownWorkspace
 	}
-	fresh, err := s.store.RecordBillingEvent(ctx, ev.ID, providerName, ev.Type, wsID, nowStr)
+	recordWS := wsID
+	if recordWS == "" {
+		recordWS = userID
+	}
+	fresh, err := s.store.RecordBillingEvent(ctx, ev.ID, providerName, ev.Type, recordWS, nowStr)
 	if err != nil {
 		return err
 	}
 	if !fresh {
 		return nil
 	}
-	if !needsWorkspace {
+	if !needsBilling {
 		return nil
+	}
+	if up != nil {
+		return s.applyUserPlanEvent(ctx, ev, up, wsID, providerName, now, nowStr)
 	}
 
 	switch ev.Type {
 	case "checkout.session.completed":
 		planID := strings.ToLower(ev.PlanID)
 		plan, ok := licensing.PlanByID(planID)
-		if !ok || plan.ID == "free" {
+		if !ok || plan.ID == "free" || plan.ID == "pro" {
 			plan, _ = licensing.PlanByID(wp.Plan)
-		}
-		seats := ev.Seats
-		if seats < 1 {
-			seats = 1
 		}
 		wp.Plan = plan.ID
 		wp.Status = "active"
 		wp.Provider = providerName
-		wp.Seats = seats
 		wp.CancelAtPeriodEnd = false
 		wp.CurrentPeriodEnd = store.FormatTime(advancePeriod(now, plan))
 		wp.UpdatedAt = nowStr
@@ -517,7 +648,7 @@ func (s *Server) handleBillingEvent(ctx context.Context, ev billing.Event) error
 	case "invoice.paid":
 		plan, ok := licensing.PlanByID(wp.Plan)
 		if ev.PlanID != "" {
-			if p, ok2 := licensing.PlanByID(ev.PlanID); ok2 && p.ID != "free" {
+			if p, ok2 := licensing.PlanByID(ev.PlanID); ok2 && p.ID != "free" && p.ID != "pro" {
 				plan = p
 				wp.Plan = p.ID
 			}
@@ -537,9 +668,6 @@ func (s *Server) handleBillingEvent(ctx context.Context, ev billing.Event) error
 		}
 		if ev.SubscriptionID != "" && wp.SubscriptionID == "" {
 			wp.SubscriptionID = ev.SubscriptionID
-		}
-		if plan.PerSeat && ev.Seats > 0 {
-			wp.Seats = ev.Seats
 		}
 		if err := s.store.SaveWorkspacePlan(ctx, wp); err != nil {
 			return err
@@ -565,11 +693,8 @@ func (s *Server) handleBillingEvent(ctx context.Context, ev billing.Event) error
 		if ev.Status != "" {
 			wp.Status = ev.Status
 		}
-		if ev.Seats > 0 {
-			wp.Seats = ev.Seats
-		}
 		if ev.PlanID != "" {
-			if p, ok := licensing.PlanByID(ev.PlanID); ok && p.ID != "free" {
+			if p, ok := licensing.PlanByID(ev.PlanID); ok && p.ID != "free" && p.ID != "pro" {
 				wp.Plan = p.ID
 			}
 		}
@@ -602,6 +727,127 @@ func (s *Server) handleBillingEvent(ctx context.Context, ev billing.Event) error
 		s.reloadWorkspace(wsID, "billing-updated")
 	}
 	return nil
+}
+
+// applyUserPlanEvent applies billing events for a per-person Pro plan. Pro
+// never changes the workspace active-user limit or workspace plan.
+func (s *Server) applyUserPlanEvent(ctx context.Context, ev billing.Event, up *store.UserPlan, wsID, providerName string, now time.Time, nowStr string) error {
+	proPlan, _ := licensing.PlanByID("pro")
+	invoiceWS := wsID
+	if invoiceWS == "" {
+		invoiceWS = up.UserID
+	}
+	switch ev.Type {
+	case "checkout.session.completed":
+		up.Plan = "pro"
+		up.Status = "active"
+		up.Provider = providerName
+		up.CancelAtPeriodEnd = false
+		up.CurrentPeriodEnd = store.FormatTime(advancePeriod(now, proPlan))
+		up.UpdatedAt = nowStr
+		if ev.CustomerID != "" {
+			up.CustomerID = ev.CustomerID
+		} else if providerName == "test" {
+			up.CustomerID = "test_cus_user_" + up.UserID
+		}
+		if ev.SubscriptionID != "" {
+			up.SubscriptionID = ev.SubscriptionID
+		} else if providerName == "test" {
+			up.SubscriptionID = "test_sub_user_" + up.UserID
+		}
+		if err := s.store.SaveUserPlan(ctx, up); err != nil {
+			return err
+		}
+		if ev.Invoice != nil {
+			s.recordInvoice(ctx, invoiceWS, up.CustomerID, providerName, *ev.Invoice, nowStr, proPlan)
+			s.sendUserBillingEmail(ctx, up.UserID, wsID, "payment_succeeded", proPlan, *ev.Invoice)
+		}
+	case "invoice.paid":
+		base := now
+		if t := parseStoredTime(up.CurrentPeriodEnd); t.After(now) {
+			base = t
+		}
+		up.Plan = "pro"
+		up.Status = "active"
+		up.CurrentPeriodEnd = store.FormatTime(advancePeriod(base, proPlan))
+		up.UpdatedAt = nowStr
+		if ev.CustomerID != "" && up.CustomerID == "" {
+			up.CustomerID = ev.CustomerID
+		}
+		if ev.SubscriptionID != "" && up.SubscriptionID == "" {
+			up.SubscriptionID = ev.SubscriptionID
+		}
+		if err := s.store.SaveUserPlan(ctx, up); err != nil {
+			return err
+		}
+		if ev.Invoice != nil {
+			s.recordInvoice(ctx, invoiceWS, up.CustomerID, providerName, *ev.Invoice, nowStr, proPlan)
+			s.sendUserBillingEmail(ctx, up.UserID, wsID, "payment_succeeded", proPlan, *ev.Invoice)
+		}
+	case "invoice.payment_failed":
+		up.Status = "past_due"
+		up.UpdatedAt = nowStr
+		if err := s.store.SaveUserPlan(ctx, up); err != nil {
+			return err
+		}
+		if ev.Invoice != nil {
+			s.recordInvoice(ctx, invoiceWS, up.CustomerID, providerName, *ev.Invoice, nowStr, proPlan)
+			s.sendUserBillingEmail(ctx, up.UserID, wsID, "payment_failed", proPlan, *ev.Invoice)
+		}
+	case "customer.subscription.updated":
+		if ev.Status != "" {
+			up.Status = ev.Status
+		}
+		up.Plan = "pro"
+		if ev.CurrentPeriodEnd != "" {
+			if t := parseStoredTime(ev.CurrentPeriodEnd); !t.IsZero() {
+				up.CurrentPeriodEnd = store.FormatTime(t)
+			}
+		}
+		up.CancelAtPeriodEnd = ev.CancelAtPeriodEnd
+		if ev.CustomerID != "" {
+			up.CustomerID = ev.CustomerID
+		}
+		if ev.SubscriptionID != "" {
+			up.SubscriptionID = ev.SubscriptionID
+		}
+		up.UpdatedAt = nowStr
+		if err := s.store.SaveUserPlan(ctx, up); err != nil {
+			return err
+		}
+	case "customer.subscription.deleted":
+		up.Status = "canceled"
+		up.CancelAtPeriodEnd = false
+		up.UpdatedAt = nowStr
+		if err := s.store.SaveUserPlan(ctx, up); err != nil {
+			return err
+		}
+		s.sendUserBillingEmail(ctx, up.UserID, wsID, "plan_cancelled", proPlan, billing.Invoice{})
+	}
+	return nil
+}
+
+func (s *Server) sendUserBillingEmail(ctx context.Context, userID, workspaceID, templateName string, plan licensing.Plan, inv billing.Invoice) {
+	user, err := s.store.GetUserByID(ctx, userID)
+	if err != nil || user == nil || user.Email == "" {
+		return
+	}
+	wsName := workspaceID
+	if ws, err := s.loadWorkspace(ctx, workspaceID); err == nil {
+		wsName = ws.Name
+	}
+	data := map[string]string{
+		"Workspace": wsName,
+		"Plan":      plan.Name,
+		"FreeLimit": fmt.Sprintf("%d", licensing.FreeHostedActiveUserLimit),
+		"Link":      s.emailLink("/billing"),
+		"Amount":    formatMoney(inv.AmountCents, inv.Currency),
+		"Detail":    "",
+	}
+	if inv.Number != "" {
+		data["Detail"] = "Invoice " + inv.Number + "."
+	}
+	s.sendEmail(ctx, workspaceID, user.Email, templateName, data)
 }
 
 func advancePeriod(base time.Time, plan licensing.Plan) time.Time {
@@ -706,7 +952,7 @@ func (s *Server) sendBillingEmail(ctx context.Context, workspaceID, templateName
 	data := map[string]string{
 		"Workspace": wsName,
 		"Plan":      plan.Name,
-		"FreeLimit": fmt.Sprintf("%d", licensing.FreeActiveUserLimit),
+		"FreeLimit": fmt.Sprintf("%d", licensing.FreeHostedActiveUserLimit),
 		"Link":      s.emailLink("/billing"),
 		"Amount":    formatMoney(inv.AmountCents, inv.Currency),
 		"Detail":    "",
@@ -732,7 +978,7 @@ func (s *Server) requireTestBilling(w http.ResponseWriter) bool {
 	return true
 }
 
-func (s *Server) testSessionFor(w http.ResponseWriter, r *http.Request, workspaceID string) (billing.CheckoutRequest, bool) {
+func (s *Server) testSessionFor(w http.ResponseWriter, r *http.Request, workspaceID, userID string, isAdmin bool) (billing.CheckoutRequest, bool) {
 	if !s.requireTestBilling(w) {
 		return billing.CheckoutRequest{}, false
 	}
@@ -741,28 +987,29 @@ func (s *Server) testSessionFor(w http.ResponseWriter, r *http.Request, workspac
 		writeErr(w, http.StatusNotFound, "Test checkout session not found.")
 		return billing.CheckoutRequest{}, false
 	}
+	if req.UserID != "" {
+		if req.UserID != userID {
+			writeErr(w, http.StatusNotFound, "Test checkout session not found.")
+			return billing.CheckoutRequest{}, false
+		}
+	} else if !isAdmin {
+		writeErr(w, http.StatusForbidden, "Only a workspace Admin can change the Team plan.")
+		return billing.CheckoutRequest{}, false
+	}
 	return req, true
 }
 
 func testAmount(req billing.CheckoutRequest) (int64, licensing.Plan) {
 	plan, _ := licensing.PlanByID(req.PlanID)
-	amount := int64(plan.PriceCents)
-	if plan.PerSeat {
-		qty := req.Seats
-		if qty < 1 {
-			qty = 1
-		}
-		amount = int64(plan.PriceCents) * int64(qty)
-	}
-	return amount, plan
+	return int64(plan.PriceCents), plan
 }
 
 func (s *Server) handleTestSession(w http.ResponseWriter, r *http.Request) {
-	_, m, _, ok := s.requireAdmin(w, r)
+	user, m, _, ok := s.requireMembershipUser(w, r)
 	if !ok {
 		return
 	}
-	req, ok := s.testSessionFor(w, r, m.WorkspaceID)
+	req, ok := s.testSessionFor(w, r, m.WorkspaceID, user.ID, m.Role == "Admin")
 	if !ok {
 		return
 	}
@@ -779,7 +1026,6 @@ func (s *Server) handleTestSession(w http.ResponseWriter, r *http.Request) {
 			"planName":    plan.Name,
 			"priceLabel":  plan.PriceLabel,
 			"interval":    plan.Interval,
-			"seats":       req.Seats,
 			"amountCents": amount,
 			"currency":    "usd",
 			"workspace":   wsName,
@@ -790,35 +1036,37 @@ func (s *Server) handleTestSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTestSessionComplete(w http.ResponseWriter, r *http.Request) {
-	_, m, _, ok := s.requireAdmin(w, r)
+	user, m, _, ok := s.requireMembershipUser(w, r)
 	if !ok {
 		return
 	}
 	ctx := r.Context()
 	wsID := m.WorkspaceID
-	req, ok := s.testSessionFor(w, r, wsID)
+	req, ok := s.testSessionFor(w, r, wsID, user.ID, m.Role == "Admin")
 	if !ok {
 		return
 	}
 	sessionID := r.PathValue("id")
 	amount, plan := testAmount(req)
-	seats := req.Seats
-	if seats < 1 {
-		seats = 1
-	}
 	now := s.now()
 	nowStr := store.FormatTime(now)
 	invID, _ := auth.NewID("inv")
 	number := "TEST-" + now.UTC().Format("20060102-150405")
+	customerID := billing.TestCustomerID(wsID)
+	subscriptionID := billing.TestSubscriptionID(wsID)
+	if plan.ID == "pro" {
+		customerID = "test_cus_user_" + user.ID
+		subscriptionID = "test_sub_user_" + user.ID
+	}
 	ev := billing.Event{
 		ID:             "test_checkout_" + sessionID,
 		Type:           "checkout.session.completed",
 		WorkspaceID:    wsID,
+		UserID:         req.UserID,
 		PlanID:         plan.ID,
-		CustomerID:     billing.TestCustomerID(wsID),
-		SubscriptionID: billing.TestSubscriptionID(wsID),
+		CustomerID:     customerID,
+		SubscriptionID: subscriptionID,
 		Status:         "active",
-		Seats:          seats,
 		Invoice: &billing.Invoice{
 			ID:          invID,
 			Number:      number,
@@ -839,53 +1087,59 @@ func (s *Server) handleTestSessionComplete(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleTestSessionFail(w http.ResponseWriter, r *http.Request) {
-	_, m, _, ok := s.requireAdmin(w, r)
+	user, m, _, ok := s.requireMembershipUser(w, r)
 	if !ok {
 		return
 	}
 	ctx := r.Context()
 	wsID := m.WorkspaceID
-	req, ok := s.testSessionFor(w, r, wsID)
+	req, ok := s.testSessionFor(w, r, wsID, user.ID, m.Role == "Admin")
 	if !ok {
 		return
 	}
 	sessionID := r.PathValue("id")
 	amount, plan := testAmount(req)
-	seats := req.Seats
-	if seats < 1 {
-		seats = 1
-	}
-	wp, _, err := s.planFor(ctx, wsID)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "Could not load the plan.")
-		return
-	}
-	if wp.SubscriptionID == "" {
-		// Create the subscription first (without an invoice), then fail its payment.
-		if err := s.handleBillingEvent(ctx, billing.Event{
-			ID:             "test_checkout_" + sessionID + "_failed",
-			Type:           "checkout.session.completed",
-			WorkspaceID:    wsID,
-			PlanID:         plan.ID,
-			CustomerID:     billing.TestCustomerID(wsID),
-			SubscriptionID: billing.TestSubscriptionID(wsID),
-			Status:         "active",
-			Seats:          seats,
-		}); err != nil {
-			writeErr(w, http.StatusInternalServerError, "Could not simulate the failed payment.")
-			return
-		}
-	}
 	now := s.now()
 	nowStr := store.FormatTime(now)
 	invID, _ := auth.NewID("inv")
 	evID, _ := auth.NewID("evt")
+	customerID := billing.TestCustomerID(wsID)
+	subscriptionID := billing.TestSubscriptionID(wsID)
+	if plan.ID == "pro" {
+		customerID = "test_cus_user_" + user.ID
+		subscriptionID = "test_sub_user_" + user.ID
+		if err := s.handleBillingEvent(ctx, billing.Event{
+			ID: "test_checkout_" + sessionID + "_failed", Type: "checkout.session.completed",
+			WorkspaceID: wsID, UserID: req.UserID, PlanID: plan.ID,
+			CustomerID: customerID, SubscriptionID: subscriptionID, Status: "active",
+		}); err != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not simulate the failed payment.")
+			return
+		}
+	} else {
+		wp, _, err := s.planFor(ctx, wsID)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not load the plan.")
+			return
+		}
+		if wp.SubscriptionID == "" {
+			if err := s.handleBillingEvent(ctx, billing.Event{
+				ID: "test_checkout_" + sessionID + "_failed", Type: "checkout.session.completed",
+				WorkspaceID: wsID, PlanID: plan.ID, CustomerID: customerID, SubscriptionID: subscriptionID, Status: "active",
+			}); err != nil {
+				writeErr(w, http.StatusInternalServerError, "Could not simulate the failed payment.")
+				return
+			}
+		}
+	}
 	if err := s.handleBillingEvent(ctx, billing.Event{
 		ID:             evID,
 		Type:           "invoice.payment_failed",
 		WorkspaceID:    wsID,
-		CustomerID:     billing.TestCustomerID(wsID),
-		SubscriptionID: billing.TestSubscriptionID(wsID),
+		UserID:         req.UserID,
+		PlanID:         plan.ID,
+		CustomerID:     customerID,
+		SubscriptionID: subscriptionID,
 		Status:         "past_due",
 		Invoice: &billing.Invoice{
 			ID:          invID,
@@ -923,19 +1177,42 @@ func (s *Server) currentPaidPlan(w http.ResponseWriter, r *http.Request) (*store
 	return wp, plan, true
 }
 
-func (s *Server) testInvoiceAmount(plan licensing.Plan, wp *store.WorkspacePlan) int64 {
-	amount := int64(plan.PriceCents)
-	if plan.PerSeat {
-		seats := wp.Seats
-		if seats < 1 {
-			seats = 1
-		}
-		amount = int64(plan.PriceCents) * int64(seats)
-	}
-	return amount
+func (s *Server) testInvoiceAmount(plan licensing.Plan) int64 {
+	return int64(plan.PriceCents)
 }
 
 func (s *Server) handleTestRenew(w http.ResponseWriter, r *http.Request) {
+	var req billingActionRequest
+	readOptionalJSON(r, &req)
+	if strings.EqualFold(req.Scope, "pro") {
+		user, m, _, ok := s.requireMembershipUser(w, r)
+		if !ok {
+			return
+		}
+		if !s.requireTestBilling(w) {
+			return
+		}
+		up, err := s.store.GetUserPlan(r.Context(), user.ID)
+		if err != nil || up.Plan != "pro" || up.SubscriptionID == "" || up.Status == "canceled" {
+			writeErr(w, http.StatusBadRequest, "Choose a paid Pro plan first.")
+			return
+		}
+		proPlan, _ := licensing.PlanByID("pro")
+		now := s.now()
+		nowStr := store.FormatTime(now)
+		invID, _ := auth.NewID("inv")
+		evID, _ := auth.NewID("evt")
+		if err := s.handleBillingEvent(r.Context(), billing.Event{
+			ID: evID, Type: "invoice.paid", WorkspaceID: m.WorkspaceID, UserID: up.UserID, PlanID: "pro",
+			CustomerID: up.CustomerID, SubscriptionID: up.SubscriptionID, Status: "active",
+			Invoice: &billing.Invoice{ID: invID, Number: "TEST-" + now.UTC().Format("20060102-150405"), AmountCents: int64(proPlan.PriceCents), Currency: "usd", Status: "paid", Description: "Pro plan renewal", PeriodStart: nowStr, PeriodEnd: store.FormatTime(advancePeriod(now, proPlan)), CreatedAt: nowStr},
+		}); err != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not simulate the renewal.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
 	wp, plan, ok := s.currentPaidPlan(w, r)
 	if !ok {
 		return
@@ -956,7 +1233,7 @@ func (s *Server) handleTestRenew(w http.ResponseWriter, r *http.Request) {
 		Invoice: &billing.Invoice{
 			ID:          invID,
 			Number:      "TEST-" + now.UTC().Format("20060102-150405"),
-			AmountCents: s.testInvoiceAmount(plan, wp),
+			AmountCents: s.testInvoiceAmount(plan),
 			Currency:    "usd",
 			Status:      "paid",
 			Description: plan.Name + " plan renewal",
@@ -973,6 +1250,37 @@ func (s *Server) handleTestRenew(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTestFail(w http.ResponseWriter, r *http.Request) {
+	var req billingActionRequest
+	readOptionalJSON(r, &req)
+	if strings.EqualFold(req.Scope, "pro") {
+		user, m, _, ok := s.requireMembershipUser(w, r)
+		if !ok {
+			return
+		}
+		if !s.requireTestBilling(w) {
+			return
+		}
+		up, err := s.store.GetUserPlan(r.Context(), user.ID)
+		if err != nil || up.Plan != "pro" || up.SubscriptionID == "" || up.Status == "canceled" {
+			writeErr(w, http.StatusBadRequest, "Choose a paid Pro plan first.")
+			return
+		}
+		proPlan, _ := licensing.PlanByID("pro")
+		now := s.now()
+		nowStr := store.FormatTime(now)
+		invID, _ := auth.NewID("inv")
+		evID, _ := auth.NewID("evt")
+		if err := s.handleBillingEvent(r.Context(), billing.Event{
+			ID: evID, Type: "invoice.payment_failed", WorkspaceID: m.WorkspaceID, UserID: up.UserID, PlanID: "pro",
+			CustomerID: up.CustomerID, SubscriptionID: up.SubscriptionID, Status: "past_due",
+			Invoice: &billing.Invoice{ID: invID, Number: "TEST-" + now.UTC().Format("20060102-150405"), AmountCents: int64(proPlan.PriceCents), Currency: "usd", Status: "open", Description: "Pro plan (failed payment)", CreatedAt: nowStr},
+		}); err != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not simulate the failed payment.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "past_due"})
+		return
+	}
 	wp, plan, ok := s.currentPaidPlan(w, r)
 	if !ok {
 		return
@@ -992,7 +1300,7 @@ func (s *Server) handleTestFail(w http.ResponseWriter, r *http.Request) {
 		Invoice: &billing.Invoice{
 			ID:          invID,
 			Number:      "TEST-" + now.UTC().Format("20060102-150405"),
-			AmountCents: s.testInvoiceAmount(plan, wp),
+			AmountCents: s.testInvoiceAmount(plan),
 			Currency:    "usd",
 			Status:      "open",
 			Description: plan.Name + " plan (failed payment)",
@@ -1007,6 +1315,32 @@ func (s *Server) handleTestFail(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTestCancel(w http.ResponseWriter, r *http.Request) {
+	var req billingActionRequest
+	readOptionalJSON(r, &req)
+	if strings.EqualFold(req.Scope, "pro") {
+		user, m, _, ok := s.requireMembershipUser(w, r)
+		if !ok {
+			return
+		}
+		if !s.requireTestBilling(w) {
+			return
+		}
+		up, err := s.store.GetUserPlan(r.Context(), user.ID)
+		if err != nil || up.Plan != "pro" || up.SubscriptionID == "" || up.Status == "canceled" {
+			writeErr(w, http.StatusBadRequest, "Choose a paid Pro plan first.")
+			return
+		}
+		evID, _ := auth.NewID("evt")
+		if err := s.handleBillingEvent(r.Context(), billing.Event{
+			ID: evID, Type: "customer.subscription.deleted", WorkspaceID: m.WorkspaceID, UserID: up.UserID,
+			PlanID: "pro", CustomerID: up.CustomerID, SubscriptionID: up.SubscriptionID, Status: "canceled",
+		}); err != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not simulate the cancellation.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "canceled": true})
+		return
+	}
 	wp, _, ok := s.currentPaidPlan(w, r)
 	if !ok {
 		return
@@ -1051,7 +1385,6 @@ type ownerWorkspaceView struct {
 	Plan              string `json:"plan"`
 	PlanName          string `json:"planName"`
 	Status            string `json:"status"`
-	Seats             int    `json:"seats"`
 	ActiveUsers       int    `json:"activeUsers"`
 	Limit             int    `json:"limit"`
 	Users             int    `json:"users"`
@@ -1088,7 +1421,6 @@ func (s *Server) ownerWorkspaceView(ctx context.Context, workspaceID string) (ow
 		view.Plan = plan.ID
 		view.PlanName = plan.Name
 		view.Status = wp.Status
-		view.Seats = wp.Seats
 		view.Provider = wp.Provider
 		view.CustomerID = wp.CustomerID
 		view.SubscriptionID = wp.SubscriptionID
@@ -1126,7 +1458,7 @@ func (s *Server) handleOwnerOverview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	info := s.serverInfo(ctx)
 	workspaces := []ownerWorkspaceView{}
-	activeSeats := 0
+	activeUsers := 0
 	if s.IsHosted() {
 		records, err := s.store.ListWorkspaces(ctx)
 		if err != nil {
@@ -1139,14 +1471,14 @@ func (s *Server) handleOwnerOverview(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			workspaces = append(workspaces, view)
-			activeSeats += view.ActiveUsers
+			activeUsers += view.ActiveUsers
 		}
 	} else {
 		if _, err := s.store.GetWorkspace(ctx, WorkspaceID); err == nil {
 			view, err := s.ownerWorkspaceView(ctx, WorkspaceID)
 			if err == nil {
 				workspaces = append(workspaces, view)
-				activeSeats += view.ActiveUsers
+				activeUsers += view.ActiveUsers
 			}
 		}
 	}
@@ -1187,7 +1519,7 @@ func (s *Server) handleOwnerOverview(w http.ResponseWriter, r *http.Request) {
 		"totals": map[string]any{
 			"workspaces":  len(workspaces),
 			"users":       users,
-			"activeSeats": activeSeats,
+			"activeUsers": activeUsers,
 			"waiting":     len(waitingViews),
 		},
 		"workspaces":  workspaces,
@@ -1349,7 +1681,6 @@ func (s *Server) handleOwnerWaitlistInvite(w http.ResponseWriter, r *http.Reques
 type issueKeyRequest struct {
 	Customer string `json:"customer"`
 	Email    string `json:"email"`
-	Seats    int    `json:"seats"`
 	Expires  string `json:"expires"`
 }
 
@@ -1366,10 +1697,6 @@ func (s *Server) handleOwnerIssueKey(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "Enter the customer name for the license key.")
 		return
 	}
-	if req.Seats < 1 || req.Seats > licensing.MaxSeats {
-		writeErr(w, http.StatusBadRequest, "Seats must be between 1 and 100000.")
-		return
-	}
 	email := auth.NormalizeEmail(req.Email)
 	if email != "" && !auth.ValidEmail(email) {
 		writeErr(w, http.StatusBadRequest, "Enter a valid email address, or leave it empty.")
@@ -1382,7 +1709,7 @@ func (s *Server) handleOwnerIssueKey(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	key, err := licensing.Sign(licensing.Claims{Customer: customer, Seats: req.Seats, Expires: expires})
+	key, err := licensing.Sign(licensing.Claims{Customer: customer, Plan: "team", Expires: expires})
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -1398,7 +1725,7 @@ func (s *Server) handleOwnerIssueKey(w http.ResponseWriter, r *http.Request) {
 		ID:        id,
 		Customer:  customer,
 		Email:     email,
-		Seats:     req.Seats,
+		Seats:     0,
 		Expires:   expires,
 		Key:       key,
 		Status:    "active",
@@ -1415,7 +1742,7 @@ func (s *Server) handleOwnerIssueKey(w http.ResponseWriter, r *http.Request) {
 		}
 		s.sendEmail(ctx, "", email, "license_key_delivery", map[string]string{
 			"Customer": customer,
-			"Seats":    fmt.Sprintf("%d", req.Seats),
+			"Seats":    "Unlimited active users",
 			"Expires":  expiresLabel,
 			"Key":      key,
 		})

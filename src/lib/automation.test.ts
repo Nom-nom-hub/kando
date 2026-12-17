@@ -27,12 +27,14 @@ import {
   evaluateConditions,
   exportAutomationRules,
   importAutomationRules,
+  isAdvancedAutomationRule,
   parseAutomationImport,
   runAfterManualChange,
   runAutomationPass,
   runTimedAutomation,
   runsLast24Hours,
   setAutomationRuleEnabled,
+  templateIsAdvanced,
   templateUnavailableReason,
   triggerMatches,
   updateAutomationRule,
@@ -72,6 +74,21 @@ function blankState(): KandoState {
 
 function at(day: number, hour = 9, minute = 0): Date {
   return new Date(2026, 11, day, hour, minute, 0);
+}
+
+function ruleWith(overrides: Partial<AutomationRule> = {}): AutomationRule {
+  return {
+    id: 'rule-test',
+    name: 'Test rule',
+    enabled: true,
+    trigger: { type: 'card_created' },
+    conditions: [],
+    match: 'all',
+    actions: [{ id: 'action-1', type: 'add_comment', text: 'Hello' }],
+    createdAt: ISO,
+    updatedAt: ISO,
+    ...overrides,
+  };
 }
 
 function boardOf(state: KandoState, boardId = 'b1'): Board {
@@ -165,6 +182,43 @@ function runSingleAction(action: AutomationAction, setup?: (state: KandoState) =
   const result = runAutomationPass(state, 'b1', [event('comment_posted', { text: 'trigger' })], NOW);
   return { result, rule, board: boardOf(result.state), card: cardOf(result.state) };
 }
+
+describe('automation plan gates', () => {
+  it('keeps basic rules free and marks advanced rules', () => {
+    expect(isAdvancedAutomationRule(ruleWith())).toBe(false);
+    expect(isAdvancedAutomationRule(ruleWith({ trigger: { type: 'label_added', labelId: 'l1' } }))).toBe(false);
+    expect(
+      isAdvancedAutomationRule(
+        ruleWith({ conditions: [{ id: 'c1', type: 'in_list', listId: 'list-1' }] }),
+      ),
+    ).toBe(true);
+    expect(
+      isAdvancedAutomationRule(
+        ruleWith({
+          actions: [
+            { id: 'a1', type: 'add_comment', text: 'One' },
+            { id: 'a2', type: 'archive_card' },
+          ],
+        }),
+      ),
+    ).toBe(true);
+    expect(isAdvancedAutomationRule(ruleWith({ trigger: { type: 'due_reached', mode: 'overdue' } }))).toBe(true);
+    expect(
+      isAdvancedAutomationRule(
+        ruleWith({ actions: [{ id: 'a1', type: 'create_card', listId: 'list-1', title: 'New' }] }),
+      ),
+    ).toBe(true);
+  });
+
+  it('marks advanced templates', () => {
+    expect(templateIsAdvanced('urgent-label')).toBe(false);
+    expect(templateIsAdvanced('assigned-comment')).toBe(false);
+    expect(templateIsAdvanced('checklist-review')).toBe(false);
+    expect(templateIsAdvanced('done-archive')).toBe(true);
+    expect(templateIsAdvanced('due-soon-label')).toBe(true);
+    expect(templateIsAdvanced('requests-assign')).toBe(true);
+  });
+});
 
 describe('automation events and trigger matching', () => {
   it('diffs card creation, moves, labels, members, priority, custom fields, checklists, comments and due dates', () => {

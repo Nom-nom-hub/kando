@@ -56,6 +56,8 @@ interface HomeViewProps {
   onExportCsv: (board: Board) => void;
   onOpenWorkspaceSettings: () => void;
   onOpenMyCards: () => void;
+  canUsePortfolios?: boolean;
+  canExportCsv?: boolean;
 }
 
 const VISIBILITY_LABELS: Record<BoardVisibility, string> = {
@@ -83,6 +85,8 @@ interface BoardCardProps {
   onChangeCover: () => void;
   onRequestDelete: () => void;
   onExportCsv: () => void;
+  canUsePortfolios: boolean;
+  canExportCsv: boolean;
 }
 
 function BoardCard({
@@ -94,6 +98,8 @@ function BoardCard({
   onChangeCover,
   onRequestDelete,
   onExportCsv,
+  canUsePortfolios,
+  canExportCsv,
 }: BoardCardProps) {
   const titleRef = useRef<EditableTitleHandle>(null);
   const background = getBackground(board.background);
@@ -115,29 +121,42 @@ function BoardCard({
       icon: <ImageIcon size={15} />,
       onSelect: onChangeCover,
     },
-    ...collections.map((item) => ({
-      label: `Move to collection: ${item.name}`,
-      icon: <FolderKanban size={15} />,
-      disabled: board.collectionId === item.id,
-      onSelect: () =>
-        onUpdate(
-          (state) => setBoardCollection(state, board.id, item.id),
-          `Move board to ${item.name}`,
-        ),
-    })),
-    ...(board.collectionId
+    ...(canUsePortfolios
       ? [
-          {
-            label: 'Remove from collection',
+          ...collections.map((item) => ({
+            label: `Move to collection: ${item.name}`,
             icon: <FolderKanban size={15} />,
+            disabled: board.collectionId === item.id,
             onSelect: () =>
               onUpdate(
-                (state) => setBoardCollection(state, board.id, null),
-                'Remove board from collection',
+                (state) => setBoardCollection(state, board.id, item.id),
+                `Move board to ${item.name}`,
               ),
-          },
+          })),
+          ...(board.collectionId
+            ? [
+                {
+                  label: 'Remove from collection',
+                  icon: <FolderKanban size={15} />,
+                  onSelect: () =>
+                    onUpdate(
+                      (state) => setBoardCollection(state, board.id, null),
+                      'Remove board from collection',
+                    ),
+                },
+              ]
+            : []),
         ]
-      : []),
+      : collections.length > 0
+        ? [
+            {
+              label: 'Portfolios need Pro or Team',
+              icon: <FolderKanban size={15} />,
+              disabled: true,
+              onSelect: () => {},
+            },
+          ]
+        : []),
     {
       label: 'Duplicate board',
       icon: <Copy size={15} />,
@@ -146,8 +165,9 @@ function BoardCard({
         onUpdate((state) => duplicateBoard(state, board.id, displayName), 'Duplicate board'),
     },
     {
-      label: 'Export CSV',
+      label: canExportCsv ? 'Export CSV' : 'Export CSV · Pro',
       icon: <Download size={15} />,
+      disabled: !canExportCsv,
       onSelect: onExportCsv,
     },
     {
@@ -287,6 +307,8 @@ export function HomeView({
   onExportCsv,
   onOpenWorkspaceSettings,
   onOpenMyCards,
+  canUsePortfolios = true,
+  canExportCsv = true,
 }: HomeViewProps) {
   const [filter, setFilter] = useState<'all' | 'starred'>('all');
   const [grouping, setGrouping] = useState<'all' | 'collections'>('collections');
@@ -373,6 +395,8 @@ export function HomeView({
       onChangeCover={() => onChangeCover(board)}
       onRequestDelete={() => onRequestDeleteBoard(board)}
       onExportCsv={() => onExportCsv(board)}
+      canUsePortfolios={canUsePortfolios}
+      canExportCsv={canExportCsv}
     />
   );
 

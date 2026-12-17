@@ -14,53 +14,90 @@ import (
 	"kando/internal/store"
 )
 
-// canUseAutomation checks the plan feature gate for automation rules. On a
-// hosted Free workspace, existing rules stay readable and editable, but new
-// rules need a plan with the automations feature. Self-hosted keeps everything.
-func (s *Server) canUseAutomation(ctx context.Context, workspaceID string, existingRaw []byte, incoming map[string]any) bool {
-	if !s.IsHosted() {
+// canUseAutomation checks the plan feature gate for automation rules. Free
+// includes basic rules (one basic trigger and one basic action, no
+// conditions). Advanced rules need Pro or Team. Existing rules stay readable
+// and editable after a downgrade, and no data is deleted.
+func (s *Server) canUseAutomation(ctx context.Context, workspaceID, userID string, existingRaw []byte, incoming map[string]any) bool {
+	ent, err := s.entitlementsForUser(ctx, workspaceID, userID)
+	if err != nil || ent.HasFeature("advanced-automation") {
 		return true
 	}
-	ent, err := s.entitlements(ctx, workspaceID)
-	if err != nil || ent.HasFeature("automations") {
-		return true
-	}
-	incomingIDs := automationRuleIDs(incoming)
-	if len(incomingIDs) == 0 {
+	rules := automationRules(incoming)
+	if len(rules) == 0 {
 		return true
 	}
 	existingIDs := map[string]bool{}
 	if len(existingRaw) > 0 {
 		var prev map[string]any
 		if err := json.Unmarshal(existingRaw, &prev); err == nil {
-			for _, id := range automationRuleIDs(prev) {
-				existingIDs[id] = true
+			for _, r := range automationRules(prev) {
+				if id, _ := r["id"].(string); id != "" {
+					existingIDs[id] = true
+				}
 			}
 		}
 	}
-	for _, id := range incomingIDs {
-		if !existingIDs[id] {
+	for _, rule := range rules {
+		id, _ := rule["id"].(string)
+		if id != "" && existingIDs[id] {
+			continue
+		}
+		if isAdvancedAutomationRule(rule) {
 			return false
 		}
 	}
 	return true
 }
 
-func automationRuleIDs(board map[string]any) []string {
+func automationRules(board map[string]any) []map[string]any {
 	auto, _ := board["automation"].(map[string]any)
 	if auto == nil {
 		return nil
 	}
-	rules, _ := auto["rules"].([]any)
-	var ids []string
-	for _, r := range rules {
+	raw, _ := auto["rules"].([]any)
+	out := make([]map[string]any, 0, len(raw))
+	for _, r := range raw {
 		if rm, ok := r.(map[string]any); ok {
-			if id, _ := rm["id"].(string); id != "" {
-				ids = append(ids, id)
+			out = append(out, rm)
+		}
+	}
+	return out
+}
+
+var basicAutomationTriggers = map[string]bool{
+	"card_created": true, "card_moved_to_list": true, "label_added": true,
+	"member_assigned": true, "checklist_completed": true,
+}
+
+var basicAutomationActions = map[string]bool{
+	"move_to_list": true, "add_label": true, "assign_member": true,
+	"set_priority": true, "add_comment": true, "archive_card": true,
+}
+
+// isAdvancedAutomationRule mirrors isAdvancedAutomationRule in the web app.
+func isAdvancedAutomationRule(rule map[string]any) bool {
+	if conditions, ok := rule["conditions"].([]any); ok && len(conditions) > 0 {
+		return true
+	}
+	actions, ok := rule["actions"].([]any)
+	if ok && len(actions) > 1 {
+		return true
+	}
+	trigger, _ := rule["trigger"].(map[string]any)
+	if trigger != nil {
+		if t, _ := trigger["type"].(string); t != "" && !basicAutomationTriggers[t] {
+			return true
+		}
+	}
+	if ok && len(actions) == 1 {
+		if action, ok := actions[0].(map[string]any); ok {
+			if a, _ := action["type"].(string); a != "" && !basicAutomationActions[a] {
+				return true
 			}
 		}
 	}
-	return ids
+	return false
 }
 
 // handleGetBoard returns one board after checking read access. Boards of
@@ -134,8 +171,8 @@ func (s *Server) handleCreateBoard(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "The board needs a title.")
 		return
 	}
-	if !s.canUseAutomation(ctx, wsID, nil, board) {
-		writeErr(w, http.StatusForbidden, "Automations need the Pro plan. Upgrade in Plan & billing to add rules.")
+	if !s.canUseAutomation(ctx, wsID, user.ID, nil, board) {
+		writeErr(w, http.StatusForbidden, "Advanced automation needs Pro or Team. Upgrade in Plan & billing to add this rule.")
 		return
 	}
 	if _, err := s.store.GetBoard(ctx, id); err == nil {
@@ -257,8 +294,8 @@ func (s *Server) handleUpdateBoard(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if !s.canUseAutomation(ctx, wsID, []byte(existing.Data), incoming) {
-		writeErr(w, http.StatusForbidden, "Automations need the Pro plan. Upgrade in Plan & billing to add rules.")
+	if !s.canUseAutomation(ctx, wsID, user.ID, []byte(existing.Data), incoming) {
+		writeErr(w, http.StatusForbidden, "Advanced automation needs Pro or Team. Upgrade in Plan & billing to add this rule.")
 		return
 	}
 	now := s.now()

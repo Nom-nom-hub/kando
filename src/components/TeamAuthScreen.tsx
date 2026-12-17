@@ -238,7 +238,7 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
           : hostedMode
             ? waitlistMode
               ? 'Sign-ups open in steps. Leave your details and we will email you when your workspace is ready. No account is created yet.'
-              : 'Start free with up to 10 active users. No card needed. We will email you a verification link.'
+              : 'Start free with up to 3 active users. No card needed. We will email you a verification link.'
             : 'Create a local account on this server. No email is sent and no cloud service is used.'
         : 'Create your account to join the workspace. This invite link works once.';
 
@@ -293,7 +293,7 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
           </h1>
           <p className="mt-4 max-w-[26rem] text-[15.5px] leading-relaxed text-[#f8f4ec]/75">
             {hostedMode
-              ? "Sign up free, invite your team, and see each other's changes in seconds. Upgrade to Pro or Team when you need more."
+              ? "Sign up free, invite your team, and see each other's changes in seconds. Upgrade to Pro ($39/year for one person) or Team ($30/month flat for the whole workspace) when you need more."
               : "Sign in, share boards, and see each other's changes in seconds. Runs on a computer in your office or a small VPS — no cloud needed."}
           </p>
           <ul className="mt-8 space-y-3.5 text-[14px] text-[#f8f4ec]/90">
@@ -313,15 +313,15 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
               <ShieldCheck size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-[#f2b49c]" />
               <span>
                 {hostedMode
-                  ? 'Free for up to 10 active users. Pro $39 a year, Team $3 per user a month — paid plans arrive at launch.'
-                  : 'Free for up to 10 active users. Your data stays in your hands.'}
+                  ? 'Free for up to 3 active users. Pro $39 a year for one person, Team $30 a month flat for the whole workspace.'
+                  : 'Free for up to 10 active users. Team license $30 a month flat for unlimited active users.'}
               </span>
             </li>
           </ul>
         </div>
         <p className="relative z-10 text-[11.5px] font-semibold uppercase tracking-[0.16em] text-[#f8f4ec]/45">
           {hostedMode
-            ? 'Hosted by Kando · Free up to 10 active users · No card needed'
+            ? 'Hosted by Kando · Free up to 3 active users · No card needed'
             : 'Self-hosted · No telemetry · No external services'}
         </p>
       </aside>
@@ -560,7 +560,7 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
 
           {hostedMode ? (
             <p className="mt-5 text-center text-[12.5px] font-semibold text-ink-soft">
-              Free for up to 10 active users ·{' '}
+              Free for up to 3 active users ·{' '}
               <a
                 href="/pricing"
                 className="font-bold text-ink underline decoration-ember/60 decoration-2 underline-offset-4 transition hover:text-ember-strong"

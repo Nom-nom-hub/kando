@@ -106,6 +106,8 @@ interface CardModalProps {
   readOnly: boolean;
   viewerKey: string;
   teamMode?: boolean;
+  canUseTimeTracking?: boolean;
+  canUseDependencies?: boolean;
   onClose: () => void;
   onChange: (updater: (state: KandoState) => KandoState, label?: string) => void;
   onDelete: () => void;
@@ -1019,6 +1021,8 @@ export function CardModal({
   readOnly,
   viewerKey,
   teamMode = false,
+  canUseTimeTracking = true,
+  canUseDependencies = true,
   onClose,
   onChange,
   onDelete,
@@ -1852,12 +1856,20 @@ export function CardModal({
               </Section>
 
               <Section id="card-links-heading" title="Linked cards" icon={<Link2 size={14} aria-hidden="true" />}>
+                {!canUseDependencies ? (
+                  <p className="mb-2 rounded-2xl border border-line bg-paper px-3.5 py-2.5 text-[12px] font-semibold text-ink-soft">
+                    Dependencies need Pro or Team.{' '}
+                    <a href="/billing" className="font-bold text-ember-strong underline">
+                      See plans
+                    </a>
+                  </p>
+                ) : null}
                 <LinksSection
                   board={board}
                   card={card}
                   displayName={displayName}
                   now={now}
-                  readOnly={readOnly}
+                  readOnly={readOnly || !canUseDependencies}
                   onChange={onChange}
                 />
               </Section>
@@ -1874,12 +1886,20 @@ export function CardModal({
               </Section>
 
               <Section id="card-time-heading" title="Time tracking" icon={<Timer size={14} aria-hidden="true" />}>
+                {!canUseTimeTracking ? (
+                  <p className="mb-2 rounded-2xl border border-line bg-paper px-3.5 py-2.5 text-[12px] font-semibold text-ink-soft">
+                    Time tracking needs Pro or Team.{' '}
+                    <a href="/billing" className="font-bold text-ember-strong underline">
+                      See plans
+                    </a>
+                  </p>
+                ) : null}
                 <TimeSection
                   board={board}
                   card={card}
                   displayName={displayName}
                   now={now}
-                  readOnly={readOnly}
+                  readOnly={readOnly || !canUseTimeTracking}
                   onChange={onChange}
                 />
               </Section>

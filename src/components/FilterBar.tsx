@@ -16,6 +16,7 @@ interface FilterBarProps {
   board: Board;
   filters: BoardFilters;
   onChange: (filters: BoardFilters) => void;
+  canSaveFilters?: boolean;
   onSaveFilter: (name: string, filters: BoardFilters) => void;
   onDeleteSavedFilter: (filterId: string) => void;
 }
@@ -34,6 +35,7 @@ export function FilterBar({
   board,
   filters,
   onChange,
+  canSaveFilters = true,
   onSaveFilter,
   onDeleteSavedFilter,
 }: FilterBarProps) {
@@ -69,6 +71,7 @@ export function FilterBar({
 
   const submitSave = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!canSaveFilters) return;
     const name = filterName.trim();
     if (!name) return;
     onSaveFilter(name, filters);
@@ -174,16 +177,27 @@ export function FilterBar({
               <Bookmark size={13} aria-hidden="true" />,
             )
           : null}
-        <button
-          type="button"
-          aria-expanded={openPanel === 'save'}
-          disabled={!active}
-          onClick={() => setOpenPanel(openPanel === 'save' ? null : 'save')}
-          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[12px] font-bold text-ink-soft transition hover:border-line-strong disabled:opacity-40"
-        >
-          <Save size={13} aria-hidden="true" />
-          Save this filter
-        </button>
+        {canSaveFilters ? (
+          <button
+            type="button"
+            aria-expanded={openPanel === 'save'}
+            disabled={!active}
+            onClick={() => setOpenPanel(openPanel === 'save' ? null : 'save')}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[12px] font-bold text-ink-soft transition hover:border-line-strong disabled:opacity-40"
+          >
+            <Save size={13} aria-hidden="true" />
+            Save this filter
+          </button>
+        ) : (
+          <a
+            href="/billing"
+            title="Saved filters need Pro or Team."
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[12px] font-bold text-ink-soft transition hover:border-line-strong"
+          >
+            <Save size={13} aria-hidden="true" />
+            Saved filters · Pro
+          </a>
+        )}
         {active ? (
           <button
             type="button"
@@ -358,7 +372,7 @@ export function FilterBar({
         </div>
       ) : null}
 
-      {openPanel === 'save' ? (
+      {openPanel === 'save' && canSaveFilters ? (
         <form
           onSubmit={submitSave}
           className="anim-pop mt-2 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-3 shadow-card"

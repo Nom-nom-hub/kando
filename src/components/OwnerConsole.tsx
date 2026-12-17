@@ -78,8 +78,6 @@ function planTone(plan: string): string {
       return 'border-fern/30 bg-fern-soft text-ink';
     case 'pro':
       return 'border-ink/20 bg-paper text-ink';
-    case 'business':
-      return 'border-line bg-canvas text-ink-soft';
     default:
       return 'border-line bg-surface text-ink-soft';
   }
@@ -117,16 +115,12 @@ function WorkspaceRow({ ws }: { ws: TeamOwnerWorkspace }) {
             {ws.ownerEmail || 'No Admin yet'} · <span className="font-mono text-[11px]">{shortId(ws.id)}</span>
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-x-5 gap-y-1 text-[11.5px] sm:grid-cols-4 sm:text-right">
+        <div className="grid grid-cols-2 gap-x-5 gap-y-1 text-[11.5px] sm:grid-cols-3 sm:text-right">
           <div>
-            <p className="font-bold uppercase tracking-[0.1em] text-muted">Active seats</p>
+            <p className="font-bold uppercase tracking-[0.1em] text-muted">Active users</p>
             <p className="mt-0.5 font-bold text-ink">
               {ws.activeUsers} / {ws.limit === 0 ? '∞' : ws.limit}
             </p>
-          </div>
-          <div>
-            <p className="font-bold uppercase tracking-[0.1em] text-muted">Paid seats</p>
-            <p className="mt-0.5 font-bold text-ink">{ws.seats > 0 ? ws.seats : '—'}</p>
           </div>
           <div>
             <p className="font-bold uppercase tracking-[0.1em] text-muted">Users</p>
@@ -162,7 +156,6 @@ export function OwnerConsole() {
 
   const [keyCustomer, setKeyCustomer] = useState('');
   const [keyEmail, setKeyEmail] = useState('');
-  const [keySeats, setKeySeats] = useState('25');
   const [keyExpires, setKeyExpires] = useState('');
   const [newKey, setNewKey] = useState<TeamLicenseKey | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -250,22 +243,15 @@ export function OwnerConsole() {
 
   const issueKey = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const seats = Number(keySeats);
-    if (!Number.isFinite(seats) || seats < 1) {
-      setError('Seats must be a whole number of 1 or more.');
-      return;
-    }
     void run('issue-key', async () => {
       const res = await teamApi.ownerIssueKey({
         customer: keyCustomer.trim(),
         email: keyEmail.trim() || undefined,
-        seats: Math.trunc(seats),
         expires: keyExpires.trim() || undefined,
       });
       setNewKey(res.key);
       setKeyCustomer('');
       setKeyEmail('');
-      setKeySeats('25');
       setKeyExpires('');
       return keyEmail.trim()
         ? `License key issued for ${res.key.customer} and emailed to ${res.key.email}.`
@@ -321,8 +307,8 @@ export function OwnerConsole() {
           Owner console
         </h1>
         <p className="mt-2 max-w-[680px] text-[14px] leading-relaxed text-ink-soft">
-          Every workspace, its plan and seats, the waiting list, license keys and the email outbox
-          in one place. Only operator accounts can open this page.
+          Every workspace, its plan and active users, the waiting list, license keys and the email
+          outbox in one place. Only operator accounts can open this page.
         </p>
 
         {error ? (
@@ -375,7 +361,7 @@ export function OwnerConsole() {
               {[
                 { label: 'Workspaces', value: overview.totals.workspaces, icon: Building2 },
                 { label: 'Users', value: overview.totals.users, icon: Users },
-                { label: 'Active seats', value: overview.totals.activeSeats, icon: UserCheck },
+                { label: 'Active users', value: overview.totals.activeUsers, icon: UserCheck },
                 { label: 'Waiting list', value: overview.totals.waiting, icon: Clock },
               ].map((stat) => {
                 const Icon = stat.icon;
@@ -486,9 +472,9 @@ export function OwnerConsole() {
                     Workspaces ({overview.workspaces.length})
                   </h2>
                   <p className="mt-1 text-xs leading-relaxed text-muted">
-                    Every customer team on this server with its plan, seats and status. Hosted
-                    billing updates the workspace plan directly; license keys are for self-hosted
-                    servers.
+                    Every customer team on this server with its plan, active users and status.
+                    Hosted billing updates the workspace plan directly; license keys are for
+                    self-hosted servers.
                   </p>
                 </div>
               </div>
@@ -607,9 +593,10 @@ export function OwnerConsole() {
                 License keys
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-muted">
-                Offline keys for self-hosted Kando buyers. Signing uses the server&apos;s
-                KANDO_LICENSE_SEED; with an email address the key is also sent through the email
-                layer and listed in the buyer&apos;s account.
+                Offline Team keys for self-hosted Kando buyers: unlimited active users and every
+                Pro feature for every member. Signing uses the server&apos;s KANDO_LICENSE_SEED;
+                with an email address the key is also sent through the email layer and listed in
+                the buyer&apos;s account.
               </p>
 
               {newKey ? (
@@ -618,7 +605,7 @@ export function OwnerConsole() {
                   className="mt-3 rounded-2xl border border-fern/30 bg-fern-soft p-3.5"
                 >
                   <p className="text-[12.5px] font-bold text-ink">
-                    New key for {newKey.customer} · {newKey.seats} seats
+                    New key for {newKey.customer} · Unlimited active users
                     {newKey.expires ? ` · expires ${newKey.expires}` : ' · no expiry'}
                   </p>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -643,7 +630,7 @@ export function OwnerConsole() {
 
               <form
                 onSubmit={issueKey}
-                className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.2fr_0.6fr_0.8fr_auto] lg:items-end"
+                className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.2fr_0.8fr_auto] lg:items-end"
                 aria-label="Issue a license key"
               >
                 <label className="block">
@@ -666,19 +653,6 @@ export function OwnerConsole() {
                     value={keyEmail}
                     onChange={(event) => setKeyEmail(event.target.value)}
                     placeholder="buyer@acme.com"
-                    className={`${FIELD} mt-1`}
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-[11.5px] font-bold text-ink-soft">Seats</span>
-                  <input
-                    aria-label="License seats"
-                    type="number"
-                    min={1}
-                    max={100000}
-                    value={keySeats}
-                    onChange={(event) => setKeySeats(event.target.value)}
-                    required
                     className={`${FIELD} mt-1`}
                   />
                 </label>
@@ -713,7 +687,7 @@ export function OwnerConsole() {
                         <p className="flex flex-wrap items-center gap-2 text-[13px] font-bold text-ink">
                           <span>{key.customer}</span>
                           <span className="rounded-full border border-line bg-canvas px-2 py-0.5 text-[10.5px] font-bold text-ink-soft">
-                            {key.seats} seats
+                            {key.seats > 0 ? `${key.seats} active users` : 'Unlimited active users'}
                           </span>
                           <span
                             className={`rounded-full border px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wide ${

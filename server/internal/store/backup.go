@@ -35,6 +35,7 @@ type Backup struct {
 	Notifications      []Notification      `json:"notifications"`
 	Plan               *WorkspacePlan      `json:"plan,omitempty"`
 	WorkspacePlans     []WorkspacePlan     `json:"workspacePlans,omitempty"`
+	UserPlans          []UserPlan          `json:"userPlans,omitempty"`
 	EmailVerifications []EmailVerification `json:"emailVerifications,omitempty"`
 	EmailOutbox        []EmailOutboxEntry  `json:"emailOutbox,omitempty"`
 	SignupRequests     []SignupRequest     `json:"signupRequests,omitempty"`
@@ -153,6 +154,9 @@ func (s *Store) ExportBackup(ctx context.Context, now time.Time) (*Backup, error
 
 	if plans, err := s.ListWorkspacePlans(ctx); err == nil {
 		b.WorkspacePlans = plans
+	}
+	if plans, err := s.ListUserPlans(ctx); err == nil {
+		b.UserPlans = plans
 	}
 	if list, err := s.listEmailVerifications(ctx); err == nil {
 		b.EmailVerifications = list
@@ -275,7 +279,7 @@ func (s *Store) RestoreBackup(ctx context.Context, b *Backup) error {
 	defer tx.Rollback()
 	for _, table := range []string{
 		"sessions", "notifications", "invitations", "boards", "memberships", "workspaces",
-		"workspace_plans", "email_verifications", "password_resets", "email_outbox",
+		"workspace_plans", "user_plans", "email_verifications", "password_resets", "email_outbox",
 		"signup_requests", "billing_events", "invoices", "license_keys", "users", "settings",
 	} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table); err != nil {
@@ -336,6 +340,14 @@ func (s *Store) RestoreBackup(ctx context.Context, b *Backup) error {
 			 VALUES(?,?,?,?,?,?,?,?,?,?)`,
 			p.WorkspaceID, p.Plan, p.Status, p.Provider, p.CustomerID, p.SubscriptionID, p.Seats, p.CurrentPeriodEnd, boolInt(p.CancelAtPeriodEnd), p.UpdatedAt); err != nil {
 			return fmt.Errorf("restore plan: %w", err)
+		}
+	}
+	for _, p := range b.UserPlans {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO user_plans(user_id, plan, status, provider, customer_id, subscription_id, current_period_end, cancel_at_period_end, updated_at)
+			 VALUES(?,?,?,?,?,?,?,?,?)`,
+			p.UserID, p.Plan, p.Status, p.Provider, p.CustomerID, p.SubscriptionID, p.CurrentPeriodEnd, boolInt(p.CancelAtPeriodEnd), p.UpdatedAt); err != nil {
+			return fmt.Errorf("restore user plan: %w", err)
 		}
 	}
 	for _, v := range b.EmailVerifications {

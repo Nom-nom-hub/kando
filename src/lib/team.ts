@@ -60,6 +60,11 @@ export interface TeamEntitlements {
   planStatus?: string;
   planPriceLabel?: string;
   features?: string[];
+  userPlan?: string;
+  userPlanName?: string;
+  userPlanStatus?: string;
+  userPlanPriceLabel?: string;
+  proActive?: boolean;
 }
 
 export interface TeamNotification {
@@ -156,6 +161,7 @@ export interface TeamLicenseInfo {
   valid: boolean;
   reason?: string;
   customer?: string;
+  plan?: string;
   seats?: number;
   expires?: string;
 }
@@ -179,8 +185,8 @@ export interface TeamPlan {
   priceCents: number;
   priceLabel: string;
   interval: string;
-  perSeat: boolean;
   activeUserLimit: number;
+  selfHostedActiveUserLimit: number;
   features: string[];
   featureLabels?: string[];
   available: boolean;
@@ -192,7 +198,6 @@ export interface TeamBillingSubscription {
   planName: string;
   status: string;
   provider: string;
-  seats: number;
   currentPeriodEnd: string;
   cancelAtPeriodEnd: boolean;
   customerId?: string;
@@ -216,6 +221,7 @@ export interface TeamBillingOverview {
   hosted: boolean;
   plan: TeamPlan;
   subscription: TeamBillingSubscription;
+  userSubscription: TeamBillingSubscription;
   entitlements: TeamEntitlements;
   plans: TeamPlan[];
   invoices: TeamBillingInvoice[];
@@ -223,6 +229,7 @@ export interface TeamBillingOverview {
   testMode: boolean;
   note?: string;
   canManage: boolean;
+  canManagePro: boolean;
   license?: { key: string; info: TeamLicenseInfo };
 }
 
@@ -238,7 +245,6 @@ export interface TeamTestSession {
   planName: string;
   priceLabel: string;
   interval: string;
-  seats: number;
   amountCents: number;
   currency: string;
   workspace: string;
@@ -265,7 +271,6 @@ export interface TeamOwnerWorkspace {
   plan: string;
   planName: string;
   status: string;
-  seats: number;
   activeUsers: number;
   limit: number;
   users: number;
@@ -307,7 +312,7 @@ export interface TeamOwnerOverview {
   billing: { provider: string; testMode: boolean; note?: string };
   email: { sender: string };
   seed: { usingDevSeed: boolean };
-  totals: { workspaces: number; users: number; activeSeats: number; waiting: number };
+  totals: { workspaces: number; users: number; activeUsers: number; waiting: number };
   workspaces: TeamOwnerWorkspace[];
   waitingList: TeamOwnerSignup[];
   outbox: TeamEmailOutboxEntry[];
@@ -482,12 +487,17 @@ export const teamApi = {
       '/api/plans',
     ),
   billing: () => request<TeamBillingOverview>('/api/billing'),
-  billingCheckout: (body: { plan: string; seats?: number }) =>
+  billingCheckout: (body: { plan: string }) =>
     request<TeamCheckoutResponse>('/api/billing/checkout', { method: 'POST', body }),
-  billingPortal: () => request<{ url: string }>('/api/billing/portal', { method: 'POST' }),
-  billingCancel: () =>
+  billingPortal: (scope?: 'pro') =>
+    request<{ url: string }>('/api/billing/portal', {
+      method: 'POST',
+      body: scope ? { scope } : undefined,
+    }),
+  billingCancel: (scope?: 'pro') =>
     request<{ ok: boolean; cancelAtPeriodEnd?: boolean; canceled?: boolean }>('/api/billing/cancel', {
       method: 'POST',
+      body: scope ? { scope } : undefined,
     }),
   testSession: (id: string) =>
     request<{ session: TeamTestSession }>(`/api/billing/test/session/${enc(id)}`),
@@ -499,9 +509,21 @@ export const teamApi = {
     request<{ ok: boolean; status: string }>(`/api/billing/test/session/${enc(id)}/fail`, {
       method: 'POST',
     }),
-  testRenew: () => request<{ ok: boolean }>('/api/billing/test/renew', { method: 'POST' }),
-  testFail: () => request<{ ok: boolean }>('/api/billing/test/fail', { method: 'POST' }),
-  testCancel: () => request<{ ok: boolean }>('/api/billing/test/cancel', { method: 'POST' }),
+  testRenew: (scope?: 'pro') =>
+    request<{ ok: boolean }>('/api/billing/test/renew', {
+      method: 'POST',
+      body: scope ? { scope } : undefined,
+    }),
+  testFail: (scope?: 'pro') =>
+    request<{ ok: boolean }>('/api/billing/test/fail', {
+      method: 'POST',
+      body: scope ? { scope } : undefined,
+    }),
+  testCancel: (scope?: 'pro') =>
+    request<{ ok: boolean }>('/api/billing/test/cancel', {
+      method: 'POST',
+      body: scope ? { scope } : undefined,
+    }),
   myLicenseKeys: () => request<{ keys: TeamLicenseKey[] }>('/api/license/keys'),
   ownerOverview: () => request<TeamOwnerOverview>('/api/owner/overview'),
   ownerSetSignupMode: (signupMode: 'open' | 'closed' | 'waitlist') =>
@@ -518,7 +540,7 @@ export const teamApi = {
     request<{ ok: boolean }>(`/api/owner/waitlist/${enc(id)}/decline`, { method: 'POST' }),
   ownerWaitlistInvite: (id: string) =>
     request<{ ok: boolean }>(`/api/owner/waitlist/${enc(id)}/invite`, { method: 'POST' }),
-  ownerIssueKey: (body: { customer: string; email?: string; seats: number; expires?: string }) =>
+  ownerIssueKey: (body: { customer: string; email?: string; expires?: string }) =>
     request<{ key: TeamLicenseKey }>('/api/owner/keys', { method: 'POST', body }),
   ownerRevokeKey: (id: string) =>
     request<{ ok: boolean; key: TeamLicenseKey }>(`/api/owner/keys/${enc(id)}/revoke`, {
@@ -587,6 +609,16 @@ export function inviteTokenFromUrl(): string | null {
 export function inviteUrlFor(path: string): string {
   if (typeof window === 'undefined') return path;
   return `${window.location.origin}${path}`;
+}
+
+/** True when the server entitlements include a feature. Local mode has no
+ * entitlements and always gets the full app. */
+export function teamHasFeature(
+  entitlements: TeamEntitlements | null | undefined,
+  feature: string,
+): boolean {
+  if (!entitlements) return true;
+  return Array.isArray(entitlements.features) && entitlements.features.includes(feature);
 }
 
 export function roleLabel(role: WorkspaceRole | null | undefined): string {
@@ -772,8 +804,8 @@ export interface TeamHandlers {
 
 const EMPTY_ENTITLEMENTS: TeamEntitlements = {
   activeUsers: 0,
-  limit: 10,
-  freeLimit: 10,
+  limit: 3,
+  freeLimit: 3,
   activeWindowDays: 30,
   licensed: false,
   overLimit: false,

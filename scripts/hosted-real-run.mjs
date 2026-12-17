@@ -98,11 +98,11 @@ try {
   check(health.signupMode === 'open' && health.signupOpen === true, `signup: mode=${health.signupMode}`);
   const plansRes = await (await anon.get('/api/plans')).json();
   const byId = Object.fromEntries(plansRes.plans.map((plan) => [plan.id, plan]));
-  check(plansRes.plans.length === 4, `plans: ${plansRes.plans.map((p) => p.name).join(', ')}`);
-  check(byId.free.priceCents === 0 && byId.free.activeUserLimit === 10, 'Free: $0, limit 10 active users');
-  check(byId.pro.priceCents === 3900 && byId.pro.interval === 'year', 'Pro: $39 / year');
-  check(byId.team.priceCents === 300 && byId.team.perSeat && byId.team.activeUserLimit === 0, 'Team: $3 / user / month, unlimited users');
-  check(byId.business.priceCents === 600 && byId.business.perSeat && byId.business.available === false, 'Business: $6 / user / month, later option');
+  check(plansRes.plans.length === 3, `plans: ${plansRes.plans.map((p) => p.name).join(', ')}`);
+  check(byId.free.priceCents === 0 && byId.free.activeUserLimit === 3 && byId.free.selfHostedActiveUserLimit === 10, 'Free: $0, hosted limit 3, self-hosted limit 10 active users');
+  check(byId.pro.priceCents === 3900 && byId.pro.interval === 'year' && byId.pro.activeUserLimit === 3, 'Pro: $39 / year, does not raise the workspace cap');
+  check(byId.team.priceCents === 3000 && byId.team.interval === 'month' && byId.team.activeUserLimit === 0, 'Team: $30 / month flat, unlimited users');
+  check(!byId.business, 'Business is removed from the plan table');
   await anon.dispose();
 
   section('2. Sign up two separate teams');
@@ -161,10 +161,10 @@ try {
   const syncAfter = await (await teamB.get('/api/sync')).json();
   check(syncAfter.state.boards.length === 0, 'Team B is still empty after refused restore');
 
-  section('4. Free plan limit (10 active users) on Team A');
+  section('4. Free plan limit (3 active users) on Team A');
   const billingA0 = await (await teamA.get('/api/billing')).json();
-  check(billingA0.plan.id === 'free' && billingA0.entitlements.limit === 10, `Team A starts on Free, limit ${billingA0.entitlements.limit}, provider ${billingA0.provider}`);
-  for (let index = 1; index <= 9; index += 1) {
+  check(billingA0.plan.id === 'free' && billingA0.entitlements.limit === 3, `Team A starts on Free, limit ${billingA0.entitlements.limit}, provider ${billingA0.provider}`);
+  for (let index = 1; index <= 2; index += 1) {
     const email = `member${String(index).padStart(2, '0')}@team-a.test`;
     const created = await teamA.post('/api/admin/members', {
       data: { email, displayName: `Member ${String(index).padStart(2, '0')}`, password: 'password123', role: 'Member' },
@@ -176,27 +176,51 @@ try {
     await memberCtx.dispose();
   }
   const billingA1 = await (await teamA.get('/api/billing')).json();
-  check(billingA1.entitlements.activeUsers === 10 && billingA1.entitlements.limit === 10, `Team A at the limit: ${billingA1.entitlements.activeUsers} of ${billingA1.entitlements.limit} active users`);
-  const eleventh = await teamA.post('/api/admin/members', {
-    data: { email: 'member11@team-a.test', displayName: 'Member Eleven', password: 'password123', role: 'Member' },
+  check(billingA1.entitlements.activeUsers === 3 && billingA1.entitlements.limit === 3, `Team A at the limit: ${billingA1.entitlements.activeUsers} of ${billingA1.entitlements.limit} active users`);
+  const fourth = await teamA.post('/api/admin/members', {
+    data: { email: 'member04@team-a.test', displayName: 'Member Four', password: 'password123', role: 'Member' },
   });
-  const eleventhBody = await eleventh.json();
-  check(eleventh.status() === 403 && /limit of 10/.test(eleventhBody.error ?? ''), `11th active user is blocked: "${eleventhBody.error}"`);
-  const freeBoard = newBoard('board-team-a-auto', 'Automation board');
-  freeBoard.automation = { rules: [{ id: 'rule-1', name: 'When done, move to Done' }] };
+  const fourthBody = await fourth.json();
+  check(fourth.status() === 403 && /limit of 3/.test(fourthBody.error ?? ''), `4th active user is blocked: "${fourthBody.error}"`);
+  const basicBoard = newBoard('board-team-a-basic', 'Basic automation board');
+  basicBoard.automation = {
+    rules: [
+      {
+        id: 'rule-basic',
+        name: 'Basic rule',
+        trigger: { type: 'card_created' },
+        conditions: [],
+        actions: [{ id: 'action-1', type: 'add_comment', text: 'Hello' }],
+      },
+    ],
+  };
+  const basicAuto = await teamA.post('/api/boards', { data: { board: basicBoard } });
+  check(basicAuto.status() === 201, 'Free plan allows a basic automation rule');
+  const freeBoard = newBoard('board-team-a-auto', 'Advanced automation board');
+  freeBoard.automation = {
+    rules: [
+      {
+        id: 'rule-1',
+        name: 'Advanced rule',
+        trigger: { type: 'card_created' },
+        conditions: [{ id: 'condition-1', type: 'in_list', listId: 'list-1' }],
+        actions: [{ id: 'action-1', type: 'add_comment', text: 'Hi' }],
+      },
+    ],
+  };
   const freeAuto = await teamA.post('/api/boards', { data: { board: freeBoard } });
-  check(freeAuto.status() === 403, `Free plan blocks new automation rules -> ${freeAuto.status()}`);
+  check(freeAuto.status() === 403, `Free plan blocks an advanced automation rule -> ${freeAuto.status()}`);
   delete freeBoard.automation;
   const plainBoard = await teamA.post('/api/boards', { data: { board: freeBoard } });
   check(plainBoard.status() === 201, 'Free plan still allows a normal board');
 
-  section('5. Upgrade Team A to Team ($3 / user / month, 12 seats) through the test provider');
-  const checkout = await teamA.post('/api/billing/checkout', { data: { plan: 'team', seats: 12 } });
+  section('5. Upgrade Team A to Team ($30 / month flat) through the test provider');
+  const checkout = await teamA.post('/api/billing/checkout', { data: { plan: 'team' } });
   const checkoutBody = await checkout.json();
   check(checkout.status() === 200 && checkoutBody.provider === 'test' && checkoutBody.url.includes('/billing/test-checkout?session='), `checkout URL: ${checkoutBody.url}`);
   const sessionId = checkoutBody.sessionId;
   const sessionInfo = await (await teamA.get(`/api/billing/test/session/${sessionId}`)).json();
-  check(sessionInfo.session?.amountCents === 3600 && sessionInfo.session?.seats === 12, `test checkout session: ${sessionInfo.session?.planName} ${sessionInfo.session?.seats} seats = $${(sessionInfo.session?.amountCents ?? 0) / 100}`);
+  check(sessionInfo.session?.amountCents === 3000 && sessionInfo.session?.seats === undefined && sessionInfo.session?.priceLabel === '$30 / month', `test checkout session: ${sessionInfo.session?.planName} ${sessionInfo.session?.priceLabel} = $${(sessionInfo.session?.amountCents ?? 0) / 100}, no seats`);
   const otherTeamSession = await teamB.get(`/api/billing/test/session/${sessionId}`);
   check(otherTeamSession.status() === 404, `Team B cannot open Team A checkout session -> ${otherTeamSession.status()}`);
   const complete1 = await teamA.post(`/api/billing/test/session/${sessionId}/complete`);
@@ -205,27 +229,47 @@ try {
   check(complete2.status() === 200, 'test checkout completed again (same event id)');
   const billingA2 = await (await teamA.get('/api/billing')).json();
   check(billingA2.plan.id === 'team' && billingA2.subscription.status === 'active', `Team A plan: ${billingA2.plan.name}, status ${billingA2.subscription.status}`);
-  check(billingA2.entitlements.limit === 0 && billingA2.entitlements.features.includes('automations'), 'Team entitlements: unlimited users + automations');
-  check(billingA2.invoices.length === 1 && billingA2.invoices[0].amountCents === 3600 && billingA2.invoices[0].status === 'paid', `invoices after double click: ${billingA2.invoices.length} paid invoice of $${billingA2.invoices[0].amountCents / 100} (idempotent)`);
-  const seatsAfter = await teamA.post('/api/admin/members', {
-    data: { email: 'member11@team-a.test', displayName: 'Member Eleven', password: 'password123', role: 'Member' },
+  check(billingA2.entitlements.limit === 0 && billingA2.entitlements.features.includes('advanced-automation'), 'Team entitlements: unlimited users + advanced automation');
+  check(billingA2.invoices.length === 1 && billingA2.invoices[0].amountCents === 3000 && billingA2.invoices[0].status === 'paid', `invoices after double click: ${billingA2.invoices.length} paid invoice of $${billingA2.invoices[0].amountCents / 100} (idempotent)`);
+  const fourthAfter = await teamA.post('/api/admin/members', {
+    data: { email: 'member04@team-a.test', displayName: 'Member Four', password: 'password123', role: 'Member' },
   });
-  check(seatsAfter.status() === 201, 'Team allows the 11th member');
-  const member11 = await request.newContext({ baseURL: BASE });
-  await member11.post('/api/auth/login', { data: { email: 'member11@team-a.test', password: 'password123' } });
-  await member11.dispose();
-  const autoBoard = newBoard('board-team-a-auto2', 'Automation board 2');
-  autoBoard.automation = { rules: [{ id: 'rule-1', name: 'When done, move to Done' }] };
+  check(fourthAfter.status() === 201, 'Team allows the 4th member');
+  const member04 = await request.newContext({ baseURL: BASE });
+  await member04.post('/api/auth/login', { data: { email: 'member04@team-a.test', password: 'password123' } });
+  await member04.dispose();
+  const autoBoard = newBoard('board-team-a-auto2', 'Advanced automation board 2');
+  autoBoard.automation = {
+    rules: [
+      {
+        id: 'rule-1',
+        name: 'Advanced rule',
+        trigger: { type: 'card_created' },
+        conditions: [{ id: 'condition-1', type: 'in_list', listId: 'list-1' }],
+        actions: [{ id: 'action-1', type: 'add_comment', text: 'Hi' }],
+      },
+    ],
+  };
   const teamAuto = await teamA.post('/api/boards', { data: { board: autoBoard } });
-  check(teamAuto.status() === 201, 'Team allows a board with automation rules');
+  check(teamAuto.status() === 201, 'Team allows a board with advanced automation rules');
   const billingA3 = await (await teamA.get('/api/billing')).json();
-  check(billingA3.entitlements.activeUsers === 11 && billingA3.entitlements.limit === 0, `Team A now has ${billingA3.entitlements.activeUsers} active users, limit 0 (unlimited)`);
+  check(billingA3.entitlements.activeUsers === 4 && billingA3.entitlements.limit === 0, `Team A now has ${billingA3.entitlements.activeUsers} active users, limit 0 (unlimited)`);
   const teamBBilling = await (await teamB.get('/api/billing')).json();
   check(teamBBilling.plan.id === 'free' && teamBBilling.entitlements.activeUsers === 1 && teamBBilling.invoices.length === 0, 'Team B is still Free with 1 active user and no invoices');
   const teamBNoAuto = newBoard('board-team-b-auto', 'Beta automation');
-  teamBNoAuto.automation = { rules: [{ id: 'r1', name: 'Rule' }] };
+  teamBNoAuto.automation = {
+    rules: [
+      {
+        id: 'r1',
+        name: 'Advanced rule',
+        trigger: { type: 'card_created' },
+        conditions: [{ id: 'c1', type: 'in_list', listId: 'list-1' }],
+        actions: [{ id: 'a1', type: 'add_comment', text: 'Hi' }],
+      },
+    ],
+  };
   const teamBAuto = await teamB.post('/api/boards', { data: { board: teamBNoAuto } });
-  check(teamBAuto.status() === 403, 'Team B (Free) still cannot add automation rules');
+  check(teamBAuto.status() === 403, 'Team B (Free) still cannot add advanced automation rules');
 
   section('6. Renewal, failed payment and cancellation through test billing');
   const endBefore = billingA3.subscription.currentPeriodEnd;
@@ -245,16 +289,16 @@ try {
   check(cancel.status() === 200, 'simulate cancellation -> 200');
   const billingA7 = await (await teamA.get('/api/billing')).json();
   check(billingA7.plan.id === 'free' && billingA7.entitlements.plan === 'free' && billingA7.subscription.status === 'canceled', `after cancel: effective plan ${billingA7.plan.name}, subscription ${billingA7.subscription.status}`);
-  check(billingA7.entitlements.limit === 10 && billingA7.entitlements.overLimit === true && /Team plan has ended/.test(billingA7.entitlements.notice ?? ''), `fallback notice: "${billingA7.entitlements.notice}"`);
+  check(billingA7.entitlements.limit === 3 && billingA7.entitlements.overLimit === true && /Team plan has ended/.test(billingA7.entitlements.notice ?? ''), `fallback notice: "${billingA7.entitlements.notice}"`);
   const boardAfterCancel = await teamA.get('/api/boards/board-team-a-auto2');
   check(boardAfterCancel.status() === 200, 'nothing deleted on downgrade: automation board still readable');
   const blocked12 = await teamA.post('/api/admin/members', {
     data: { email: 'member12@team-a.test', displayName: 'Member Twelve', password: 'password123', role: 'Member' },
   });
-  check(blocked12.status() === 403, 'after cancellation new seats above Free limit are blocked');
+  check(blocked12.status() === 403, 'after cancellation new users above the Free limit are blocked');
   const existingLogin = await request.newContext({ baseURL: BASE });
-  const relogin = await existingLogin.post('/api/auth/login', { data: { email: 'member11@team-a.test', password: 'password123' } });
-  check(relogin.status() === 200, 'existing 11 active users can still sign in while over the Free limit');
+  const relogin = await existingLogin.post('/api/auth/login', { data: { email: 'member04@team-a.test', password: 'password123' } });
+  check(relogin.status() === 200, 'existing 4 active users can still sign in while over the Free limit');
   await existingLogin.dispose();
 
   section('7. Owner console, sign-up modes and waiting list');
@@ -302,7 +346,7 @@ try {
   await owner.put('/api/owner/settings', { data: { signupMode: 'open' } });
 
   const issueKey = await owner.post('/api/owner/keys', {
-    data: { customer: 'Self-hosted Co', email: 'buyer@selfhosted.test', seats: 25, expires: '2027-12-31' },
+    data: { customer: 'Self-hosted Co', email: 'buyer@selfhosted.test', expires: '2027-12-31' },
   });
   const issued = await issueKey.json();
   check(issueKey.status() === 201 && issued.key?.key?.startsWith('KANDO1.'), 'owner issues a KANDO1 license key for a self-hosted buyer');
@@ -345,8 +389,8 @@ try {
     await page.getByTestId('pricing-page').waitFor();
     const text = await page.locator('body').innerText();
     check(
-      ['Free', 'Pro', 'Team', 'Business', '$39 / year', '$3 / user / month', '$6 / user / month', 'Paid plans arrive at launch'].every((part) => text.includes(part)),
-      `pricing page at ${width}px shows all four plans and the launch note`,
+      ['Free', 'Pro', 'Team', '$39 / year', '$30 / month', 'No seats, no minimum, no per-user math'].every((part) => text.includes(part)) && !text.includes('Business'),
+      `pricing page at ${width}px shows Free, Pro and Team with flat Team pricing and no Business`,
     );
     await ctx.close();
   }

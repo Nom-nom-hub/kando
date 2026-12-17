@@ -122,6 +122,7 @@ interface BoardViewProps {
   readOnlyName: string | null;
   viewerKey: string;
   teamMode?: boolean;
+  canUseFeature?: (feature: string) => boolean;
 }
 
 const VIEW_TABS: Array<{
@@ -487,6 +488,7 @@ export function BoardView({
   readOnlyName,
   viewerKey,
   teamMode = false,
+  canUseFeature = () => true,
 }: BoardViewProps) {
   const background = getBackground(board.background);
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
@@ -1205,6 +1207,7 @@ export function BoardView({
               board={board}
               filters={filters}
               onChange={onFiltersChange}
+              canSaveFilters={canUseFeature('saved-filters')}
               onSaveFilter={(name, nextFilters) =>
                 onChange(
                   (state) => saveBoardFilter(state, board.id, name, nextFilters),
@@ -1244,7 +1247,13 @@ export function BoardView({
 
           {board.view === 'dashboard' ? (
             <div className="kando-scroll h-full overflow-y-auto px-4 py-5 sm:px-6">
-              <BoardDashboardView board={board} filters={filters} now={now} onOpenCard={handleOpenCard} />
+              <BoardDashboardView
+                board={board}
+                filters={filters}
+                now={now}
+                canUseWorkload={canUseFeature('workload')}
+                onOpenCard={handleOpenCard}
+              />
             </div>
           ) : null}
 
@@ -1398,6 +1407,7 @@ export function BoardView({
           board={board}
           now={now}
           readOnly={readOnly}
+          canUseAdvanced={canUseFeature('advanced-automation')}
           onClose={() => setAutomationOpen(false)}
           onChange={onChange}
         />
@@ -1439,6 +1449,8 @@ export function BoardView({
           readOnly={readOnly}
           viewerKey={viewerKey}
           teamMode={teamMode}
+          canUseTimeTracking={canUseFeature('time-tracking')}
+          canUseDependencies={canUseFeature('dependencies')}
           onClose={handleCloseCard}
           onChange={onChange}
           onDelete={() => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Board } from '../types';
-import { isTeamReadOnly, isTeamServed, roleLabel } from './team';
+import { isTeamReadOnly, isTeamServed, roleLabel, teamHasFeature, type TeamEntitlements } from './team';
 import { normalizeServerUrl } from '../components/TeamDialog';
 
 function makeBoard(
@@ -23,6 +23,15 @@ describe('team helpers', () => {
     );
     expect(normalizeServerUrl('')).toBeNull();
     expect(normalizeServerUrl('ftp://example.com')).toBeNull();
+  });
+
+  it('checks feature entitlements and keeps local mode full', () => {
+    expect(teamHasFeature(null, 'advanced-automation')).toBe(true);
+    const free = { features: ['boards', 'basic-automation'] } as TeamEntitlements;
+    expect(teamHasFeature(free, 'basic-automation')).toBe(true);
+    expect(teamHasFeature(free, 'advanced-automation')).toBe(false);
+    const team = { features: ['boards', 'advanced-automation', 'unlimited-users'] } as TeamEntitlements;
+    expect(teamHasFeature(team, 'advanced-automation')).toBe(true);
   });
 
   it('labels workspace roles', () => {

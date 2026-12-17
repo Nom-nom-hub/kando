@@ -52,6 +52,7 @@ interface BoardSettingsDialogProps {
   onDuplicate: () => void;
   onArchive: () => void;
   onExportCsv: () => void;
+  canExportCsv?: boolean;
 }
 
 export function BoardSettingsDialog({
@@ -62,6 +63,7 @@ export function BoardSettingsDialog({
   onDuplicate,
   onArchive,
   onExportCsv,
+  canExportCsv = true,
 }: BoardSettingsDialogProps) {
   const [title, setTitle] = useState(board.title);
   const [description, setDescription] = useState(board.description);
@@ -780,10 +782,12 @@ export function BoardSettingsDialog({
               <button
                 type="button"
                 onClick={onExportCsv}
-                className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-4 text-[12.5px] font-bold text-ink transition hover:bg-canvas"
+                disabled={!canExportCsv}
+                title={!canExportCsv ? 'Advanced export needs Pro or Team.' : undefined}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-4 text-[12.5px] font-bold text-ink transition hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Download size={14} aria-hidden="true" />
-                Export CSV
+                {canExportCsv ? 'Export CSV' : 'Export CSV · Pro'}
               </button>
               <button
                 type="button"

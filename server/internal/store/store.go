@@ -74,6 +74,20 @@ type WorkspacePlan struct {
 	UpdatedAt         string `json:"updatedAt"`
 }
 
+// UserPlan is the per-person Pro subscription state of one account. Pro is
+// separate from the workspace plan and never raises a workspace user cap.
+type UserPlan struct {
+	UserID            string `json:"userId"`
+	Plan              string `json:"plan"`
+	Status            string `json:"status"`
+	Provider          string `json:"provider"`
+	CustomerID        string `json:"customerId"`
+	SubscriptionID    string `json:"subscriptionId"`
+	CurrentPeriodEnd  string `json:"currentPeriodEnd"`
+	CancelAtPeriodEnd bool   `json:"cancelAtPeriodEnd"`
+	UpdatedAt         string `json:"updatedAt"`
+}
+
 // Membership links a user to a workspace with a role.
 type Membership struct {
 	WorkspaceID string `json:"workspaceId"`
@@ -254,6 +268,19 @@ CREATE TABLE IF NOT EXISTS workspace_plans (
 );
 CREATE INDEX IF NOT EXISTS idx_workspace_plans_customer ON workspace_plans(customer_id);
 CREATE INDEX IF NOT EXISTS idx_workspace_plans_subscription ON workspace_plans(subscription_id);
+CREATE TABLE IF NOT EXISTS user_plans (
+  user_id TEXT PRIMARY KEY,
+  plan TEXT NOT NULL DEFAULT 'free',
+  status TEXT NOT NULL DEFAULT 'active',
+  provider TEXT NOT NULL DEFAULT '',
+  customer_id TEXT NOT NULL DEFAULT '',
+  subscription_id TEXT NOT NULL DEFAULT '',
+  current_period_end TEXT NOT NULL DEFAULT '',
+  cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_user_plans_customer ON user_plans(customer_id);
+CREATE INDEX IF NOT EXISTS idx_user_plans_subscription ON user_plans(subscription_id);
 CREATE TABLE IF NOT EXISTS memberships (
   workspace_id TEXT NOT NULL,
   user_id TEXT NOT NULL,
@@ -838,6 +865,87 @@ func (s *Store) FindWorkspacePlanBySubscription(ctx context.Context, subscriptio
 	return scanWorkspacePlan(s.db.QueryRowContext(ctx,
 		`SELECT workspace_id, plan, status, provider, customer_id, subscription_id, seats, current_period_end, cancel_at_period_end, updated_at
 		 FROM workspace_plans WHERE subscription_id = ? LIMIT 1`, subscriptionID))
+}
+
+// ---------- user plans (per-person Pro) ----------
+
+func scanUserPlan(row interface{ Scan(...any) error }) (*UserPlan, error) {
+	var p UserPlan
+	var cancel int
+	err := row.Scan(&p.UserID, &p.Plan, &p.Status, &p.Provider, &p.CustomerID, &p.SubscriptionID, &p.CurrentPeriodEnd, &cancel, &p.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.CancelAtPeriodEnd = cancel != 0
+	return &p, nil
+}
+
+// GetUserPlan returns the per-person plan for a user. A missing row means Free.
+func (s *Store) GetUserPlan(ctx context.Context, userID string) (*UserPlan, error) {
+	p, err := scanUserPlan(s.db.QueryRowContext(ctx,
+		`SELECT user_id, plan, status, provider, customer_id, subscription_id, current_period_end, cancel_at_period_end, updated_at
+		 FROM user_plans WHERE user_id = ?`, userID))
+	if errors.Is(err, ErrNotFound) {
+		return &UserPlan{UserID: userID, Plan: "free", Status: "active"}, nil
+	}
+	return p, err
+}
+
+// SaveUserPlan inserts or updates a per-person plan.
+func (s *Store) SaveUserPlan(ctx context.Context, p *UserPlan) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO user_plans(user_id, plan, status, provider, customer_id, subscription_id, current_period_end, cancel_at_period_end, updated_at)
+		 VALUES(?,?,?,?,?,?,?,?,?)
+		 ON CONFLICT(user_id) DO UPDATE SET
+		   plan = excluded.plan, status = excluded.status, provider = excluded.provider,
+		   customer_id = excluded.customer_id, subscription_id = excluded.subscription_id,
+		   current_period_end = excluded.current_period_end,
+		   cancel_at_period_end = excluded.cancel_at_period_end, updated_at = excluded.updated_at`,
+		p.UserID, p.Plan, p.Status, p.Provider, p.CustomerID, p.SubscriptionID, p.CurrentPeriodEnd, boolInt(p.CancelAtPeriodEnd), p.UpdatedAt)
+	return err
+}
+
+// ListUserPlans returns every stored per-person plan.
+func (s *Store) ListUserPlans(ctx context.Context) ([]UserPlan, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT user_id, plan, status, provider, customer_id, subscription_id, current_period_end, cancel_at_period_end, updated_at
+		 FROM user_plans ORDER BY user_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []UserPlan
+	for rows.Next() {
+		p, err := scanUserPlan(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, *p)
+	}
+	return list, rows.Err()
+}
+
+// FindUserPlanByCustomer finds a per-person plan by billing customer id.
+func (s *Store) FindUserPlanByCustomer(ctx context.Context, customerID string) (*UserPlan, error) {
+	if customerID == "" {
+		return nil, ErrNotFound
+	}
+	return scanUserPlan(s.db.QueryRowContext(ctx,
+		`SELECT user_id, plan, status, provider, customer_id, subscription_id, current_period_end, cancel_at_period_end, updated_at
+		 FROM user_plans WHERE customer_id = ? LIMIT 1`, customerID))
+}
+
+// FindUserPlanBySubscription finds a per-person plan by subscription id.
+func (s *Store) FindUserPlanBySubscription(ctx context.Context, subscriptionID string) (*UserPlan, error) {
+	if subscriptionID == "" {
+		return nil, ErrNotFound
+	}
+	return scanUserPlan(s.db.QueryRowContext(ctx,
+		`SELECT user_id, plan, status, provider, customer_id, subscription_id, current_period_end, cancel_at_period_end, updated_at
+		 FROM user_plans WHERE subscription_id = ? LIMIT 1`, subscriptionID))
 }
 
 // ---------- boards ----------

@@ -276,7 +276,7 @@ You can upgrade again at any time: {{.Link}}
 
 Here is your Kando self-hosted license key for {{.Customer}}.
 
-Seats: {{.Seats}}
+Active users: {{.Seats}}
 Expires: {{.Expires}}
 
 {{.Key}}

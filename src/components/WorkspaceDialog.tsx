@@ -39,6 +39,7 @@ interface WorkspaceDialogProps {
   onClose: () => void;
   onChange: (updater: (state: KandoState) => KandoState, label?: string) => void;
   focusNewWorkspace?: boolean;
+  canUsePortfolios?: boolean;
 }
 
 const ROLES: WorkspaceRole[] = ['Admin', 'Member', 'Observer', 'Guest'];
@@ -48,6 +49,7 @@ export function WorkspaceDialog({
   onClose,
   onChange,
   focusNewWorkspace = false,
+  canUsePortfolios = true,
 }: WorkspaceDialogProps) {
   const active = getActiveWorkspace(workspace);
   const currentUser = getCurrentUserMember(workspace);
@@ -607,6 +609,8 @@ export function WorkspaceDialog({
                 Collections ({active.collections.length})
               </h3>
             </div>
+            {canUsePortfolios ? (
+              <>
             <p className="mt-1 text-xs leading-relaxed text-muted">
               Group boards into named collections on the workspace home. Assign boards from each
               board&apos;s menu.
@@ -689,6 +693,15 @@ export function WorkspaceDialog({
                 Add collection
               </button>
             </form>
+              </>
+            ) : (
+              <p className="mt-1 text-xs leading-relaxed text-muted">
+                Portfolios need Pro or Team. Existing collections stay visible on the home page.{' '}
+                <a href="/billing" className="font-bold text-ember-strong underline">
+                  See plans
+                </a>
+              </p>
+            )}
           </section>
         </div>
 

@@ -14,10 +14,10 @@ import (
 // CheckoutRequest asks the provider for a hosted checkout session.
 type CheckoutRequest struct {
 	WorkspaceID   string
+	UserID        string
 	PlanID        string
 	PlanName      string
 	CustomerEmail string
-	Seats         int
 	SuccessURL    string
 	CancelURL     string
 }
@@ -59,11 +59,11 @@ type Event struct {
 	ID                string
 	Type              string
 	WorkspaceID       string
+	UserID            string
 	PlanID            string
 	CustomerID        string
 	SubscriptionID    string
 	Status            string
-	Seats             int
 	CurrentPeriodEnd  string
 	CancelAtPeriodEnd bool
 	Invoice           *Invoice
