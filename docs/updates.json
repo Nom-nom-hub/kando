@@ -2,6 +2,71 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.1",
+      "date": "2026-12-17",
+      "title": "Collection card fixes, status chip polish, resizable panes and Owner mode",
+      "summary": "Kando 1.2.1 fixes collection board card buttons, makes the status chip overlay a fixed header slot with no layout shift, adds resizable Inbox, Planner and Board panes, and adds an explicit Owner mode for self-hosted testing.",
+      "changes": [
+        {
+          "heading": "Collection card fixes",
+          "items": [
+            "On Boards home in By collection view, the favourite star and open buttons sit side by side in fixed slots with a gap on the board cover.",
+            "They never overlap each other, the title, the badges or the cover edge, including narrow collection columns and phones.",
+            "The board menu stays in the title row, and clicking the cover still opens the board."
+          ]
+        },
+        {
+          "heading": "Status chip polish",
+          "items": [
+            "The status chip overlays a fixed slot in the top bar and causes zero layout shift when it appears, changes text or fades.",
+            "The message truncates while Undo and Dismiss stay visible and fully inside the viewport at 1440, 1280, 1024 and mobile widths."
+          ]
+        },
+        {
+          "heading": "Resizable panes",
+          "items": [
+            "On screens 1100px and wider, Inbox, Planner and Board panes sit side by side with draggable dividers, saved widths, keyboard resizing, double-click reset and smooth transitions.",
+            "Below 1100px the panes become full views via tabs and the phone bottom bar."
+          ]
+        },
+        {
+          "heading": "Owner mode for self-hosted testing",
+          "items": [
+            "Set KANDO_OWNER_PRO=1 on a self-hosted server to treat the whole single workspace as licensed Team (owner) with all Pro/Team features and unlimited active users, without billing or a license key.",
+            "Owner mode is off by default, ignored in hosted mode, and cannot be turned on by regular users.",
+            "Plan & billing and Admin show a small Team (owner) / Owner mode label; README and SELF-HOSTING.md document the switch and the Windows PowerShell command."
+          ]
+        }
+      ],
+      "downloads": {
+        "windows-amd64": {
+          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.1/kando-1.2.1-windows-amd64.zip",
+          "sha256": "",
+          "size": 0
+        },
+        "linux-amd64": {
+          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.1/kando-1.2.1-linux-amd64.tar.gz",
+          "sha256": "",
+          "size": 0
+        },
+        "linux-arm64": {
+          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.1/kando-1.2.1-linux-arm64.tar.gz",
+          "sha256": "",
+          "size": 0
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.1/kando-1.2.1-macos-arm64.tar.gz",
+          "sha256": "",
+          "size": 0
+        },
+        "darwin-amd64": {
+          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.1/kando-1.2.1-macos-amd64.tar.gz",
+          "sha256": "",
+          "size": 0
+        }
+      }
+    },
+    {
       "version": "1.2.0",
       "date": "2026-12-17",
       "title": "Pricing, remote access, richer boards and in-app updates",

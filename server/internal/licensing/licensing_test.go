@@ -78,6 +78,25 @@ func TestLegacySeatKeyStillVerifies(t *testing.T) {
 	}
 }
 
+func TestComputeOwnerProUnlocksTeamWithoutBilling(t *testing.T) {
+	ent := ComputeOwnerPro(12)
+	if !ent.OwnerMode || !ent.Licensed || ent.Plan != "team" || ent.PlanName != "Team" {
+		t.Fatalf("owner mode plan wrong: %+v", ent)
+	}
+	if ent.Limit != 0 || ent.OverLimit || !ent.CanAddSeat() || ent.ActiveUsers != 12 {
+		t.Fatalf("owner mode limits wrong: %+v", ent)
+	}
+	for _, f := range append(ProFeatures(), "unlimited-users") {
+		if !hasFeature(ent.Features, f) {
+			t.Errorf("owner mode missing feature %q", f)
+		}
+	}
+	free := Compute(12, LicenseInfo{}, time.Now())
+	if free.OwnerMode || free.Limit != FreeSelfHostedActiveUserLimit || hasFeature(free.Features, "custom-themes") {
+		t.Fatalf("normal free self-hosted entitlements changed: %+v", free)
+	}
+}
+
 func TestVerifyEmptyKeyMeansFreeLimit(t *testing.T) {
 	info := Verify("", time.Now())
 	if info.Valid || info.Reason != "" {

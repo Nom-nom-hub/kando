@@ -299,6 +299,7 @@ export function AppHeader({
     <header
       className="sticky top-0 z-30 flex-none border-b border-line/80 bg-paper/95 backdrop-blur-xl"
     >
+      {status ? <StatusChip toast={status} onDismiss={onDismissStatus} /> : null}
       <div className="mx-auto flex w-full max-w-[1440px] flex-col px-4 pb-3 pt-3 sm:px-6 xl:h-[68px] xl:flex-row xl:items-center xl:gap-2 xl:px-6 xl:py-0">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
           {showBack ? (
@@ -455,11 +456,6 @@ export function AppHeader({
           </div>
         </div>
       </div>
-      {status ? (
-        <div className="mx-auto flex w-full max-w-[1440px] justify-end px-4 pb-2 sm:px-6 xl:-mt-1 xl:px-6">
-          <StatusChip toast={status} onDismiss={onDismissStatus} />
-        </div>
-      ) : null}
     </header>
   );
 }

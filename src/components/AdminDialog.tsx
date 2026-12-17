@@ -536,9 +536,11 @@ export function AdminDialog({
                       <span className="rounded-full border border-line bg-surface px-3 py-1 text-[11.5px] font-bold text-ink-soft">
                         {overview.hosted
                           ? `${overview.entitlements.planName || 'Free'} plan`
-                          : overview.entitlements.licensed
-                            ? `Licensed · ${overview.entitlements.customer}`
-                            : 'Free self-hosted plan'}
+                          : overview.entitlements.ownerMode
+                            ? 'Team (owner)'
+                            : overview.entitlements.licensed
+                              ? `Licensed · ${overview.entitlements.customer}`
+                              : 'Free self-hosted plan'}
                       </span>
                     </div>
                     {overview.entitlements.limit > 0 ? (
@@ -563,7 +565,9 @@ export function AdminDialog({
                     <p className="mt-2.5 text-xs leading-relaxed text-muted">
                       {overview.hosted
                         ? `${overview.entitlements.planName || 'Free'} sets the active-user limit for this workspace. Pro is per person and does not raise the workspace cap. `
-                        : `Free self-hosted Kando allows up to ${overview.entitlements.freeLimit} active users. `}
+                        : overview.entitlements.ownerMode
+                          ? 'Owner mode is on (KANDO_OWNER_PRO=1). This self-hosted workspace is treated as Team with unlimited active users and all Pro/Team features. '
+                          : `Free self-hosted Kando allows up to ${overview.entitlements.freeLimit} active users. `}
                       Active means a non-Guest member who signed in within the last{' '}
                       {overview.entitlements.activeWindowDays} days. Guests are free and always
                       read-only.
@@ -571,17 +575,19 @@ export function AdminDialog({
                         ? overview.entitlements.planStatus === 'past_due'
                           ? ' The last payment did not go through; update billing to keep paid features.'
                           : ''
-                        : overview.entitlements.licensed
-                          ? ` License: ${overview.entitlements.customer} · ${
-                              overview.entitlements.limit === 0
-                                ? 'Unlimited active users'
-                                : `${overview.entitlements.limit} active users`
-                            }${
-                              overview.entitlements.expires
-                                ? ` · valid through ${overview.entitlements.expires}`
-                                : ' · no expiry'
-                            }.`
-                          : ''}
+                        : overview.entitlements.ownerMode
+                          ? ' Owner mode: Team (owner), no license key or billing needed.'
+                          : overview.entitlements.licensed
+                            ? ` License: ${overview.entitlements.customer} · ${
+                                overview.entitlements.limit === 0
+                                  ? 'Unlimited active users'
+                                  : `${overview.entitlements.limit} active users`
+                              }${
+                                overview.entitlements.expires
+                                  ? ` · valid through ${overview.entitlements.expires}`
+                                  : ' · no expiry'
+                              }.`
+                            : ''}
                     </p>
                     {overview.hosted ? (
                       <button
@@ -1051,44 +1057,57 @@ export function AdminDialog({
                       <KeyRound size={16} aria-hidden="true" className="text-ember-strong" />
                       License key
                     </h3>
-                    <div
-                      className={`mt-2.5 rounded-2xl border px-3.5 py-3 text-[12.5px] leading-relaxed ${
-                        overview.license.info.valid
-                          ? 'border-fern/25 bg-fern-soft text-ink'
-                          : overview.license.key
-                            ? 'border-[#F0D79A] bg-[#FBF0D2] text-[#71500A]'
-                            : 'border-line bg-surface text-ink-soft'
-                      }`}
-                    >
-                      {overview.license.info.valid ? (
+                    {overview.entitlements.ownerMode ? (
+                      <div
+                        data-testid="admin-owner-mode"
+                        className="mt-2.5 rounded-2xl border border-fern/25 bg-fern-soft px-3.5 py-3 text-[12.5px] leading-relaxed text-ink"
+                      >
                         <p>
-                          <span className="font-bold">Licensed to {overview.license.info.customer}</span>{' '}
-                          ·{' '}
-                          {overview.license.info.plan === 'team' || !overview.license.info.seats
-                            ? 'Unlimited active users'
-                            : `${overview.license.info.seats} active users`}
-                          {overview.license.info.expires
-                            ? ` · valid through ${overview.license.info.expires}`
-                            : ' · no expiry date'}
-                          . Warnings or expiry never lock data: boards and cards stay readable and
-                          exportable.
+                          <span className="font-bold">Team (owner)</span> · Owner mode is on
+                          (KANDO_OWNER_PRO=1). This self-hosted workspace has all Team/Pro features
+                          and unlimited active users without billing. No license key is needed.
                         </p>
-                      ) : overview.license.key ? (
-                        <p className="font-semibold">
-                          {overview.license.info.reason ||
-                            overview.entitlements.licenseProblem ||
-                            'The saved license key is not valid.'}{' '}
-                          The free limit of {overview.entitlements.freeLimit} active users applies;
-                          boards and cards stay readable and exportable.
-                        </p>
-                      ) : (
-                        <p>
-                          No license key saved. The free plan allows up to{' '}
-                          {overview.entitlements.freeLimit} active users (non-Guest members signed
-                          in in the last {overview.entitlements.activeWindowDays} days).
-                        </p>
-                      )}
-                    </div>
+                      </div>
+                    ) : (
+                      <div
+                        className={`mt-2.5 rounded-2xl border px-3.5 py-3 text-[12.5px] leading-relaxed ${
+                          overview.license.info.valid
+                            ? 'border-fern/25 bg-fern-soft text-ink'
+                            : overview.license.key
+                              ? 'border-[#F0D79A] bg-[#FBF0D2] text-[#71500A]'
+                              : 'border-line bg-surface text-ink-soft'
+                        }`}
+                      >
+                        {overview.license.info.valid ? (
+                          <p>
+                            <span className="font-bold">Licensed to {overview.license.info.customer}</span>{' '}
+                            ·{' '}
+                            {overview.license.info.plan === 'team' || !overview.license.info.seats
+                              ? 'Unlimited active users'
+                              : `${overview.license.info.seats} active users`}
+                            {overview.license.info.expires
+                              ? ` · valid through ${overview.license.info.expires}`
+                              : ' · no expiry date'}
+                            . Warnings or expiry never lock data: boards and cards stay readable and
+                            exportable.
+                          </p>
+                        ) : overview.license.key ? (
+                          <p className="font-semibold">
+                            {overview.license.info.reason ||
+                              overview.entitlements.licenseProblem ||
+                              'The saved license key is not valid.'}{' '}
+                            The free limit of {overview.entitlements.freeLimit} active users applies;
+                            boards and cards stay readable and exportable.
+                          </p>
+                        ) : (
+                          <p>
+                            No license key saved. The free plan allows up to{' '}
+                            {overview.entitlements.freeLimit} active users (non-Guest members signed
+                            in in the last {overview.entitlements.activeWindowDays} days).
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     <form onSubmit={saveLicense} className="mt-3">
                       <label className="block">

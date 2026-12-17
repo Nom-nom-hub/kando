@@ -57,6 +57,7 @@ type Config struct {
 	Now            func() time.Time
 	Mode           string
 	Production     bool
+	OwnerPro       bool
 	LicenseSeed    string
 	OperatorEmails []string
 	Billing        billing.Provider
@@ -101,6 +102,7 @@ type Server struct {
 
 	mode           string
 	production     bool
+	ownerPro       bool
 	operators      map[string]bool
 	billing        billing.Provider
 	billingNote    string
@@ -166,6 +168,9 @@ func New(cfg Config) (*Server, error) {
 		return nil, err
 	}
 	production := cfg.Production || envTrue("KANDO_PRODUCTION")
+	// KANDO_OWNER_PRO is an explicit owner/testing switch for a single
+	// self-hosted server only. Hosted mode always ignores it.
+	ownerPro := (cfg.OwnerPro || envTrue("KANDO_OWNER_PRO")) && mode == ModeSelfHosted
 	seed := strings.TrimSpace(cfg.LicenseSeed)
 	if seed == "" {
 		seed = strings.TrimSpace(os.Getenv("KANDO_LICENSE_SEED"))
@@ -266,6 +271,7 @@ func New(cfg Config) (*Server, error) {
 		now:                nowFn,
 		mode:               mode,
 		production:         production,
+		ownerPro:           ownerPro,
 		operators:          operators,
 		billing:            provider,
 		billingNote:        note,
@@ -322,6 +328,9 @@ func (s *Server) Mode() string { return s.mode }
 
 // IsHosted reports whether this server runs in hosted multi-workspace mode.
 func (s *Server) IsHosted() bool { return s.mode == ModeHosted }
+
+// OwnerPro reports whether the self-hosted owner/testing switch is active.
+func (s *Server) OwnerPro() bool { return s.ownerPro }
 
 // BillingProvider exposes the configured billing provider for tests.
 func (s *Server) BillingProvider() billing.Provider { return s.billing }
@@ -487,6 +496,7 @@ type ServerInfo struct {
 	Version         string   `json:"version"`
 	Team            bool     `json:"team"`
 	Mode            string   `json:"mode"`
+	OwnerPro        bool     `json:"ownerPro,omitempty"`
 	BillingProvider string   `json:"billingProvider"`
 	TestMode        bool     `json:"testMode"`
 	BillingNote     string   `json:"billingNote,omitempty"`
@@ -545,6 +555,7 @@ func (s *Server) serverInfo(ctx context.Context) ServerInfo {
 		Version:         s.version,
 		Team:            true,
 		Mode:            s.mode,
+		OwnerPro:        s.ownerPro,
 		BillingProvider: provider,
 		TestMode:        testMode,
 		BillingNote:     s.billingNote,
@@ -1303,6 +1314,9 @@ func (s *Server) entitlements(ctx context.Context, workspaceID string) (licensin
 			return licensing.Entitlements{}, err
 		}
 		return licensing.ComputePlan(active, plan, wp.Status, now), nil
+	}
+	if s.ownerPro {
+		return licensing.ComputeOwnerPro(active), nil
 	}
 	key, err := s.store.GetSetting(ctx, settingLicenseKey)
 	if err != nil {

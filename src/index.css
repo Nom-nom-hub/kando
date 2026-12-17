@@ -159,6 +159,15 @@ html[data-theme="dark"] {
   }
 }
 
+@keyframes kando-status-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @keyframes kando-status-fade {
   0%,
   82% {
@@ -460,7 +469,7 @@ html[data-density="compact"] .board-scroll {
 }
 
 .status-chip-fade {
-  animation: kando-toast-in 0.2s ease-out both, kando-status-fade 4.4s ease-in both;
+  animation: kando-status-in 0.2s ease-out both, kando-status-fade 4.4s ease-in both;
 }
 
 /* Inbox metadata tones stay readable on light and dark panes. */

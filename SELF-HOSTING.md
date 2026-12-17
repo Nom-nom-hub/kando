@@ -44,7 +44,7 @@ Useful options (pass them to the script, or set them as environment variables):
 ```powershell
 # A specific version
 $script = irm https://raw.githubusercontent.com/Nom-nom-hub/kando/main/scripts/install.ps1
-& ([scriptblock]::Create($script)) -Version v1.1.0
+& ([scriptblock]::Create($script)) -Version v1.2.1
 
 # Another port or data folder
 & ([scriptblock]::Create($script)) -Port 8081 -DataDir "D:\Kando\data"
@@ -63,7 +63,7 @@ curl -fsSL https://raw.githubusercontent.com/Nom-nom-hub/kando/main/scripts/inst
 
 The script installs `kando` into `~/.local/share/kando/kando`, keeps data in
 `~/.local/share/kando/data`, and starts the server. Press `Ctrl+C` to stop it. Use
-`KANDO_VERSION=v1.1.0`, `PORT=8081`, `KANDO_DATA_DIR=/srv/kando/data`,
+`KANDO_VERSION=v1.2.1`, `PORT=8081`, `KANDO_DATA_DIR=/srv/kando/data`,
 `KANDO_INSTALL_DIR=~/.local/bin` or `KANDO_NO_START=1` to change the defaults.
 
 ### macOS
@@ -111,7 +111,7 @@ also holds `start-kando.cmd`.
 The server prints its addresses at start:
 
 ```
-Kando team server 1.1.0 (selfhosted mode)
+Kando team server 1.2.1 (selfhosted mode)
   Local:   http://localhost:8080
   Network: http://192.168.1.20:8080
   Data:    /path/to/kando-data
@@ -431,13 +431,13 @@ Self-hosted Kando can tell the workspace Admin when a new version is available a
 
 ### The update feed
 
-Kando reads a small public JSON feed. The default is `https://nom-nom-hub.github.io/kando-landing/updates.json`; set `KANDO_UPDATE_FEED` to use a mirror or your own feed. The document has a top-level `schemaVersion` (`1`) and `releases` newest first. Each release has `version` (semver), `date` (ISO date), `title`, `summary`, `changes` (plain sentences or grouped `{ "heading", "items" }` sections), optional `migrations`, and `downloads` for `windows-amd64`, `linux-amd64`, `darwin-arm64` and `darwin-amd64`, each with `url`, `sha256` and `size`. See the sample [`docs/updates.json`](docs/updates.json) for 1.2.0; replace its placeholder checksums and download URLs with the public links when the feed is published.
+Kando reads a small public JSON feed. The default is `https://nom-nom-hub.github.io/kando-landing/updates.json`; set `KANDO_UPDATE_FEED` to use a mirror or your own feed. The document has a top-level `schemaVersion` (`1`) and `releases` newest first. Each release has `version` (semver), `date` (ISO date), `title`, `summary`, `changes` (plain sentences or grouped `{ "heading", "items" }` sections), optional `migrations`, and `downloads` for `windows-amd64`, `linux-amd64`, `darwin-arm64` and `darwin-amd64`, each with `url`, `sha256` and `size`. See the sample [`docs/updates.json`](docs/updates.json) for 1.2.1; replace its placeholder checksums and download URLs with the public links when the feed is published.
 
 Kando checks the feed shortly after start and every 6 hours, plus when an Admin presses **Check for updates** in **Admin → Updates**. Each check is a plain `GET` of the feed URL only: no account, email, installation ID, usage or telemetry is sent. A failed background check is silent. If a manual check fails, the Updates panel says **Could not check right now.** and nothing else changes.
 
 ### What the Admin sees
 
-- A small banner at the top of the app says **Kando 1.2.0 is available** (the version comes from the feed). **What's new** opens a panel with the version, date, title, summary and the full change list. **Later** hides the notice for that version for that Admin until a newer version appears. Nothing is installed until the Admin clicks **Update now** and confirms.
+- A small banner at the top of the app says **Kando 1.2.1 is available** (the version comes from the feed). **What's new** opens a panel with the version, date, title, summary and the full change list. **Later** hides the notice for that version for that Admin until a newer version appears. Nothing is installed until the Admin clicks **Update now** and confirms.
 - **Admin → Updates** shows the current version, last checked time, **Check for updates**, the feed URL for transparency, the available release, and a history of applied updates with times and results.
 
 ### What Update now does
@@ -482,7 +482,7 @@ You can still update by hand or use the install script; the in-app updater is op
    needs it.
 
 Releases are built by the `.github/workflows/release.yml` workflow when a version tag such as
-`v1.1.0` is pushed. The workflow runs the typecheck and tests, builds Windows, Linux and macOS
+`v1.2.1` is pushed. The workflow runs the typecheck and tests, builds Windows, Linux and macOS
 files, writes `SHA256SUMS.txt`, and publishes a GitHub Release with the notes from
 `RELEASE_NOTES.md`.
 
@@ -507,6 +507,48 @@ or newer and Node.js 22 or newer.
 - A license key with no expiry date lasts until it is removed. If you enter an expired or damaged
   key, the app shows a plain notice and the free 10-user limit applies; nothing is deleted.
 
+## Owner mode for local testing (`KANDO_OWNER_PRO=1`)
+
+If you run Kando on your own computer and want to test Pro and Team features without a license
+key or billing, start the **self-hosted** server with the owner switch `KANDO_OWNER_PRO=1`.
+
+- It is **off by default**. Without it, self-hosted Kando stays on the free plan with the 10 active
+  user limit.
+- When it is on, the whole single self-hosted workspace is treated as licensed **Team (owner)**:
+  all Pro/Team features (custom themes, advanced automation, time tracking, dependencies,
+  workload, portfolios, saved filters, advanced export) and unlimited active users, with no
+  billing and no license key.
+- It is **self-hosted only**. Hosted mode (`KANDO_MODE=hosted`) ignores it, and regular users
+  cannot turn it on from the app. It is a server environment variable for the owner or for local
+  testing, not a customer feature.
+- Plan & billing and **Admin → Members** show a small **Team (owner)** / **Owner mode** label so
+  it is clear the switch is active.
+
+### Windows PowerShell
+
+With the installed app (the default location used by `install.ps1`):
+
+```powershell
+$env:KANDO_OWNER_PRO = "1"
+& "$env:LOCALAPPDATA\Kando\kando.exe" serve --port 8080 --data-dir "$env:LOCALAPPDATA\Kando\data"
+```
+
+From an unzipped release folder (for example `kando-1.2.1-windows-amd64`):
+
+```powershell
+$env:KANDO_OWNER_PRO = "1"
+.\kando.exe serve --port 8080 --data-dir .\kando-data
+```
+
+Open <http://localhost:8080>. To turn owner mode off, close that PowerShell window, or run
+`Remove-Item Env:KANDO_OWNER_PRO` in the same window before starting Kando again.
+
+### Linux and macOS
+
+```bash
+KANDO_OWNER_PRO=1 ./kando serve --port 8080 --data-dir ./kando-data
+```
+
 ## Commands and settings
 
 | Command | What it does |
@@ -529,6 +571,7 @@ or newer and Node.js 22 or newer.
 | `KANDO_UPDATE_FEED` | `https://nom-nom-hub.github.io/kando-landing/updates.json` | Public JSON update feed used by Admin → Updates; plain GET only |
 | `KANDO_MODE` | `selfhosted` | Leave unset for a self-hosted team server; `hosted` runs many workspaces and hides update controls |
 | `KANDO_PRODUCTION` | unset | Set to `1` to require a real `KANDO_LICENSE_SEED` at start |
+| `KANDO_OWNER_PRO` | unset (off) | Owner/testing switch for a self-hosted server only. Set to `1` to treat the whole single self-hosted workspace as licensed Team (owner) with all Pro/Team features and unlimited active users, without billing. Ignored in hosted mode |
 
 ## Troubleshooting
 

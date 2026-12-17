@@ -397,6 +397,7 @@ type Entitlements struct {
 	UserPlanStatus     string   `json:"userPlanStatus,omitempty"`
 	UserPlanPriceLabel string   `json:"userPlanPriceLabel,omitempty"`
 	ProActive          bool     `json:"proActive"`
+	OwnerMode          bool     `json:"ownerMode,omitempty"`
 }
 
 // HasFeature reports whether the entitlement includes a feature.
@@ -441,6 +442,30 @@ func ApplyUserPro(ent Entitlements, plan, status string) Entitlements {
 		}
 	}
 	return ent
+}
+
+// ComputeOwnerPro returns the entitlements for a self-hosted server that was
+// started with the explicit owner/testing switch KANDO_OWNER_PRO=1. The whole
+// single self-hosted workspace is treated as licensed Team with unlimited
+// active users and every Team feature, without billing. It is never used in
+// hosted mode.
+func ComputeOwnerPro(activeUsers int) Entitlements {
+	features := make([]string, len(TeamFeatures()))
+	copy(features, TeamFeatures())
+	return Entitlements{
+		ActiveUsers:      activeUsers,
+		Limit:            0,
+		FreeLimit:        FreeSelfHostedActiveUserLimit,
+		ActiveWindowDays: ActiveWindowDays,
+		Licensed:         true,
+		OverLimit:        false,
+		Plan:             "team",
+		PlanName:         "Team",
+		PlanStatus:       "active",
+		PlanPriceLabel:   "Owner mode",
+		Features:         features,
+		OwnerMode:        true,
+	}
 }
 
 // Compute combines the active user count and the self-hosted license state.

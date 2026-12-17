@@ -866,7 +866,7 @@ test('sprint inline status chip never overlaps, fades, and errors show as an inl
   await expect(status).toContainText('Add card');
   await expect(status.getByRole('button', { name: 'Undo' })).toBeVisible();
   const chipPosition = await status.evaluate((el) => getComputedStyle(el).position);
-  expect(['static', 'relative']).toContain(chipPosition);
+  expect(chipPosition).toBe('absolute');
   const statusBox = await rectOf(status);
   const headerBox = await rectOf(header);
   expect(statusBox.y).toBeGreaterThanOrEqual(headerBox.y);

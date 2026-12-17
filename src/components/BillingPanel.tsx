@@ -284,6 +284,14 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
         <h3 className="flex items-center gap-2 text-[13.5px] font-bold text-ink">
           <ShieldCheck size={16} aria-hidden="true" className="text-ember-strong" />
           Self-hosted server
+          {overview.entitlements?.ownerMode ? (
+            <span
+              data-testid="billing-owner-badge"
+              className="ml-auto rounded-full border border-fern/25 bg-fern-soft px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink"
+            >
+              Owner mode
+            </span>
+          ) : null}
         </h3>
         <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
           Plans and billing are for hosted Kando. This server is self-hosted: free up to 10 active
@@ -291,7 +299,16 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
           Admin → Server to unlock unlimited active users. Keys are checked offline and never lock
           or delete data.
         </p>
-        {overview.license?.info?.valid ? (
+        {overview.entitlements?.ownerMode ? (
+          <p
+            data-testid="billing-owner-mode"
+            className="mt-2.5 rounded-2xl border border-fern/25 bg-fern-soft px-3.5 py-2.5 text-[12.5px] font-semibold text-ink"
+          >
+            <span className="font-bold">Team (owner)</span> · Owner mode is on
+            (KANDO_OWNER_PRO=1). This self-hosted workspace has all Team/Pro features and
+            unlimited active users without billing.
+          </p>
+        ) : overview.license?.info?.valid ? (
           <p className="mt-2.5 rounded-2xl border border-fern/25 bg-fern-soft px-3.5 py-2.5 text-[12.5px] font-semibold text-ink">
             Licensed to {overview.license.info.customer} ·{' '}
             {overview.license.info.plan === 'team' || !overview.license.info.seats

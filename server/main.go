@@ -68,6 +68,7 @@ Environment (self-hosted default):
   KANDO_SECURE_COOKIES Set to 1 to force Secure cookies when TLS ends at a proxy that does not set X-Forwarded-Proto
   KANDO_UPDATE_FEED    Update feed URL (default https://nom-nom-hub.github.io/kando-landing/updates.json)
   KANDO_LICENSE_SEED   Signing seed for license keys (required in hosted mode or with KANDO_PRODUCTION=1)
+  KANDO_OWNER_PRO=1    Owner/testing switch for a self-hosted server: treat the workspace as Team (owner mode) with all Pro/Team features and no billing. Off by default; ignored in hosted mode
 
 Hosted mode (KANDO_MODE=hosted):
   KANDO_MODE=hosted        Run many separate customer workspaces on one server
@@ -440,6 +441,9 @@ func runWorker(args []string) int {
 		}
 		log.Printf("  Backups: %s/<workspace-id>/", filepath.Join(absData, "backups"))
 	} else {
+		if srv.OwnerPro() {
+			log.Printf("  Owner:   Team (owner) mode on from KANDO_OWNER_PRO=1 - all Pro/Team features, no billing")
+		}
 		log.Printf("  Backups: %s", filepath.Join(absData, "backups"))
 	}
 	if note := srv.BillingNote(); note != "" {

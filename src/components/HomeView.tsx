@@ -191,62 +191,79 @@ function BoardCard({
   ];
 
   return (
-    <article className="group min-w-0">
+    <article data-board-card={board.id} className="group min-w-0">
       <div className="relative overflow-hidden rounded-[26px] shadow-card transition duration-300 group-hover:-translate-y-1 group-hover:shadow-lift">
-        <button
-          type="button"
+        <div
+          role="presentation"
+          data-board-cover
           onClick={onOpen}
-          aria-label={`Open board: ${board.title}`}
-          className="block w-full rounded-[26px] text-left"
+          className="relative block aspect-[16/9] w-full cursor-pointer overflow-hidden text-left"
+          style={{ background: background.css }}
         >
-          <span className="relative block aspect-[16/9] w-full overflow-hidden" style={{ background: background.css }}>
-            <BoardArt
-              art={background.art}
-              className="absolute inset-0 h-full w-full scale-100 text-white/85 transition-transform duration-500 group-hover:scale-[1.04]"
-            />
-            <span className="absolute inset-0 bg-gradient-to-t from-black/30 via-black/0 to-white/10" aria-hidden="true" />
-            <span className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white backdrop-blur-md">
-              {background.name}
-            </span>
-            <span className="absolute bottom-4 left-4 inline-flex items-center gap-2 rounded-full bg-black/65 px-3 py-1.5 text-[11.5px] font-semibold text-white backdrop-blur-md">
-              <Columns3 size={13} aria-hidden="true" />
-              {pluralize(listCount, 'list')}
-              <span className="h-1 w-1 rounded-full bg-white/50" aria-hidden="true" />
-              {pluralize(cardCount, 'card')}
-            </span>
-            <span className="absolute bottom-4 right-4 grid h-10 w-10 place-items-center rounded-full bg-white text-ink shadow-md transition duration-300 group-hover:scale-105">
-              <ArrowUpRight size={18} aria-hidden="true" />
-            </span>
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={toggleStar}
-          aria-pressed={board.starred}
-          aria-label={board.starred ? `Unstar ${board.title}` : `Star ${board.title}`}
-          className="absolute right-3.5 top-3.5 z-10 grid h-10 w-10 place-items-center rounded-full bg-white/90 text-ink shadow-sm backdrop-blur-md transition hover:scale-105 hover:bg-white"
-        >
-          <Star
-            size={17}
-            aria-hidden="true"
-            fill={board.starred ? '#D4522D' : 'none'}
-            className={board.starred ? 'text-ember-strong' : 'text-ink-soft'}
+          <BoardArt
+            art={background.art}
+            className="absolute inset-0 h-full w-full scale-100 text-white/85 transition-transform duration-500 group-hover:scale-[1.04]"
           />
-        </button>
+          <span className="absolute inset-0 bg-gradient-to-t from-black/30 via-black/0 to-white/10" aria-hidden="true" />
+          <span
+            data-board-badge="background"
+            className="absolute left-4 top-4 inline-flex max-w-[calc(100%-8rem)] items-center gap-1.5 truncate rounded-full bg-black/60 px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white backdrop-blur-md"
+          >
+            {background.name}
+          </span>
+          <span
+            data-board-badge="counts"
+            className="absolute bottom-4 left-4 inline-flex max-w-[calc(100%-2rem)] items-center gap-2 truncate rounded-full bg-black/65 px-3 py-1.5 text-[11.5px] font-semibold text-white backdrop-blur-md"
+          >
+            <Columns3 size={13} aria-hidden="true" />
+            {pluralize(listCount, 'list')}
+            <span className="h-1 w-1 rounded-full bg-white/50" aria-hidden="true" />
+            {pluralize(cardCount, 'card')}
+          </span>
+        </div>
+        <div
+          data-board-actions="cover"
+          className="absolute right-3.5 top-3.5 z-10 flex items-center gap-2"
+        >
+          <button
+            type="button"
+            onClick={toggleStar}
+            aria-pressed={board.starred}
+            aria-label={board.starred ? `Unstar ${board.title}` : `Star ${board.title}`}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/60 bg-white/90 text-ink-soft shadow-sm backdrop-blur-md transition hover:scale-105 hover:bg-white"
+          >
+            <Star
+              size={17}
+              aria-hidden="true"
+              fill={board.starred ? '#D4522D' : 'none'}
+              className={board.starred ? 'text-ember-strong' : 'text-ink-soft'}
+            />
+          </button>
+          <button
+            type="button"
+            onClick={onOpen}
+            aria-label={`Open board: ${board.title}`}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-ink shadow-sm transition hover:scale-105 hover:bg-white"
+          >
+            <ArrowUpRight size={17} aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       <div className="mt-4 flex items-start gap-2 px-0.5">
         <div className="min-w-0 flex-1">
-          <EditableTitle
-            ref={titleRef}
-            as="h3"
-            value={board.title}
-            onSave={(title) => onUpdate((state) => renameBoard(state, board.id, title), 'Rename board')}
-            ariaLabel={`board title: ${board.title}`}
-            maxLength={80}
-            className="font-display text-[22px] font-semibold leading-snug tracking-[-0.015em] text-ink"
-            viewClassName="block"
-          />
+          <div data-board-title>
+            <EditableTitle
+              ref={titleRef}
+              as="h3"
+              value={board.title}
+              onSave={(title) => onUpdate((state) => renameBoard(state, board.id, title), 'Rename board')}
+              ariaLabel={`board title: ${board.title}`}
+              maxLength={80}
+              className="font-display text-[22px] font-semibold leading-snug tracking-[-0.015em] text-ink"
+              viewClassName="block break-words"
+            />
+          </div>
           <p className="mt-1 line-clamp-2 text-[13.5px] leading-relaxed text-muted">
             {board.description || 'A fresh board, ready when you are.'}
           </p>
@@ -283,11 +300,13 @@ function BoardCard({
             ) : null}
           </div>
         </div>
-        <ActionMenu
-          label={`Board actions for ${board.title}`}
-          actions={actions}
-          buttonClassName="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted transition hover:bg-ink/[0.06] hover:text-ink"
-        />
+        <div data-board-actions="title" className="mt-0.5 flex shrink-0 items-center gap-2">
+          <ActionMenu
+            label={`Board actions for ${board.title}`}
+            actions={actions}
+            buttonClassName="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-ink/[0.06] hover:text-ink"
+          />
+        </div>
       </div>
     </article>
   );

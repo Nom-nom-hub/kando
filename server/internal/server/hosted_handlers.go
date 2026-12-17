@@ -216,7 +216,15 @@ func (s *Server) handleBillingOverview(w http.ResponseWriter, r *http.Request) {
 	if !s.IsHosted() {
 		free, _ := licensing.PlanByID("free")
 		out.Plan = free
+		if ent.OwnerMode {
+			if team, ok := licensing.PlanByID("team"); ok {
+				out.Plan = team
+			}
+		}
 		out.Subscription = billingSubscriptionView{Plan: "selfhosted", PlanName: "Self-hosted", Status: "active", Provider: "selfhosted"}
+		if ent.OwnerMode {
+			out.Subscription.PlanName = "Team (owner)"
+		}
 		out.UserSubscription = billingSubscriptionView{Plan: "free", PlanName: "Free", Status: "active", Provider: "selfhosted"}
 		out.CanManagePro = false
 		key, _ := s.store.GetSetting(ctx, settingLicenseKey)

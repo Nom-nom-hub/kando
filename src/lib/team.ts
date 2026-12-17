@@ -23,6 +23,7 @@ export interface TeamServerInfo {
   version: string;
   team: boolean;
   mode?: 'hosted' | 'selfhosted';
+  ownerPro?: boolean;
   billingProvider?: string;
   testMode?: boolean;
   billingNote?: string;
@@ -71,6 +72,7 @@ export interface TeamEntitlements {
   userPlanStatus?: string;
   userPlanPriceLabel?: string;
   proActive?: boolean;
+  ownerMode?: boolean;
 }
 
 export interface TeamNotification {
