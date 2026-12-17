@@ -136,6 +136,8 @@ interface BoardViewProps {
   viewerKey: string;
   teamMode?: boolean;
   canUseFeature?: (feature: string) => boolean;
+  canUndo?: boolean;
+  onUndo?: () => void;
 }
 
 const VIEW_TABS: Array<{
@@ -509,6 +511,8 @@ export function BoardView({
   viewerKey,
   teamMode = false,
   canUseFeature = () => true,
+  canUndo = false,
+  onUndo,
 }: BoardViewProps) {
   const background = getBackground(board.background);
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
@@ -808,6 +812,15 @@ export function BoardView({
       return;
     }
 
+    const targetListTitle =
+      overType === 'card'
+        ? (locateCard(board, overId)?.list.title ?? null)
+        : overType === 'list'
+          ? (board.lists.find(
+              (list) => list.id === ((overData?.listId as string | undefined) ?? overId),
+            )?.title ?? null)
+          : null;
+    const moveLabel = targetListTitle ? `Moved to ${targetListTitle}` : 'Move card';
     onChange((state) => {
       const currentBoard = state.boards.find((item) => item.id === board.id);
       if (!currentBoard) return state;
@@ -823,7 +836,7 @@ export function BoardView({
       );
       if (!drop) return state;
       return moveCard(state, board.id, cardId, drop.listId, drop.index, displayName);
-    }, 'Move card');
+    }, moveLabel);
   };
 
   const cancelDrag = () => {
@@ -968,6 +981,8 @@ export function BoardView({
                   totalLists={displayLists.length}
                   highlightedCardId={highlightCardId}
                   readOnly={readOnly}
+                  canUndo={canUndo}
+                  onUndo={onUndo}
                   selectedIds={selectedIds}
                   selectMode={selectMode}
                   onToggleSelect={toggleSelect}
@@ -1095,21 +1110,13 @@ export function BoardView({
 
   return (
     <>
-      <main
-        className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
-        style={{ background: background.css }}
-      >
-        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-          <BoardArt art={background.art} className="absolute inset-0 h-full w-full text-white opacity-[0.22]" />
-          <div className="absolute inset-0 bg-gradient-to-b from-black/[0.05] via-transparent to-black/[0.12]" />
-        </div>
-
-        {/* View toolbar */}
-        <div className="relative z-10 flex flex-none flex-wrap items-center justify-between gap-2 px-4 pt-4 sm:px-6">
+      <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper">
+        {/* View toolbar: stays in the neutral shell surface above the board cover. */}
+        <div className="relative z-10 flex flex-none flex-nowrap items-center justify-between gap-x-2 gap-y-1.5 overflow-x-auto border-b border-line/80 bg-paper px-4 py-2 sm:px-6 md:flex-wrap md:overflow-visible">
           <div
             role="tablist"
             aria-label="Board views"
-            className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full border border-ink/[0.06] bg-surface/90 p-1 shadow-card backdrop-blur-md"
+            className="flex max-w-full shrink-0 items-center overflow-x-auto rounded-full border border-line bg-surface p-1 shadow-sm"
           >
             {VIEW_TABS.map((tab) => {
               const selected = board.view === tab.id;
@@ -1127,13 +1134,13 @@ export function BoardView({
                       `Switch to ${tab.label} view`,
                     )
                   }
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-bold transition sm:px-3.5 ${
+                  className={`inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[12.5px] font-bold transition ${
                     selected
                       ? 'bg-ink text-paper shadow-sm'
                       : 'text-ink-soft hover:bg-canvas hover:text-ink'
                   }`}
                 >
-                  <Icon size={14} aria-hidden="true" />
+                  <Icon size={13} aria-hidden="true" />
                   {tab.label}
                   {tab.id === 'archive' && archivedCount > 0 ? (
                     <span
@@ -1149,10 +1156,10 @@ export function BoardView({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex shrink-0 flex-nowrap items-center gap-1 md:flex-wrap">
             {board.members.length > 0 ? (
               <div
-                className="mr-1 hidden items-center -space-x-1.5 sm:flex"
+                className="hidden items-center -space-x-1.5 sm:flex"
                 aria-label={`Board members: ${board.members.map((member) => member.name).join(', ')}`}
               >
                 {board.members.slice(0, 4).map((member) => (
@@ -1169,7 +1176,7 @@ export function BoardView({
               type="button"
               onClick={onShareBoard}
               aria-label="Share board"
-              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-ink/[0.06] bg-surface/90 px-3.5 text-[12.5px] font-bold text-ink shadow-card backdrop-blur-md transition hover:bg-surface"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px] font-bold text-ink shadow-sm transition hover:bg-canvas"
             >
               <Share2 size={15} aria-hidden="true" />
               <span className="hidden sm:inline">Share</span>
@@ -1179,7 +1186,7 @@ export function BoardView({
                 type="button"
                 onClick={onOpenQuickCapture}
                 aria-label="Create card"
-                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ember-strong px-4 text-[12.5px] font-bold text-white shadow-[0_8px_20px_-8px_rgba(212,82,45,0.8)] transition hover:-translate-y-0.5 hover:bg-[#bf4826]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ember-solid px-3.5 text-[13px] font-bold text-white shadow-sm transition hover:bg-[#9f3519]"
               >
                 <Plus size={16} aria-hidden="true" />
                 Create
@@ -1193,10 +1200,10 @@ export function BoardView({
                 aria-label="Select mode"
                 title={selectMode ? 'Done selecting' : 'Select cards'}
                 onClick={() => setSelectMode((value) => !value)}
-                className={`grid h-10 w-10 place-items-center rounded-full border shadow-card backdrop-blur-md transition ${
+                className={`grid h-9 w-9 place-items-center rounded-full border transition ${
                   selectMode
                     ? 'border-ink bg-ink text-paper'
-                    : 'border-ink/[0.06] bg-surface/90 text-ink hover:bg-surface'
+                    : 'border-line bg-surface text-ink-soft hover:bg-canvas hover:text-ink'
                 }`}
               >
                 <CheckSquare size={16} aria-hidden="true" />
@@ -1208,10 +1215,10 @@ export function BoardView({
               title="Board info"
               aria-expanded={infoOpen}
               onClick={() => setInfoOpen((value) => !value)}
-              className={`grid h-10 w-10 place-items-center rounded-full border shadow-card backdrop-blur-md transition ${
+              className={`grid h-9 w-9 place-items-center rounded-full border transition ${
                 infoOpen
                   ? 'border-ink bg-ink text-paper'
-                  : 'border-ink/[0.06] bg-surface/90 text-ink hover:bg-surface'
+                  : 'border-line bg-surface text-ink-soft hover:bg-canvas hover:text-ink'
               }`}
             >
               <Info size={16} aria-hidden="true" />
@@ -1222,7 +1229,7 @@ export function BoardView({
                 onClick={onOpenBoardSettings}
                 aria-label="Board settings"
                 title="Board settings"
-                className="grid h-10 w-10 place-items-center rounded-full border border-ink/[0.06] bg-surface/90 text-ink shadow-card backdrop-blur-md transition hover:bg-surface"
+                className="grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas hover:text-ink"
               >
                 <Settings2 size={16} aria-hidden="true" />
               </button>
@@ -1238,10 +1245,10 @@ export function BoardView({
                   board.starred ? 'Unstar board' : 'Star board',
                 )
               }
-              className={`grid h-10 w-10 place-items-center rounded-full border shadow-card backdrop-blur-md transition ${
+              className={`grid h-9 w-9 place-items-center rounded-full border transition ${
                 board.starred
-                  ? 'border-[#F0D79A] bg-[#FBF0D2] text-[#B07D2B]'
-                  : 'border-ink/[0.06] bg-surface/90 text-ink hover:bg-surface'
+                  ? 'border-[#E8C784] bg-[#FBF0D2] text-[#71500A]'
+                  : 'border-line bg-surface text-ink-soft hover:bg-canvas hover:text-ink'
               }`}
             >
               <Star size={16} fill={board.starred ? 'currentColor' : 'none'} aria-hidden="true" />
@@ -1256,11 +1263,11 @@ export function BoardView({
                 input?.focus();
                 input?.select();
               }}
-              className="relative grid h-10 w-10 place-items-center rounded-full border border-ink/[0.06] bg-surface/90 text-ink shadow-card backdrop-blur-md transition hover:bg-surface"
+              className="relative grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas hover:text-ink"
             >
               <Filter size={16} aria-hidden="true" />
               {hasActiveFilters(filters) ? (
-                <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-ember-strong px-1 text-[9px] font-bold leading-none text-white">
+                <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-ember-solid px-1 text-[11px] font-bold leading-none text-white">
                   {filters.labels.length + filters.members.length + (filters.due !== 'any' ? 1 : 0) + (filters.text.trim() ? 1 : 0) + (filters.priority && filters.priority !== 'any' ? 1 : 0)}
                 </span>
               ) : null}
@@ -1270,19 +1277,29 @@ export function BoardView({
               aria-label={`Board visibility: ${VISIBILITY_LABELS[board.visibility]}`}
               title={`Visibility: ${VISIBILITY_LABELS[board.visibility]}`}
               onClick={() => setInfoOpen(true)}
-              className="grid h-10 w-10 place-items-center rounded-full border border-ink/[0.06] bg-surface/90 text-ink shadow-card backdrop-blur-md transition hover:bg-surface"
+              className="grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas hover:text-ink"
             >
               <Lock size={15} aria-hidden="true" />
             </button>
             <ActionMenu
               label="Board menu"
               actions={boardMenuActions}
-              buttonClassName="grid h-10 w-10 place-items-center rounded-full border border-ink/[0.06] bg-surface/90 text-ink shadow-card backdrop-blur-md transition hover:bg-surface"
+              buttonClassName="grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas hover:text-ink"
             >
               <MoreHorizontal size={18} aria-hidden="true" />
             </ActionMenu>
           </div>
         </div>
+
+        <div
+          data-board-canvas
+          className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+          style={{ background: background.css }}
+        >
+          <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+            <BoardArt art={background.art} className="absolute inset-0 h-full w-full text-white opacity-[0.22]" />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/[0.05] via-transparent to-black/[0.12]" />
+          </div>
 
         {readOnly ? (
           <div
@@ -1411,6 +1428,8 @@ export function BoardView({
               />
             </div>
           ) : null}
+        </div>
+
         </div>
 
         {!readOnly && selectedCount > 0 ? (

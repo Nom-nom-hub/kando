@@ -30,6 +30,7 @@ import {
   type WeeklyTrendPoint,
 } from '../lib/reports';
 import { getActiveWorkspace } from '../lib/roles';
+import { readableAvatarStyle } from '../lib/labels';
 
 interface ReportsViewProps {
   workspace: KandoState;
@@ -283,7 +284,7 @@ export function ReportsView({
 
   if (boards.length === 0) {
     return (
-      <main className="kando-scroll h-full flex-1 overflow-y-auto bg-canvas">
+      <main className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas">
         <div className="report-page mx-auto w-full max-w-[1180px] px-4 py-6 sm:px-6 lg:px-8">
           <div>
             <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft">
@@ -353,7 +354,7 @@ export function ReportsView({
   ];
 
   return (
-    <main className="kando-scroll h-full flex-1 overflow-y-auto bg-canvas">
+    <main className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas">
       <div className="report-page mx-auto w-full max-w-[1180px] px-4 py-6 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
@@ -664,8 +665,8 @@ export function ReportsView({
                         <th scope="row" className="px-3 py-2.5 font-bold text-ink">
                           <span className="flex items-center gap-2">
                             <span
-                              className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[10px] font-bold text-white"
-                              style={{ backgroundColor: row.color }}
+                              className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[11px] font-bold"
+                              style={readableAvatarStyle(row.color)}
                               aria-hidden="true"
                             >
                               {row.initials}

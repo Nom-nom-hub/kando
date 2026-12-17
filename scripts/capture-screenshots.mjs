@@ -1438,6 +1438,61 @@ async function openBoard(page, boardId = 'board-product-launch') {
   }
 }
 
+// Sprint: card move, unified shell, compact home, inbox, inline status and dark contrast.
+{
+  const { context, page } = await openPage({ width: 1440, height: 900 });
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Open board: Product launch' }).waitFor();
+  await settle(page);
+  await shot(page, 'sprint-home-1440.png');
+  await openBoard(page);
+  await settle(page);
+  await shot(page, 'sprint-board-1440.png');
+  const backlog = listByTitle(page, 'Backlog');
+  await backlog.getByRole('button', { name: 'Add a card to Backlog' }).click();
+  const composer = backlog.getByRole('textbox', { name: 'New card title in Backlog' });
+  await composer.fill('Sprint status check');
+  await composer.press('Enter');
+  await cardByTitle(page, 'Sprint status check').waitFor();
+  const status = page.getByRole('status', { name: 'Notification' });
+  await status.waitFor();
+  await settle(page, 200);
+  await shot(page, 'sprint-inline-status-1440.png');
+  await status.getByRole('button', { name: 'Dismiss notification' }).click();
+  await page.getByRole('button', { name: 'All boards' }).click();
+  await page.getByTestId('home-view').waitFor();
+  await settle(page);
+  await shot(page, 'sprint-home-recent-1440.png');
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await palette.getByRole('textbox', { name: 'Search commands' }).fill('theme');
+  await palette.getByRole('option', { name: /Switch to dark theme/ }).click();
+  await page.waitForTimeout(200);
+  await settle(page);
+  await shot(page, 'sprint-home-dark-1440.png');
+  await openBoard(page);
+  await settle(page);
+  await shot(page, 'sprint-board-dark-1440.png');
+  await context.close();
+}
+{
+  const { context, page } = await openPage({ width: 1280, height: 800 });
+  await openBoard(page);
+  await page.getByRole('button', { name: 'All boards' }).click();
+  await page.getByTestId('home-view').waitFor();
+  await settle(page);
+  await shot(page, 'sprint-home-recent-1280.png');
+  await context.close();
+}
+{
+  const { context, page } = await openPage({ width: 390, height: 844 }, { mobile: true, dpr: 2 });
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Open board: Product launch' }).waitFor();
+  await settle(page);
+  await shot(page, 'sprint-home-mobile-390.png');
+  await context.close();
+}
+
 await browser.close();
 
 if (errors.length > 0) {

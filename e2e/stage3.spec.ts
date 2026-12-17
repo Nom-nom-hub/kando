@@ -72,7 +72,7 @@ test('board look: backgrounds, list colors, covers, badges and share', async ({ 
   await openProductBoard(page);
 
   // Board background theme from board settings.
-  const boardMain = page.locator('main').first();
+  const boardMain = page.locator('[data-board-canvas]').first();
   const initialBackground = await boardMain.evaluate((element) => element.style.background);
   await page.getByRole('button', { name: 'Board settings' }).click();
   const settings = page.getByRole('dialog', { name: 'Board settings' });

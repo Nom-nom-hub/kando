@@ -20,6 +20,7 @@ import { buildDashboard, dashboardSummary, type CountSlice, type DashboardData }
 import { formatFullTimestamp, formatTimestamp } from '../lib/date';
 import { activeFilterCount, hasActiveFilters } from '../lib/filters';
 import { getVisibleCards } from '../lib/views';
+import { readableAvatarStyle } from '../lib/labels';
 
 interface BoardDashboardViewProps {
   board: Board;
@@ -89,7 +90,7 @@ function ChartCard({
   return (
     <section
       aria-labelledby={id}
-      className={`min-w-0 rounded-[24px] border border-ink/[0.08] bg-surface p-4 shadow-card sm:p-5 ${
+      className={`relative min-w-0 overflow-hidden rounded-[24px] border border-ink/[0.08] bg-surface p-4 shadow-card sm:p-5 ${
         wide ? 'lg:col-span-2' : ''
       }`}
     >
@@ -366,8 +367,7 @@ function DashboardBody({
                   ))}
                 </ul>
               </div>
-              <table className="sr-only">
-                <caption>Cards per list</caption>
+              <table className="sr-only" aria-label="Cards per list">
                 <thead>
                   <tr>
                     <th scope="col">List</th>
@@ -458,8 +458,8 @@ function DashboardBody({
                         <div className="flex items-center justify-between gap-2">
                           <span className="flex min-w-0 items-center gap-2">
                             <span
-                              className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-[9px] font-bold text-white"
-                              style={{ backgroundColor: member.color }}
+                              className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-bold"
+                              style={readableAvatarStyle(member.color)}
                               aria-hidden="true"
                             >
                               {member.initials}

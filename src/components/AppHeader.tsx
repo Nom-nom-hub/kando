@@ -23,6 +23,7 @@ import { ActionMenu, type MenuAction } from './ActionMenu';
 import { Wordmark } from './Brand';
 import { EditableTitle } from './EditableTitle';
 import { SearchBox } from './SearchBox';
+import { StatusChip, type ToastData } from './Toast';
 
 interface ProfileButtonProps {
   displayName: string;
@@ -38,7 +39,7 @@ function ProfileButton({ displayName, onClick, compact = false }: ProfileButtonP
         type="button"
         onClick={onClick}
         aria-label={`Open settings. Local profile: ${displayName}`}
-        className="grid h-10 w-10 place-items-center rounded-full border border-ink/10 bg-surface/80 transition hover:bg-surface"
+        className="grid h-10 w-10 place-items-center rounded-full border border-line bg-surface transition hover:bg-canvas"
       >
         <span className="grid h-7 w-7 place-items-center rounded-full bg-ink text-[11px] font-bold text-paper">
           {initial}
@@ -52,7 +53,7 @@ function ProfileButton({ displayName, onClick, compact = false }: ProfileButtonP
       onClick={onClick}
       aria-label={`Open settings. Local profile: ${displayName}`}
       title={displayName}
-      className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-ink/10 bg-surface/80 pl-1.5 pr-3 text-[13px] font-bold text-ink transition hover:bg-surface xl:h-9 xl:w-9 xl:justify-center xl:pl-0 xl:pr-0"
+      className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-line bg-surface pl-1.5 pr-3 text-[13px] font-bold text-ink transition hover:bg-canvas xl:h-9 xl:w-9 xl:justify-center xl:pl-0 xl:pr-0"
     >
       <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink text-[11px] font-bold text-paper">
         {initial}
@@ -93,12 +94,12 @@ function HeaderIconButton({
       className={`relative grid h-10 w-10 shrink-0 place-items-center rounded-full border transition disabled:opacity-35 xl:h-9 xl:w-9 ${
         active
           ? 'border-ink bg-ink text-paper hover:bg-ink hover:text-paper'
-          : 'border-ink/10 bg-surface/80 text-ink-soft hover:bg-surface hover:text-ink disabled:hover:bg-surface/80 disabled:hover:text-ink-soft'
+          : 'border-line bg-surface text-ink-soft hover:bg-canvas hover:text-ink disabled:hover:bg-surface disabled:hover:text-ink-soft'
       } ${className}`}
     >
       {children}
       {badge && badge > 0 ? (
-        <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-ember-strong px-1 text-[9px] font-bold leading-none text-white">
+        <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-ember-solid px-1 text-[11px] font-bold leading-none text-white">
           {badge > 99 ? '99+' : badge}
         </span>
       ) : null}
@@ -136,6 +137,8 @@ interface AppHeaderProps {
   onOpenTrelloImport: () => void;
   onConnectToServer?: () => void;
   searchFocusRef: { current: HTMLInputElement | null };
+  status?: ToastData | null;
+  onDismissStatus?: () => void;
 }
 
 export function AppHeader({
@@ -168,6 +171,8 @@ export function AppHeader({
   onOpenTrelloImport,
   onConnectToServer,
   searchFocusRef,
+  status = null,
+  onDismissStatus = () => undefined,
 }: AppHeaderProps) {
   const undoTitle = undoLabel ? `Undo: ${undoLabel}` : 'Undo';
   const redoTitle = redoLabel ? `Redo: ${redoLabel}` : 'Redo';
@@ -230,7 +235,7 @@ export function AppHeader({
       title={activeWorkspace.name}
       actions={workspaceActions}
       align="start"
-      buttonClassName="inline-flex h-10 min-w-[96px] max-w-[220px] items-center gap-1.5 rounded-full border border-ink/10 bg-surface/80 px-3 text-[12.5px] font-bold text-ink transition hover:bg-surface"
+      buttonClassName="inline-flex h-9 min-w-[96px] max-w-[220px] items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px] font-bold text-ink transition hover:bg-canvas"
     >
       <FolderKanban size={15} aria-hidden="true" className="shrink-0 text-ember-strong" />
       <span className="truncate">{activeWorkspace.name}</span>
@@ -248,7 +253,7 @@ export function AppHeader({
       className={`grid h-10 w-10 place-items-center rounded-full border transition xl:h-9 xl:w-9 ${
         activeView === 'my-cards'
           ? 'border-ink bg-ink text-paper'
-          : 'border-ink/10 bg-surface/80 text-ink hover:bg-surface'
+          : 'border-line bg-surface text-ink-soft hover:bg-canvas hover:text-ink'
       }`}
     >
       <LayoutGrid size={16} aria-hidden="true" />
@@ -292,11 +297,9 @@ export function AppHeader({
 
   return (
     <header
-      className={`sticky top-0 z-30 flex-none border-b border-ink/[0.06] backdrop-blur-xl ${
-        board ? 'bg-surface/85' : 'bg-canvas/85'
-      }`}
+      className="sticky top-0 z-30 flex-none border-b border-line/80 bg-paper/95 backdrop-blur-xl"
     >
-      <div className="mx-auto flex w-full max-w-[1440px] flex-col px-4 pb-3 pt-3 sm:px-6 xl:h-[72px] xl:flex-row xl:items-center xl:gap-2 xl:px-6 xl:py-0">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col px-4 pb-3 pt-3 sm:px-6 xl:h-[68px] xl:flex-row xl:items-center xl:gap-2 xl:px-6 xl:py-0">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
           {showBack ? (
             <button
@@ -359,7 +362,7 @@ export function AppHeader({
                   className={`hidden h-10 w-10 place-items-center rounded-full border transition sm:grid ${
                     activeView === 'my-cards'
                       ? 'border-ink bg-ink text-paper'
-                      : 'border-ink/10 bg-surface/80 text-ink-soft hover:bg-surface hover:text-ink'
+                      : 'border-line bg-surface text-ink-soft hover:bg-canvas hover:text-ink'
                   }`}
                 >
                   <LayoutGrid size={17} aria-hidden="true" />
@@ -452,6 +455,11 @@ export function AppHeader({
           </div>
         </div>
       </div>
+      {status ? (
+        <div className="mx-auto flex w-full max-w-[1440px] justify-end px-4 pb-2 sm:px-6 xl:-mt-1 xl:px-6">
+          <StatusChip toast={status} onDismiss={onDismissStatus} />
+        </div>
+      ) : null}
     </header>
   );
 }

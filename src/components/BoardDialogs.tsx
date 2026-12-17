@@ -232,7 +232,7 @@ export function CoverPickerDialog({ board, onClose, onApply }: CoverPickerDialog
             style={{ background: active.css }}
           >
             <BoardArt art={active.art} className="absolute inset-0 h-full w-full text-white/80" />
-            <span className="absolute bottom-3 left-4 rounded-full bg-black/25 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-white backdrop-blur-sm">
+            <span className="absolute bottom-3 left-4 rounded-full bg-black/60 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-white backdrop-blur-sm">
               {active.name}
             </span>
           </div>

@@ -205,10 +205,10 @@ function BoardCard({
               className="absolute inset-0 h-full w-full scale-100 text-white/85 transition-transform duration-500 group-hover:scale-[1.04]"
             />
             <span className="absolute inset-0 bg-gradient-to-t from-black/30 via-black/0 to-white/10" aria-hidden="true" />
-            <span className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-black/25 px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white backdrop-blur-md">
+            <span className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white backdrop-blur-md">
               {background.name}
             </span>
-            <span className="absolute bottom-4 left-4 inline-flex items-center gap-2 rounded-full bg-black/30 px-3 py-1.5 text-[11.5px] font-semibold text-white backdrop-blur-md">
+            <span className="absolute bottom-4 left-4 inline-flex items-center gap-2 rounded-full bg-black/65 px-3 py-1.5 text-[11.5px] font-semibold text-white backdrop-blur-md">
               <Columns3 size={13} aria-hidden="true" />
               {pluralize(listCount, 'list')}
               <span className="h-1 w-1 rounded-full bg-white/50" aria-hidden="true" />
@@ -359,13 +359,11 @@ export function HomeView({
   const useCollections = collections.length > 0 && filter === 'all' && grouping === 'collections';
   const collectionSections = useCollections
     ? [
-        ...collections
-          .map((collection) => ({
-            id: collection.id,
-            name: collection.name,
-            boards: visibleBoards.filter((board) => board.collectionId === collection.id),
-          }))
-          .filter((section) => section.boards.length > 0),
+        ...collections.map((collection) => ({
+          id: collection.id,
+          name: collection.name,
+          boards: visibleBoards.filter((board) => board.collectionId === collection.id),
+        })),
         ...(() => {
           const uncategorized = visibleBoards.filter(
             (board) => !collections.some((collection) => collection.id === board.collectionId),
@@ -401,132 +399,115 @@ export function HomeView({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-x-clip pb-24 md:pb-0">
-      {/* Hero */}
-      <section className="relative overflow-hidden">
-        <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-          <div className="absolute -right-28 -top-32 h-[460px] w-[460px] rounded-full bg-[radial-gradient(circle_at_center,rgba(240,154,126,0.52),rgba(240,154,126,0)_66%)]" />
-          <div className="absolute -left-36 top-28 h-[380px] w-[380px] rounded-full bg-[radial-gradient(circle_at_center,rgba(150,186,76,0.28),rgba(150,186,76,0)_66%)]" />
-          <div className="hero-grain absolute right-0 top-0 h-72 w-1/2 opacity-45 [mask-image:linear-gradient(to_left,black,transparent)]" />
-        </div>
-
-        <div className="relative mx-auto grid w-full max-w-[1360px] gap-8 px-4 pb-8 pt-8 sm:px-6 sm:pb-9 sm:pt-10 lg:grid-cols-[minmax(0,1fr)_372px] lg:items-center lg:gap-12 lg:px-8 lg:pb-10 lg:pt-11">
-          <div className="min-w-0">
-            <p className="inline-flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft">
-              <span className="h-1.5 w-1.5 rounded-full bg-ember" aria-hidden="true" />
-              {activeWorkspace.name}
-              <span className="mx-1 h-1 w-1 rounded-full bg-ink/25" aria-hidden="true" />
-              <span className="text-muted">Local-first workspace</span>
-            </p>
-            <h1 className="mt-4 font-display text-[40px] font-semibold leading-[0.99] tracking-[-0.038em] text-ink sm:text-[52px] xl:text-[60px]">
-              Make room for
-              <span className="block italic text-ember-strong">work that matters.</span>
-            </h1>
-            <p className="mt-4 max-w-[540px] text-[15px] leading-relaxed text-ink-soft sm:text-[16px]">
-              {activeWorkspace.description ||
-                'Kando is a calm place to plan projects, move work forward, and see what needs attention next. No account. No noise. Just your boards.'}
-            </p>
-            <div className="mt-6 flex flex-wrap items-center gap-3">
+    <div
+      data-testid="home-view"
+      className="kando-scroll flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pb-24 md:pb-0"
+    >
+      {/* Compact header: boards stay above the fold on laptop screens. */}
+      <section className="relative flex-none border-b border-line/70 bg-surface/55">
+        <div className="mx-auto w-full max-w-[1360px] px-4 py-3 sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2.5">
+            <div className="min-w-0 flex-1 basis-[320px]">
+              <p className="inline-flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-ink-soft">
+                <span className="h-1.5 w-1.5 rounded-full bg-ember" aria-hidden="true" />
+                {activeWorkspace.name}
+                <span className="h-1 w-1 rounded-full bg-ink/25" aria-hidden="true" />
+                <span className="text-muted">Local-first workspace</span>
+              </p>
+              <h1 className="mt-1 font-display text-[28px] font-semibold leading-[1.05] tracking-[-0.03em] text-ink sm:text-[30px]">
+                Make room for{' '}
+                <span className="italic text-ember-strong">work that matters.</span>
+              </h1>
+              <p className="mt-0.5 line-clamp-1 max-w-[640px] text-[13.5px] leading-snug text-ink-soft">
+                {activeWorkspace.description ||
+                  'A calm place to plan projects, move work forward, and see what needs attention next.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={onNewBoard}
-                className="inline-flex h-12 items-center gap-2 rounded-full bg-ink px-6 text-sm font-bold text-paper shadow-[0_14px_28px_-12px_rgba(28,35,31,0.55)] transition hover:-translate-y-0.5 hover:bg-[#2b352f]"
+                className="inline-flex h-10 items-center gap-2 rounded-full bg-ink px-4 text-[13.5px] font-bold text-paper shadow-sm transition hover:bg-[#2b352f]"
               >
-                <Plus size={18} aria-hidden="true" />
+                <Plus size={16} aria-hidden="true" />
                 New board
               </button>
               <button
                 type="button"
                 onClick={onNewFromTemplate}
-                className="inline-flex h-12 items-center gap-2 rounded-full border border-line-strong bg-surface/85 px-5 text-sm font-bold text-ink backdrop-blur-md transition hover:-translate-y-0.5 hover:bg-surface"
+                className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-[13.5px] font-bold text-ink transition hover:bg-canvas"
               >
-                <LayoutTemplate size={17} aria-hidden="true" />
+                <LayoutTemplate size={15} aria-hidden="true" />
                 New from template
               </button>
               <button
                 type="button"
                 onClick={onOpenTrelloImport}
-                className="inline-flex h-12 items-center gap-2 rounded-full border border-line-strong bg-surface/85 px-5 text-sm font-bold text-ink backdrop-blur-md transition hover:-translate-y-0.5 hover:bg-surface"
+                className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-[13.5px] font-bold text-ink transition hover:bg-canvas"
               >
-                <Import size={17} aria-hidden="true" />
+                <Import size={15} aria-hidden="true" />
                 Import from Trello
               </button>
               <button
                 type="button"
                 onClick={onOpenMyCards}
-                className="inline-flex h-12 items-center gap-2 rounded-full border border-line-strong bg-surface/85 px-5 text-sm font-bold text-ink backdrop-blur-md transition hover:-translate-y-0.5 hover:bg-surface"
+                className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-[13.5px] font-bold text-ink transition hover:bg-canvas"
               >
-                <LayoutGrid size={17} aria-hidden="true" />
+                <LayoutGrid size={15} aria-hidden="true" />
                 My cards
               </button>
-              <span className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-muted">
-                <Lock size={14} aria-hidden="true" />
-                Saves automatically in this browser
-              </span>
             </div>
           </div>
 
-          <aside className="relative hidden lg:block" aria-label="Workspace overview">
-            <div className="relative rounded-[30px] border border-line bg-surface/70 p-5 shadow-lift backdrop-blur-xl">
-              <div className="flex items-center justify-between gap-3">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
-                  <Sparkles size={14} aria-hidden="true" className="text-ember-strong" />
-                  Workspace pulse
+          <div
+            aria-label="Workspace pulse"
+            className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl border border-line bg-paper/80 px-3 py-1.5"
+          >
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
+              <Sparkles size={13} aria-hidden="true" className="text-ember-strong" />
+              Workspace pulse
+            </span>
+            {stats.map((stat) => (
+              <span key={stat.label} className="inline-flex items-baseline gap-1.5">
+                <stat.icon size={13} aria-hidden="true" className="self-center text-muted" />
+                <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
+                  {stat.label}
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-fern-soft px-2.5 py-1 text-[11px] font-bold text-fern">
-                  <span className="h-1.5 w-1.5 rounded-full bg-fern" aria-hidden="true" />
-                  Saved locally
+                <span className="font-display text-[20px] font-semibold leading-none tracking-[-0.02em] text-ink">
+                  {stat.value}
                 </span>
-              </div>
-
-              <div className="mt-4 grid grid-cols-2 gap-2.5">
-                {stats.map((stat) => (
-                  <div key={stat.label} className="rounded-[20px] border border-line bg-paper/80 p-3">
-                    <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] text-muted">
-                      <stat.icon size={13} aria-hidden="true" />
-                      {stat.label}
-                    </div>
-                    <div className="mt-2 font-display text-[32px] font-semibold leading-none tracking-[-0.03em] text-ink">
-                      {stat.value}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-3 rounded-[22px] bg-ink p-4 text-paper">
-                <div className="flex items-center justify-between gap-3 text-[12px] font-semibold">
-                  <span className="text-paper/70">Checklist progress</span>
-                  <span className="font-bold">
-                    {stepsDone} of {stepsTotal} steps
-                  </span>
-                </div>
-                <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/12">
-                  <div
-                    className="h-full rounded-full bg-[#F0A085] transition-all duration-500"
-                    style={{ width: `${progressPercent}%` }}
-                  />
-                </div>
-                <p className="mt-3 text-[12px] leading-relaxed text-paper/65">
-                  {stepsTotal === 0
-                    ? 'Tick off a few steps and watch this bar fill.'
-                    : progressPercent === 100
-                      ? 'Every step is ticked. Beautifully done.'
-                      : 'Small steps, steady progress. Keep going.'}
-                </p>
-              </div>
-            </div>
-          </aside>
+              </span>
+            ))}
+            <span className="flex w-full min-w-0 flex-1 basis-full items-center gap-1.5 sm:ml-auto sm:w-auto sm:min-w-[140px] sm:max-w-[220px] sm:basis-auto">
+              <span className="whitespace-nowrap text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
+                Checklist {progressPercent}%
+              </span>
+              <span className="h-2 min-w-[48px] flex-1 overflow-hidden rounded-full bg-canvas" aria-hidden="true">
+                <span
+                  className="block h-full rounded-full bg-ember-solid transition-all duration-500"
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </span>
+              <span className="whitespace-nowrap text-[11px] font-semibold text-muted">
+                {stepsDone}/{stepsTotal}
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-fern-soft px-2.5 py-1 text-[11px] font-bold text-fern">
+              <span className="h-1.5 w-1.5 rounded-full bg-fern-soft ring-2 ring-fern" aria-hidden="true" />
+              Saved locally
+            </span>
+          </div>
         </div>
       </section>
 
       {/* Boards */}
-      <section className="relative mx-auto w-full max-w-[1360px] flex-1 px-4 pb-10 sm:px-6 lg:px-8">
+      <section className="relative mx-auto w-full max-w-[1360px] flex-1 px-4 pb-5 pt-4 sm:px-6 lg:px-8">
         {recentBoards.length > 0 && filter === 'all' ? (
-          <div className="mb-8">
+          <div className="mb-3">
             <h2 className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted">
               Recently viewed boards
             </h2>
-            <div className="mt-2.5 flex flex-wrap gap-2.5">
+            <div className="mt-2 flex flex-wrap gap-2">
               {recentBoards.map((board) => {
                 const background = getBackground(board.background);
                 return (
@@ -535,16 +516,16 @@ export function HomeView({
                     type="button"
                     onClick={() => onOpenBoard(board.id)}
                     aria-label={`Open recent board: ${board.title}`}
-                    className="group inline-flex h-12 max-w-full items-center gap-2.5 rounded-full border border-ink/[0.08] bg-surface/85 py-1.5 pl-1.5 pr-4 text-left shadow-card backdrop-blur-md transition hover:-translate-y-0.5 hover:bg-surface"
+                    className="group inline-flex h-9 max-w-full items-center gap-2.5 rounded-full border border-line bg-surface py-1 pl-1 pr-3.5 text-left shadow-sm transition hover:bg-canvas"
                   >
                     <span
-                      className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full text-white"
+                      className="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-full text-white"
                       style={{ background: background.css }}
                       aria-hidden="true"
                     >
                       <BoardArt art={background.art} className="h-full w-full" />
                     </span>
-                    <span className="truncate text-[13px] font-bold text-ink">{board.title}</span>
+                    <span className="truncate text-[13.5px] font-bold text-ink">{board.title}</span>
                   </button>
                 );
               })}
@@ -555,7 +536,7 @@ export function HomeView({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <div className="flex items-center gap-2.5">
-              <h2 className="font-display text-[30px] font-semibold tracking-[-0.025em] text-ink sm:text-[34px]">
+              <h2 className="font-display text-[26px] font-semibold tracking-[-0.025em] text-ink sm:text-[28px]">
                 Your boards
               </h2>
               <span className="rounded-full border border-line bg-surface/70 px-2.5 py-0.5 text-[12px] font-bold text-ink-soft">
@@ -734,11 +715,15 @@ export function HomeView({
             </button>
           </div>
         ) : useCollections ? (
-          <div className="mt-7 space-y-8">
+          <div className="mt-5 grid grid-cols-1 items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
             {collectionSections.map((section) => {
               const collapsed = Boolean(collapsedSections[section.id]);
               return (
-                <section key={section.id} aria-label={`Collection: ${section.name}`}>
+                <section
+                  key={section.id}
+                  aria-label={`Collection: ${section.name}`}
+                  className="min-w-0 rounded-[24px] border border-line bg-paper/70 p-4 shadow-card"
+                >
                   <button
                     type="button"
                     aria-expanded={!collapsed}
@@ -748,7 +733,7 @@ export function HomeView({
                         [section.id]: !previous[section.id],
                       }))
                     }
-                    className="flex items-center gap-2 rounded-full py-1 pr-3 text-left transition hover:text-ink"
+                    className="flex w-full items-center gap-2 rounded-xl py-1 text-left transition hover:text-ink"
                   >
                     {collapsed ? (
                       <ChevronRight size={18} aria-hidden="true" className="text-muted" />
@@ -756,24 +741,31 @@ export function HomeView({
                       <ChevronDown size={18} aria-hidden="true" className="text-muted" />
                     )}
                     <FolderKanban size={16} aria-hidden="true" className="text-ember-strong" />
-                    <h3 className="font-display text-[22px] font-semibold tracking-[-0.015em] text-ink">
+                    <h3 className="min-w-0 flex-1 truncate font-display text-[21px] font-semibold tracking-[-0.015em] text-ink">
                       {section.name}
                     </h3>
-                    <span className="rounded-full border border-line bg-surface/70 px-2.5 py-0.5 text-[11.5px] font-bold text-ink-soft">
+                    <span className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11.5px] font-bold text-ink-soft">
                       {section.boards.length}
                     </span>
                   </button>
                   {!collapsed ? (
-                    <div className="mt-4 grid grid-cols-1 gap-x-5 gap-y-8 md:grid-cols-2 xl:grid-cols-3 xl:gap-x-6">
-                      {section.boards.map(renderBoardCard)}
-                    </div>
+                    section.boards.length === 0 ? (
+                      <p className="mt-3 rounded-2xl border border-dashed border-line-strong bg-surface/60 px-3 py-4 text-[13px] leading-relaxed text-muted">
+                        No boards in this collection yet. Move a board here from its board menu
+                        (⋯ → Move to collection).
+                      </p>
+                    ) : (
+                      <div className="mt-3 grid grid-cols-1 gap-x-4 gap-y-5 min-[480px]:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
+                        {section.boards.map(renderBoardCard)}
+                      </div>
+                    )
                   ) : null}
                 </section>
               );
             })}
           </div>
         ) : (
-          <div className="mt-7 grid grid-cols-1 gap-x-5 gap-y-8 md:grid-cols-2 xl:grid-cols-3 xl:gap-x-6">
+          <div className="mt-5 grid grid-cols-1 gap-x-5 gap-y-7 md:grid-cols-2 xl:grid-cols-3">
             {visibleBoards.map(renderBoardCard)}
           </div>
         )}

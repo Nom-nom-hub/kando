@@ -67,7 +67,7 @@ export function TemplatesDialog({ onClose, onCreate }: TemplatesDialogProps) {
                       art={background.art}
                       className="absolute inset-0 h-full w-full text-white/80"
                     />
-                    <span className="absolute bottom-2.5 left-3 rounded-full bg-black/25 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-white backdrop-blur-sm">
+                    <span className="absolute bottom-2.5 left-3 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-white backdrop-blur-sm">
                       {template.lists.length} lists · {cardCount} cards
                     </span>
                   </div>

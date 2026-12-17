@@ -1,4 +1,4 @@
-import type { KandoState } from '../types';
+import type { KandoState, Priority } from '../types';
 import { daysUntil, toISODate } from './date';
 
 export interface InboxItem {
@@ -10,6 +10,7 @@ export interface InboxItem {
   cardTitle: string;
   dueDate: string | null;
   dueDone: boolean;
+  priority: Priority;
   state: 'overdue' | 'soon' | 'none';
   reasons: string[];
 }
@@ -139,6 +140,7 @@ export function buildInbox(
           cardTitle: card.title,
           dueDate: card.dueDate,
           dueDone: card.dueDone,
+          priority: card.priority,
         };
         const isAssigned = card.members.some((id) => myMemberIds.has(id));
         const isWatched = card.watchers.some((key) =>

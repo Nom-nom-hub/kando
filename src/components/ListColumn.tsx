@@ -15,6 +15,7 @@ import {
   PencilLine,
   Plus,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react';
 import type { Board, BoardList, ListSortKey } from '../types';
@@ -32,6 +33,8 @@ interface ListColumnProps {
   totalLists: number;
   highlightedCardId: string | null;
   readOnly: boolean;
+  canUndo?: boolean;
+  onUndo?: () => void;
   selectedIds: Set<string>;
   selectMode: boolean;
   onToggleSelect: (cardId: string) => void;
@@ -71,6 +74,8 @@ interface CardListProps {
   totalLists: number;
   highlightedCardId: string | null;
   readOnly: boolean;
+  canUndo?: boolean;
+  onUndo?: () => void;
   selectedIds: Set<string>;
   selectMode: boolean;
   onToggleSelect: (cardId: string) => void;
@@ -95,6 +100,8 @@ function CardList({
   totalLists,
   highlightedCardId,
   readOnly,
+  canUndo = false,
+  onUndo,
   selectedIds,
   selectMode,
   onToggleSelect,
@@ -138,6 +145,8 @@ function CardList({
             selected={selectedIds.has(card.id)}
             selectMode={selectMode}
             readOnly={readOnly}
+            canUndo={canUndo}
+            onUndo={onUndo}
             onToggleSelect={onToggleSelect}
             onOpen={onOpenCard}
             onRename={onRenameCard}
@@ -205,6 +214,8 @@ export function ListColumn({
   totalLists,
   highlightedCardId,
   readOnly,
+  canUndo = false,
+  onUndo,
   selectedIds,
   selectMode,
   onToggleSelect,
@@ -298,6 +309,16 @@ export function ListColumn({
   };
 
   const actions: MenuAction[] = [
+    ...(onUndo
+      ? [
+          {
+            label: 'Undo last action',
+            icon: <Undo2 size={15} />,
+            disabled: !canUndo,
+            onSelect: onUndo,
+          },
+        ]
+      : []),
     {
       label: 'Rename list',
       icon: <PencilLine size={15} />,
@@ -619,6 +640,8 @@ export function ListColumn({
             totalLists={totalLists}
             highlightedCardId={highlightedCardId}
             readOnly={readOnly}
+            canUndo={canUndo}
+            onUndo={onUndo}
             selectedIds={selectedIds}
             selectMode={selectMode}
             onToggleSelect={onToggleSelect}

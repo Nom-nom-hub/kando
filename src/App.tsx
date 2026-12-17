@@ -136,7 +136,7 @@ import { ReportsView } from './components/ReportsView';
 import { SettingsDialog } from './components/SettingsDialog';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { TemplatesDialog } from './components/TemplatesDialog';
-import { Toast, type ToastData } from './components/Toast';
+import type { ToastData } from './components/Toast';
 import { TrelloImportDialog } from './components/TrelloImportDialog';
 import { WorkspaceActivityView } from './components/WorkspaceActivityView';
 import { WorkspaceDialog } from './components/WorkspaceDialog';
@@ -321,6 +321,7 @@ export default function App() {
   const searchFocusRef = useRef<HTMLInputElement | null>(null);
 
   const [toast, setToast] = useState<ToastData | null>(null);
+  const [inlineBanner, setInlineBanner] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const broadcastLocal = useCallback(
@@ -600,7 +601,7 @@ export default function App() {
   }, []);
 
   const showToast = useCallback(
-    (message: string, action?: { label: string; onAction: () => void }, duration = 5000) => {
+    (message: string, action?: { label: string; onAction: () => void }, duration = 4200) => {
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
       setToast({
         id: makeId('toast'),
@@ -608,13 +609,19 @@ export default function App() {
         actionLabel: action?.label,
         onAction: action?.onAction,
       });
+      // Quiet inline status: keep it short (about 4 seconds) and never let it linger.
+      const timeout = Math.min(Math.max(duration, 3800), 4400);
       toastTimerRef.current = window.setTimeout(() => {
         setToast(null);
         toastTimerRef.current = null;
-      }, duration);
+      }, timeout);
     },
     [],
   );
+
+  const showBanner = useCallback((message: string) => {
+    setInlineBanner(message);
+  }, []);
 
   // Team mode: one session keeps the workspace in sync with the server.
   useEffect(() => {
@@ -631,7 +638,7 @@ export default function App() {
       onNotification: () => {
         // The unread count arrives in the snapshot; the inbox reloads when opened.
       },
-      onToast: (message) => showToast(message, undefined, 5200),
+      onToast: (message) => showBanner(message),
       onSignedOut: (message) => {
         teamSnapRef.current = null;
         setTeamSnap(null);
@@ -665,7 +672,7 @@ export default function App() {
       session.stop();
       if (teamRef.current === session) teamRef.current = null;
     };
-  }, [teamServed, showToast]);
+  }, [teamServed, showToast, showBanner]);
 
   const handleTeamAuthed = useCallback(async () => {
     const session = teamRef.current;
@@ -783,8 +790,12 @@ export default function App() {
       workspaceRef.current = next;
       setWorkspace(next);
       broadcastLocal(next);
-      if (/^(Delete|Archive|Remove|Clear|Unassign|Reset|Move|Reorder)/i.test(actionLabel)) {
-        showToast(`${actionLabel}.`, { label: 'Undo', onAction: undo }, 8000);
+      if (
+        /^(Add|Create|Capture|Duplicate|Import|Bring|Delete|Archive|Remove|Clear|Unassign|Reset|Move|Reorder)/i.test(
+          actionLabel,
+        )
+      ) {
+        showToast(`${actionLabel}.`, { label: 'Undo', onAction: undo }, 4200);
       }
     },
     [showToast, undo],
@@ -932,7 +943,7 @@ export default function App() {
       const local = await loadWorkspace();
       const localBoards = local ? local.boards.filter((board) => !board.archived) : [];
       if (!local || localBoards.length === 0) {
-        showToast('No local boards found in this browser.', undefined, 4000);
+        showBanner('No local boards found in this browser.');
         return;
       }
       const me = teamSnapRef.current?.user;
@@ -952,7 +963,7 @@ export default function App() {
         4200,
       );
     } catch {
-      showToast('Could not read the local boards from this browser.', undefined, 4000);
+      showBanner('Could not read the local boards from this browser.');
     }
   };
 
@@ -987,9 +998,8 @@ export default function App() {
     const displayName = workspaceRef.current?.settings.displayName ?? 'You';
     commit(
       (state) => addCard(state, boardId, listId, title, undefined, displayName),
-      `Capture “${truncate(title, 40)}”`,
+      'Card added',
     );
-    showToast(`Added “${truncate(title, 36)}” to the board.`, undefined, 3000);
   };
 
   const handleShareBoard = () => {
@@ -999,11 +1009,7 @@ export default function App() {
       return;
     }
     if (teamServed) {
-      showToast(
-        'Ask a workspace admin to invite teammates. Only admins can create invite links.',
-        undefined,
-        4200,
-      );
+      showBanner('Ask a workspace admin to invite teammates. Only admins can create invite links.');
       return;
     }
     setWorkspaceDialogNew(false);
@@ -1016,7 +1022,7 @@ export default function App() {
       await navigator.clipboard.writeText(url);
       showToast('Card link copied.', undefined, 3000);
     } catch {
-      showToast('Could not copy the link. Copy it from the address bar instead.', undefined, 4000);
+      showBanner('Could not copy the link. Copy it from the address bar instead.');
     }
   };
 
@@ -1086,7 +1092,7 @@ export default function App() {
 
   const exportBoardCsv = (board: Board) => {
     if (!featureOn('advanced-export')) {
-      showToast('Advanced export needs Pro or Team. Upgrade in Plan & billing.', undefined, 3500);
+      showBanner('Advanced export needs Pro or Team. Upgrade in Plan & billing.');
       return;
     }
     downloadFile(
@@ -1104,7 +1110,11 @@ export default function App() {
       `Capture “${truncate(title, 40)}”`,
     );
     setQuickCaptureOpen(null);
-    showToast(`Captured “${truncate(title, 40)}”.`, undefined, 3000);
+    showToast(
+      `Captured “${truncate(title, 40)}”.`,
+      { label: 'Undo', onAction: undo },
+      4200,
+    );
   };
 
   const handleCaptureFromTemplate = (templateId: string, boardId: string, listId: string) => {
@@ -1137,7 +1147,7 @@ export default function App() {
     const active = board.lists.filter((list) => !list.archived);
     const target = active.find((list) => list.id === focusedListId) ?? active[0];
     if (!target) {
-      showToast('Add a list first, then press N to add a card.', undefined, 3500);
+      showBanner('Add a list first, then press N to add a card.');
       return;
     }
     if (board.view !== 'board') {
@@ -1387,7 +1397,7 @@ export default function App() {
   const openViewForBoard = (mode: BoardViewMode) => {
     const target = findTargetBoard();
     if (!target) {
-      showToast('Create a board first to open this view.', undefined, 3500);
+      showBanner('Create a board first to open this view.');
       return;
     }
     commit(
@@ -1400,7 +1410,7 @@ export default function App() {
   const openAutomationPanel = () => {
     const target = findTargetBoard();
     if (!target) {
-      showToast('Create a board first to use automation.', undefined, 3500);
+      showBanner('Create a board first to use automation.');
       return;
     }
     if (!currentBoard || currentBoard.id !== target.id) navigateBoard(target.id);
@@ -1628,7 +1638,7 @@ export default function App() {
       icon: <Moon size={15} />,
       run: () => {
         if (!featureOn('custom-themes')) {
-          showToast('Custom themes need Pro or Team. Upgrade in Plan & billing.', undefined, 3500);
+          showBanner('Custom themes need Pro or Team. Upgrade in Plan & billing.');
           return;
         }
         commit((state) => setTheme(state, nextTheme), `Switch to ${nextTheme} theme`);
@@ -1693,17 +1703,11 @@ export default function App() {
     );
     const target = recent ?? sidebarBoards[0]?.id;
     if (target) navigateBoard(target);
-    else showToast('Create a board first.', undefined, 3500);
+    else showBanner('Create a board first.');
   };
 
   return (
-    <div
-      className={
-        currentBoard
-          ? 'flex h-dvh flex-col overflow-hidden bg-canvas'
-          : 'flex min-h-dvh flex-col overflow-x-clip bg-canvas'
-      }
-    >
+    <div className="flex h-dvh flex-col overflow-hidden bg-canvas" data-shell="kando">
       <AppHeader
         workspace={workspace}
         board={currentBoard}
@@ -1734,6 +1738,8 @@ export default function App() {
         onOpenTrelloImport={() => setTrelloImportOpen(true)}
         onConnectToServer={teamServed ? undefined : () => setConnectOpen(true)}
         searchFocusRef={searchFocusRef}
+        status={toast}
+        onDismissStatus={dismissToast}
       />
 
       {teamServed && teamSnap ? (
@@ -1813,9 +1819,29 @@ export default function App() {
           onOpenInbox={navigateInbox}
           onOpenPlanner={navigatePlanner}
           onOpenMyCards={navigateMyCards}
+          onOpenReports={navigateReports}
+          onOpenActivity={navigateActivity}
           onOpenBoard={handleOpenBoard}
         />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {inlineBanner ? (
+            <div
+              role="alert"
+              data-testid="inline-banner"
+              className="flex flex-none items-start gap-2.5 border-b border-[#F0D79A] bg-[#FBF0D2] px-4 py-2.5 text-[13px] font-bold text-[#71500A] sm:px-6"
+            >
+              <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1">{inlineBanner}</span>
+              <button
+                type="button"
+                onClick={() => setInlineBanner(null)}
+                aria-label="Dismiss message"
+                className="shrink-0 rounded-full px-2 py-0.5 text-[13px] font-bold underline underline-offset-2 hover:bg-black/5"
+              >
+                Dismiss
+              </button>
+            </div>
+          ) : null}
           {currentBoard ? (
             <BoardView
               key={currentBoard.id}
@@ -1853,6 +1879,8 @@ export default function App() {
               viewerKey={viewerKey}
               teamMode={teamServed}
               canUseFeature={featureOn}
+              canUndo={canUndo}
+              onUndo={undo}
             />
           ) : route.name === 'inbox' ? (
             <InboxView
@@ -1967,7 +1995,7 @@ export default function App() {
           onSaveName={(name) => commit((state) => setDisplayName(state, name), 'Change display name')}
           onSetTheme={(next) => {
             if (!featureOn('custom-themes') && next !== 'light') {
-              showToast('Custom themes need Pro or Team. Upgrade in Plan & billing.', undefined, 3500);
+              showBanner('Custom themes need Pro or Team. Upgrade in Plan & billing.');
               return;
             }
             commit((state) => setTheme(state, next), `Switch to ${next} theme`);
@@ -2224,7 +2252,6 @@ export default function App() {
         />
       ) : null}
 
-      <Toast toast={toast} onDismiss={dismissToast} />
     </div>
   );
 }

@@ -60,16 +60,62 @@ export function isValidHexColor(value: string): boolean {
   return /^#[0-9a-fA-F]{6}$/.test(value);
 }
 
+function channelLuminance(channel: number): number {
+  const value = channel / 255;
+  return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function contrastRatio(first: number, second: number): number {
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
+/** Picks white or dark ink for a fill colour, whichever has more contrast. */
+export function readableTextOn(hex: string): '#FFFFFF' | '#1C231F' {
+  const { r, g, b } = hexToRgb(hex);
+  const luminance = 0.2126 * channelLuminance(r) + 0.7152 * channelLuminance(g) + 0.0722 * channelLuminance(b);
+  const whiteContrast = 1.05 / (luminance + 0.05);
+  const darkLuminance = 0.2126 * channelLuminance(28) + 0.7152 * channelLuminance(35) + 0.0722 * channelLuminance(31);
+  const darkContrast = (luminance + 0.05) / (darkLuminance + 0.05);
+  return whiteContrast >= darkContrast ? '#FFFFFF' : '#1C231F';
+}
+
+/**
+ * Avatar fill plus text colour that always reaches 4.5:1. Mid-tone fills are
+ * darkened slightly when neither white nor dark ink is readable enough.
+ */
+export function readableAvatarStyle(hex: string): {
+  backgroundColor: string;
+  color: '#FFFFFF' | '#1C231F';
+} {
+  const { r, g, b } = hexToRgb(hex);
+  const white = channelLuminance(255) + 0.05;
+  const ink = 0.2126 * channelLuminance(28) + 0.7152 * channelLuminance(35) + 0.0722 * channelLuminance(31) + 0.05;
+  const relative = (rr: number, gg: number, bb: number) =>
+    0.2126 * channelLuminance(rr) + 0.7152 * channelLuminance(gg) + 0.0722 * channelLuminance(bb) + 0.05;
+  const withWhite = contrastRatio(white, relative(r, g, b));
+  if (withWhite >= 4.5) return { backgroundColor: hex, color: '#FFFFFF' };
+  const withInk = contrastRatio(relative(r, g, b), ink);
+  if (withInk >= 4.5) return { backgroundColor: hex, color: '#1C231F' };
+  for (let factor = 0.88; factor >= 0.35; factor -= 0.04) {
+    const rr = clamp(r * factor);
+    const gg = clamp(g * factor);
+    const bb = clamp(b * factor);
+    if (contrastRatio(white, relative(rr, gg, bb)) >= 4.5) {
+      return { backgroundColor: `rgb(${rr}, ${gg}, ${bb})`, color: '#FFFFFF' };
+    }
+  }
+  return { backgroundColor: '#1C231F', color: '#FFFFFF' };
+}
+
 /** Builds a readable chip style from one hex colour. */
 export function getLabelStyle(color: string): LabelStyle {
   const { r, g, b } = hexToRgb(color);
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  const text = luminance > 0.62 ? '#2B2418' : '#FFFFFF';
   return {
     dot: color,
     bg: `rgba(${r}, ${g}, ${b}, 0.16)`,
-    text,
-    border: `rgba(${r}, ${g}, ${b}, 0.42)`,
+    // Chips sit on a light tint, so theme ink stays readable in light and dark mode.
+    text: 'var(--color-ink)',
+    border: `rgba(${r}, ${g}, ${b}, 0.55)`,
   };
 }
 
@@ -98,12 +144,12 @@ export function makeInitials(name: string): string {
 export const MEMBER_COLORS: readonly string[] = [
   '#2F6B55',
   '#B94120',
-  '#4A86C2',
-  '#7462C9',
-  '#C55A83',
-  '#1F8D97',
-  '#8A6A3B',
-  '#5B6B7A',
+  '#2F649C',
+  '#5A48AE',
+  '#A23D64',
+  '#14707A',
+  '#7A5A2E',
+  '#4C5B6A',
 ] as const;
 
 export function nextMemberColor(existingCount: number): string {

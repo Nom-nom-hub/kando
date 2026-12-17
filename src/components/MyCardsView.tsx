@@ -35,7 +35,8 @@ export function MyCardsView({ workspace, now, onJump, onSetViewAs }: MyCardsView
   const total = myCardsTotal(groups);
 
   return (
-    <main className="mx-auto w-full max-w-[1180px] flex-1 px-4 pb-12 pt-8 sm:px-6 lg:px-8">
+    <main className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas pb-28 md:pb-10">
+      <div className="mx-auto w-full max-w-[1240px] px-4 pt-5 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft">
@@ -44,24 +45,24 @@ export function MyCardsView({ workspace, now, onJump, onSetViewAs }: MyCardsView
             <span className="mx-1 h-1 w-1 rounded-full bg-ink/25" aria-hidden="true" />
             <span className="text-muted">Across boards</span>
           </p>
-          <h1 className="mt-2 font-display text-[38px] font-semibold leading-none tracking-[-0.035em] text-ink sm:text-[46px]">
+          <h1 className="mt-1.5 font-display text-[32px] font-semibold leading-none tracking-[-0.035em] text-ink sm:text-[36px]">
             My cards
           </h1>
-          <p className="mt-2 max-w-[560px] text-sm leading-relaxed text-ink-soft">
+          <p className="mt-1.5 max-w-[600px] text-[13.5px] leading-snug text-ink-soft">
             Cards assigned to{' '}
             <span className="font-bold text-ink">{member?.name ?? 'you'}</span>, grouped by when
             they are due. Click any card to jump straight to it.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2 rounded-full border border-line bg-surface/80 px-3 py-1.5 text-[12px] font-bold text-ink-soft">
+          <label className="flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-[12px] font-bold text-ink-soft">
             <ClipboardList size={14} aria-hidden="true" />
             <span className="sr-only">Member</span>
             <select
               aria-label="Member"
               value={viewAs?.id ?? ''}
               onChange={(event) => onSetViewAs(event.target.value || null)}
-              className="h-7 rounded-full bg-transparent text-[12.5px] font-bold text-ink outline-none"
+              className="h-8 rounded-full bg-transparent text-[13px] font-bold text-ink outline-none"
             >
               <option value="">{currentUser?.name ?? 'Me'} (me)</option>
               {activeWorkspace.members
@@ -73,14 +74,14 @@ export function MyCardsView({ workspace, now, onJump, onSetViewAs }: MyCardsView
                 ))}
             </select>
           </label>
-          <label className="flex items-center gap-2 rounded-full border border-line bg-surface/80 px-3 py-1.5 text-[12px] font-bold text-ink-soft">
+          <label className="flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-[12px] font-bold text-ink-soft">
             <LayoutGrid size={14} aria-hidden="true" />
             <span className="sr-only">Board filter</span>
             <select
               aria-label="Board filter"
               value={boardFilter}
               onChange={(event) => setBoardFilter(event.target.value)}
-              className="h-7 rounded-full bg-transparent text-[12.5px] font-bold text-ink outline-none"
+              className="h-8 rounded-full bg-transparent text-[13px] font-bold text-ink outline-none"
             >
               <option value="all">All boards</option>
               {boards.map((board) => (
@@ -94,7 +95,7 @@ export function MyCardsView({ workspace, now, onJump, onSetViewAs }: MyCardsView
       </div>
 
       {total === 0 ? (
-        <div className="mt-8 rounded-[28px] border border-dashed border-ink/15 bg-surface/70 px-6 py-12 text-center shadow-card">
+        <div className="mt-6 rounded-[26px] border border-dashed border-ink/15 bg-surface/70 px-6 py-10 text-center shadow-card">
           <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-canvas text-muted">
             <ClipboardList size={22} aria-hidden="true" />
           </div>
@@ -107,7 +108,7 @@ export function MyCardsView({ workspace, now, onJump, onSetViewAs }: MyCardsView
           </p>
         </div>
       ) : (
-        <div className="mt-8 space-y-8">
+        <div className="mt-6 space-y-6">
           {MY_CARDS_GROUPS.map((group) => {
             const items = groups[group.id];
             return (
@@ -133,7 +134,7 @@ export function MyCardsView({ workspace, now, onJump, onSetViewAs }: MyCardsView
                           type="button"
                           onClick={() => onJump(item.boardId, item.cardId)}
                           aria-label={`Open card: ${item.cardTitle}`}
-                          className="group flex h-full w-full flex-col rounded-[20px] border border-ink/[0.08] bg-surface p-4 text-left shadow-card transition hover:-translate-y-0.5 hover:shadow-lift"
+                          className="group flex h-full w-full flex-col rounded-[20px] border border-line bg-surface p-4 text-left shadow-card transition hover:-translate-y-0.5 hover:shadow-lift"
                         >
                           <span className="flex items-start justify-between gap-2">
                             <span className="min-w-0 flex-1 text-[14px] font-bold leading-snug text-ink">
@@ -171,6 +172,7 @@ export function MyCardsView({ workspace, now, onJump, onSetViewAs }: MyCardsView
           })}
         </div>
       )}
+      </div>
     </main>
   );
 }

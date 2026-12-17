@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
@@ -31,6 +38,7 @@ import {
   ThumbsUp,
   Timer,
   Trash2,
+  Undo2,
   Volume2,
   X,
 } from 'lucide-react';
@@ -418,7 +426,7 @@ export function CardCoverStrip({
           </span>
         )}
         {cover.title ? (
-          <span className="pointer-events-none absolute inset-x-2 bottom-2 truncate text-[10.5px] font-bold text-white/90 drop-shadow">
+          <span className="pointer-events-none absolute inset-x-2 bottom-2 truncate rounded-md bg-black/60 px-1.5 py-0.5 text-[10.5px] font-bold text-white">
             {cover.title}
           </span>
         ) : null}
@@ -485,6 +493,8 @@ interface SortableCardProps {
   selected: boolean;
   selectMode: boolean;
   readOnly: boolean;
+  canUndo?: boolean;
+  onUndo?: () => void;
   onToggleSelect: (cardId: string) => void;
   onOpen: (cardId: string) => void;
   onRename: (cardId: string, title: string) => void;
@@ -512,6 +522,8 @@ export function SortableCard({
   selected,
   selectMode,
   readOnly,
+  canUndo = false,
+  onUndo,
   onToggleSelect,
   onOpen,
   onRename,
@@ -537,6 +549,7 @@ export function SortableCard({
 
   const titleRef = useRef<EditableTitleHandle>(null);
   const openTimerRef = useRef<number | null>(null);
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [audioState, setAudioState] = useState(getAudioPlaybackState);
 
@@ -559,6 +572,31 @@ export function SortableCard({
   };
 
   useEffect(() => clearOpenTimer, []);
+
+  const handleCardPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
+    if (readOnly) return;
+    const target = event.target as HTMLElement | null;
+    const onHandle = Boolean(target?.closest('[data-card-drag-handle]'));
+    if (!onHandle) {
+      // Touch drag starts at the visible grip so a swipe on the card still scrolls the list.
+      if (event.pointerType === 'touch') return;
+      if (target?.closest('[data-card-control]')) return;
+    }
+    pointerStartRef.current = { x: event.clientX, y: event.clientY };
+    listeners?.onPointerDown?.(event);
+  };
+
+  const handleCardClickCapture = (event: MouseEvent<HTMLElement>) => {
+    const start = pointerStartRef.current;
+    pointerStartRef.current = null;
+    if (!start) return;
+    const distance = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+    if (distance > 8) {
+      // A drag just finished: do not also open the card.
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
 
   const handleCardClick = (event: MouseEvent<HTMLElement>) => {
     if (editingTitle) return;
@@ -593,6 +631,16 @@ export function SortableCard({
   };
 
   const actions: MenuAction[] = [
+    ...(onUndo
+      ? [
+          {
+            label: 'Undo last action',
+            icon: <Undo2 size={15} />,
+            disabled: !canUndo,
+            onSelect: onUndo,
+          },
+        ]
+      : []),
     {
       label: 'Open card',
       icon: <Maximize2 size={15} />,
@@ -689,6 +737,8 @@ export function SortableCard({
         tabIndex={0}
         aria-label={`Open card: ${card.title}`}
         aria-pressed={showSelect ? selected : undefined}
+        onPointerDown={handleCardPointerDown}
+        onClickCapture={handleCardClickCapture}
         onClick={handleCardClick}
         onKeyDown={handleCardKeyDown}
         className={`kando-card group relative overflow-hidden rounded-[16px] border border-ink/[0.07] bg-surface shadow-card ${
@@ -733,11 +783,11 @@ export function SortableCard({
                 <button
                   type="button"
                   {...attributes}
-                  {...listeners}
+                  data-card-drag-handle
                   aria-label={`Drag card ${card.title}`}
                   onClick={(event) => event.stopPropagation()}
                   onDoubleClick={(event) => event.stopPropagation()}
-                  className="grid h-7 w-7 touch-none place-items-center rounded-lg text-muted opacity-100 transition hover:bg-canvas hover:text-ink active:cursor-grabbing md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+                  className="grid h-8 w-8 touch-none place-items-center rounded-lg text-muted opacity-100 transition hover:bg-canvas hover:text-ink active:cursor-grabbing"
                 >
                   <GripVertical size={15} aria-hidden="true" />
                 </button>

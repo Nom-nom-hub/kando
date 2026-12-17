@@ -7,6 +7,36 @@ needed.
 This release adds prebuilt apps for Windows, Linux and macOS, a first-run setup wizard, a
 **Get your team in** panel, a self-hosting guide, and easy access from other devices. You no longer need to build Kando from source to use it with your team.
 
+## Sprint: card move + UX/readability polish
+
+- **Card move fixed:** drag any card across lists from the card body with a mouse, or from the
+  grip on touch. A card drops once, keeps its order, persists after reload, and syncs through the
+  team server.
+- **Readable type scale:** body text is 15–16px, card titles are 15–16px, and no important label,
+  pill, badge, menu item or empty state drops under 13px across Board, card detail, Planner,
+  Inbox, My cards, Calendar, Dashboard, Reports, Activity, admin/settings and modals.
+- **Contrast in light and dark:** white text appears only on dark-enough fills; dark ink is used
+  on light list panels, covers, badges and avatars. The Dashboard **Cards per list** title now
+  stays inside its panel in normal flow and never floats over content.
+- **Compact Boards home:** a smaller header with inline buttons and a slim Workspace pulse strip
+  keep Recently viewed and Your boards above the fold at 1440x900 and 1280x800. The landing page
+  hero is unchanged.
+- **Collections side by side:** each collection is its own column with a header and count, boards
+  sit in a wrapping grid, and an empty collection shows a short hint. All / Starred and All boards
+  / By collection toggles remain.
+- **Compact Inbox:** quick capture stays at the top; filter chips (All / Assigned / Due / Mentions)
+  show counts; sections collapse and cap at five rows with **Show more**; a two-column wide layout
+  shows about eight cards at once with board, list, due and priority meta on one line.
+- **Theme-aware sidebar and one shell:** the sidebar is warm light in light mode and dark in dark
+  mode. Home, Board, Inbox, Planner, My cards, Calendar, Dashboard, Reports, Activity and settings
+  share the same 232px sidebar, active nav style, 68px top bar and controls; board title and board
+  tools sit inside that shell above the board cover.
+- **Quiet inline status:** bottom toasts are gone. A small status chip at the right of the top bar
+  shows **Moved to Done · Undo**, **Card added** or **Deleted · Undo**, fades after about 4 seconds,
+  and never covers cards or the Add a card row. Undo also remains in the card/list menus and the
+  top bar. Errors that need a decision show as an inline banner at the top of the pane.
+- **Not in this stage:** resizable Inbox/Planner/Board panes and their show/hide bar come next.
+
 ## New: in-app updates for Admins
 
 - **Update notice:** the workspace Admin sees a small banner, **Kando 1.2.0 is available**, when the public update feed lists a newer release. Non-admin members never see update controls. **What's new** shows the version, release date, title, summary and change list before the Admin chooses **Update now** or **Later**. **Later** hides that version for that Admin until a newer version appears.
@@ -34,9 +64,9 @@ This release adds prebuilt apps for Windows, Linux and macOS, a first-run setup 
   **Share** (opens the existing invite/share flow), a single prominent **Create** button, star,
   filter, visibility, info/settings and board menu, with no clipping. The compact two-row header
   stays on narrow screens.
-- **Sidebar:** a dark navigation sidebar holds **Inbox**, **Planner**, **Boards**, **My cards**, the
-  board list, a small local-first card ("Your boards live on your server, not ours") and the private
-  user footer.
+- **Sidebar:** a theme-aware navigation sidebar (warm light in light mode, dark in dark mode) holds
+  **Inbox**, **Planner**, **Boards**, **My cards**, the board list, a small local-first card
+  ("Your boards live on your server, not ours") and the private user footer.
 - **Smooth board habits:** every list has an inline **Add a card** composer (Enter adds and stays
   open, Esc closes) plus a card count, quick-add **+**, persisted collapse, and a menu for color,
   sort, move, duplicate, Done list and archive. The board ends with **Add another list**.

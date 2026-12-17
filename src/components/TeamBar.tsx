@@ -1,6 +1,7 @@
 import { Bell, CreditCard, LogOut, ShieldCheck } from 'lucide-react';
 import type { TeamPresenceUser, TeamSnapshot } from '../lib/team';
 import { roleLabel } from '../lib/team';
+import { readableAvatarStyle } from '../lib/labels';
 
 interface TeamBarProps {
   snapshot: TeamSnapshot;
@@ -13,13 +14,13 @@ interface TeamBarProps {
 
 const AVATAR_COLORS = [
   '#2F6B55',
-  '#C65D3B',
-  '#4C6FA8',
-  '#8A5FA8',
-  '#B07D2B',
-  '#3D7F8C',
-  '#A34A63',
-  '#5F7A3D',
+  '#A84627',
+  '#345788',
+  '#6A4586',
+  '#80601F',
+  '#28626D',
+  '#843650',
+  '#4B622E',
 ];
 
 function avatarColor(id: string): string {
@@ -72,7 +73,7 @@ export function TeamBar({
   return (
     <div
       data-testid="team-bar"
-      className="flex-none border-b border-ink/[0.06] bg-surface/70 px-4 py-2 text-[12px] backdrop-blur-xl sm:px-6 lg:px-8"
+      className="flex-none border-b border-line/80 bg-paper px-4 py-2 text-[12px] sm:px-6 lg:px-8"
     >
       <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center gap-x-3 gap-y-1.5">
         <span
@@ -111,8 +112,8 @@ export function TeamBar({
                 <span
                   key={person.userId}
                   title={person.name}
-                  className="grid h-6 w-6 place-items-center rounded-full text-[9px] font-bold text-white ring-2 ring-surface"
-                  style={{ backgroundColor: avatarColor(person.userId) }}
+                  className="grid h-6 w-6 place-items-center rounded-full text-[11px] font-bold ring-2 ring-surface"
+                  style={readableAvatarStyle(avatarColor(person.userId))}
                 >
                   {initialsFor(person.name)}
                 </span>

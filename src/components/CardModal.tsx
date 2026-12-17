@@ -330,7 +330,7 @@ function CoverSection({
                 </span>
               </span>
               {card.cover.title ? (
-                <span className="absolute inset-x-2 bottom-1.5 truncate text-[10.5px] font-bold text-white/90 drop-shadow">
+                <span className="absolute bottom-1.5 left-2 right-2 truncate rounded-md bg-black/65 px-1.5 py-0.5 text-[12px] font-bold text-white">
                   {card.cover.title}
                 </span>
               ) : null}

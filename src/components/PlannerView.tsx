@@ -33,9 +33,9 @@ export function PlannerView({ workspace, now, onJump, onGoHome, onNewBoard }: Pl
   return (
     <main
       data-testid="planner-view"
-      className="kando-scroll min-h-0 flex-1 overflow-y-auto pb-28 md:pb-12"
+      className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas pb-28 md:pb-10"
     >
-      <div className="mx-auto w-full max-w-[1280px] px-4 pt-7 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-[1320px] px-4 pt-5 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft">
@@ -44,10 +44,10 @@ export function PlannerView({ workspace, now, onJump, onGoHome, onNewBoard }: Pl
               <span className="mx-1 h-1 w-1 rounded-full bg-ink/25" aria-hidden="true" />
               <span className="text-muted">Week view</span>
             </p>
-            <h1 className="mt-2 font-display text-[38px] font-semibold leading-none tracking-[-0.035em] text-ink sm:text-[46px]">
+            <h1 className="mt-1.5 font-display text-[32px] font-semibold leading-none tracking-[-0.035em] text-ink sm:text-[36px]">
               Planner
             </h1>
-            <p className="mt-2 max-w-[580px] text-sm leading-relaxed text-ink-soft">
+            <p className="mt-1.5 max-w-[600px] text-[13.5px] leading-snug text-ink-soft">
               Every card with a due date across your boards, in one calm week.
             </p>
           </div>
@@ -56,25 +56,25 @@ export function PlannerView({ workspace, now, onJump, onGoHome, onNewBoard }: Pl
               type="button"
               aria-label="Previous week"
               onClick={() => setAnchor((current) => shiftPlannerWeek(current, -1))}
-              className="grid h-10 w-10 place-items-center rounded-full border border-line bg-surface text-ink transition hover:bg-canvas"
+              className="grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink transition hover:bg-canvas"
             >
               <ChevronLeft size={17} aria-hidden="true" />
             </button>
-            <span className="inline-flex h-10 items-center rounded-full border border-line bg-surface px-4 text-[12.5px] font-bold text-ink">
+            <span className="inline-flex h-9 items-center rounded-full border border-line bg-surface px-4 text-[13px] font-bold text-ink">
               {rangeLabel}
             </span>
             <button
               type="button"
               aria-label="Next week"
               onClick={() => setAnchor((current) => shiftPlannerWeek(current, 1))}
-              className="grid h-10 w-10 place-items-center rounded-full border border-line bg-surface text-ink transition hover:bg-canvas"
+              className="grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink transition hover:bg-canvas"
             >
               <ChevronRight size={17} aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={() => setAnchor(new Date(now))}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-bold text-paper transition hover:bg-[#2b352f]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink px-4 text-[13px] font-bold text-paper transition hover:bg-[#2b352f]"
             >
               <CalendarDays size={14} aria-hidden="true" />
               This week

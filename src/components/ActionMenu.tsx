@@ -187,7 +187,7 @@ export function ActionMenu({
               onClick={(event) => event.stopPropagation()}
               onDoubleClick={(event) => event.stopPropagation()}
               onKeyDown={handleMenuKeyDown}
-              className="anim-pop fixed z-[80] w-56 rounded-2xl border border-ink/10 bg-surface p-1.5 shadow-[var(--shadow-lift)]"
+              className="anim-pop kando-scroll fixed z-[80] max-h-[calc(100dvh-1rem)] w-56 overflow-y-auto overscroll-contain rounded-2xl border border-ink/10 bg-surface p-1.5 shadow-[var(--shadow-lift)]"
               style={{
                 top: position?.top ?? 0,
                 left: position?.left ?? 0,

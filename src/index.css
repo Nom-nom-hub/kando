@@ -4,6 +4,14 @@
   --font-sans: "Manrope Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Fraunces Variable", ui-serif, Georgia, serif;
 
+  /* Readable type scale: 15px body, 13px minimum for labels and pills. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.5;
+  --text-base: 1rem;
+  --text-base--line-height: 1.55;
+
   --color-canvas: #f3efe6;
   --color-paper: #faf8f3;
   --color-surface: #fbfaf6;
@@ -14,9 +22,12 @@
   --color-line-strong: #cfc8ba;
   --color-ember: #d4522d;
   --color-ember-strong: #b94120;
+  --color-ember-solid: #b94120;
   --color-ember-soft: #fbe8df;
   --color-fern: #2f6b55;
+  --color-fern-solid: #2f6b55;
   --color-fern-soft: #e3f1ea;
+  --color-sidebar: #f6f1e7;
 
   --shadow-card: 0 1px 2px rgba(28, 35, 31, 0.05), 0 6px 18px -6px rgba(28, 35, 31, 0.08);
   --shadow-lift: 0 2px 4px rgba(28, 35, 31, 0.05), 0 18px 38px -12px rgba(28, 35, 31, 0.22);
@@ -38,10 +49,13 @@ html[data-theme="dark"] {
   --color-line: #2c3731;
   --color-line-strong: #3e4b43;
   --color-ember: #e87a55;
-  --color-ember-strong: #dd7048;
+  --color-ember-strong: #f0906d;
+  --color-ember-solid: #b94120;
   --color-ember-soft: #3a241c;
   --color-fern: #74c7a4;
+  --color-fern-solid: #2f6b55;
   --color-fern-soft: #1d3a2f;
+  --color-sidebar: #151c18;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 22px -8px rgba(0, 0, 0, 0.45);
   --shadow-lift: 0 2px 6px rgba(0, 0, 0, 0.35), 0 22px 44px -14px rgba(0, 0, 0, 0.6);
   --shadow-modal: 0 30px 80px -20px rgba(0, 0, 0, 0.7), 0 8px 24px rgba(0, 0, 0, 0.4);
@@ -69,6 +83,8 @@ html[data-theme="dark"] {
     background-color: var(--color-canvas);
     color: var(--color-ink);
     font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
     font-feature-settings: "ss01" 1, "cv11" 1;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -135,11 +151,21 @@ html[data-theme="dark"] {
 @keyframes kando-toast-in {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.97);
+    transform: translateY(-4px) scale(0.98);
   }
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes kando-status-fade {
+  0%,
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
   }
 }
 
@@ -362,8 +388,8 @@ html[data-density="compact"] .kando-card-body {
 }
 
 html[data-density="compact"] .kando-card-title {
-  font-size: 13px;
-  line-height: 1.3;
+  font-size: 15px;
+  line-height: 1.35;
 }
 
 html[data-density="compact"] .kando-card-list {
@@ -393,11 +419,59 @@ html[data-density="compact"] .board-scroll {
 /* -------------------------------------------------------------------------- */
 
 .kando-markdown {
-  font-size: 13.5px;
+  font-size: 15px;
   line-height: 1.65;
   color: var(--color-ink-soft);
   overflow-wrap: anywhere;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Global readable type scale                                                 */
+/* Raises every small arbitrary utility so no important label drops below 13px. */
+/* -------------------------------------------------------------------------- */
+
+[class*="text-[9px]"] { font-size: 13px; }
+[class*="text-[9.5px]"] { font-size: 13px; }
+[class*="text-[10px]"] { font-size: 13px; }
+[class*="text-[10.5px]"] { font-size: 13px; }
+[class*="text-[11px]"] { font-size: 13px; }
+[class*="text-[11.5px]"] { font-size: 13.5px; }
+[class*="text-[12px]"] { font-size: 14px; }
+[class*="text-[12.5px]"] { font-size: 14px; }
+[class*="text-[13px]"] { font-size: 14.5px; }
+[class*="text-[13.5px]"] { font-size: 15px; }
+[class*="text-[14px]"] { font-size: 15.5px; }
+[class*="text-[15px]"] { font-size: 16px; }
+[class*="text-[15.5px]"] { font-size: 16px; }
+
+.kando-card-title {
+  font-size: 15.5px;
+  line-height: 1.4;
+}
+
+/* Solid action fills stay dark enough for white text in both themes. */
+[class~="bg-ember-strong"],
+[class*=":bg-ember-strong"] {
+  background-color: var(--color-ember-solid);
+}
+
+[class~="bg-fern"] {
+  background-color: var(--color-fern-solid);
+}
+
+.status-chip-fade {
+  animation: kando-toast-in 0.2s ease-out both, kando-status-fade 4.4s ease-in both;
+}
+
+/* Inbox metadata tones stay readable on light and dark panes. */
+.inbox-tone-urgent { color: #9f2c16; }
+.inbox-tone-high { color: #8a4a12; }
+.inbox-tone-warn { color: #71500a; }
+.inbox-tone-low { color: #2c5a85; }
+html[data-theme="dark"] .inbox-tone-urgent { color: #ffb7a3; }
+html[data-theme="dark"] .inbox-tone-high { color: #f3bf96; }
+html[data-theme="dark"] .inbox-tone-warn { color: #f2d08a; }
+html[data-theme="dark"] .inbox-tone-low { color: #a8c9ec; }
 
 .kando-markdown > *:first-child {
   margin-top: 0;

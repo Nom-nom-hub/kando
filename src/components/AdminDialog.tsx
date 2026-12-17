@@ -25,6 +25,7 @@ import {
   type TeamSession,
 } from '../lib/team';
 import { formatBytes, formatTimestamp } from '../lib/date';
+import { readableAvatarStyle } from '../lib/labels';
 import { Modal } from './Modal';
 import { AccessPanel } from './AccessPanel';
 import { BillingPanel } from './BillingPanel';
@@ -704,8 +705,8 @@ export function AdminDialog({
                             <div className="flex flex-wrap items-center gap-3">
                               <span
                                 aria-hidden="true"
-                                className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[11px] font-bold text-white"
-                                style={{ backgroundColor: colorFor(member.id) }}
+                                className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-[12px] font-bold"
+                                style={readableAvatarStyle(colorFor(member.id))}
                               >
                                 {initialsFor(member.displayName)}
                               </span>

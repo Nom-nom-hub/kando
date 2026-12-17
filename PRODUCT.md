@@ -96,6 +96,14 @@ Kando is a free, local-first project-management workspace for the browser, with 
 - **Backups per workspace:** hosted backups live in `DATA_DIR/backups/<workspace-id>/` (newest 7 per workspace); Admin backup download, run and restore act only on the caller's workspace, and restoring another workspace's backup file is refused. `kando backup` with `KANDO_MODE=hosted` writes one backup per workspace.
 - **Docs, screenshots and real run:** README has a Hosted mode section (modes, env vars, plans, test-to-Stripe switch, seed handling, email, per-workspace backups, HTTPS). Eight hosted screenshots cover sign-up, pricing, Plan & billing and owner console at 1440 and 390. `STAGE5-REAL-RUN.md` records a real run in hosted mode with the test provider and no external accounts: two separate teams, isolation checks, a Team upgrade, limits, renewal, failed payment, cancellation, owner console, waitlist, keys and a browser click-through.
 
+### Readability, shell and interactions (current sprint)
+- **Card move:** cards drag across lists from the card body with a mouse and from the visible grip on touch. Drops apply once, keep order, persist after reload and sync through the team server. Undo remains in the inline status chip, card/list menus and top bar.
+- **Type and contrast:** 15–16px body text and card titles, 13px minimum for labels, pills, badges and menu items across every page and modal. Light/dark contrast is audited for white text on solid fills, dark ink on colored panels and covers, avatars and badges. Dashboard **Cards per list** stays in normal flow inside its panel.
+- **Boards home:** compact header with inline buttons, slim Workspace pulse strip, and Recently viewed / Your boards above the fold at 1440x900 and 1280x800. Collections sit side by side in columns with header, count, wrapping card grid and an empty-collection hint.
+- **Inbox:** quick capture at top, filter chips with counts (All / Assigned / Due / Mentions), collapsible sections capped at five rows with Show more, two-column wide layout, and one-line board · list · due · priority meta.
+- **App shell:** one persistent 232px sidebar and 68px top bar across Home, Board, Inbox, Planner, My cards, Calendar, Dashboard, Reports, Activity and settings. The sidebar follows light/dark theme; board title and tools live inside the shell. Light mode shell is warm light; dark mode shell is fully dark.
+- **Inline status:** a quiet top-bar chip replaces bottom toasts (**Moved to Done · Undo**, **Card added**, **Deleted · Undo**), fades after about 4 seconds, never overlaps content, and keeps Undo clickable. Decision errors show as an inline banner at the top of the pane.
+
 ### Workspace home
 - Boards shown as cards with a cover, title, description, list and card counts, and a starred flag.
 - Boards grouped into collapsible collection sections, with a toggle for All boards or By collection.

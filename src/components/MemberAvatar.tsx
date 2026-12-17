@@ -1,4 +1,5 @@
 import type { Member } from '../types';
+import { readableAvatarStyle } from '../lib/labels';
 
 interface MemberAvatarProps {
   member: Member;
@@ -7,9 +8,9 @@ interface MemberAvatarProps {
 }
 
 const SIZES: Record<'sm' | 'md' | 'lg', string> = {
-  sm: 'h-6 w-6 text-[9.5px]',
-  md: 'h-8 w-8 text-[11px]',
-  lg: 'h-10 w-10 text-xs',
+  sm: 'h-6 w-6 text-[11px]',
+  md: 'h-8 w-8 text-[12px]',
+  lg: 'h-10 w-10 text-[13px]',
 };
 
 export function MemberAvatar({ member, size = 'sm', className = '' }: MemberAvatarProps) {
@@ -18,8 +19,8 @@ export function MemberAvatar({ member, size = 'sm', className = '' }: MemberAvat
       title={member.name}
       aria-label={member.name}
       role="img"
-      className={`grid shrink-0 place-items-center rounded-full font-bold text-white shadow-sm ring-2 ring-surface ${SIZES[size]} ${className}`}
-      style={{ backgroundColor: member.color }}
+      className={`grid shrink-0 place-items-center rounded-full font-bold shadow-sm ring-2 ring-surface ${SIZES[size]} ${className}`}
+      style={readableAvatarStyle(member.color)}
     >
       {member.initials}
     </span>

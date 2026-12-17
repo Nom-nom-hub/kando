@@ -12,40 +12,42 @@ interface ToastProps {
   onDismiss: () => void;
 }
 
-export function Toast({ toast, onDismiss }: ToastProps) {
+/**
+ * Quiet inline status chip. It sits inside the top bar in normal flow and
+ * never floats above cards, the Add a card row, or any other content.
+ */
+export function StatusChip({ toast, onDismiss }: ToastProps) {
   if (!toast) return null;
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[90] flex justify-center px-4 md:bottom-7"
+      key={toast.id}
       role="status"
       aria-label="Notification"
       aria-live="polite"
+      className="status-chip-fade pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-[13px] font-bold text-ink-soft shadow-sm"
     >
-      <div
-        key={toast.id}
-        className="anim-toast pointer-events-auto flex max-w-[min(94vw,480px)] items-center gap-3 rounded-2xl bg-ink py-2.5 pl-4 pr-2.5 text-paper shadow-[0_22px_52px_-14px_rgba(10,16,13,0.55)]"
-      >
-        <span className="min-w-0 flex-1 text-[13px] font-semibold leading-snug">
-          {toast.message}
-        </span>
-        {toast.actionLabel && toast.onAction ? (
-          <button
-            type="button"
-            onClick={toast.onAction}
-            className="shrink-0 rounded-full bg-white/12 px-3.5 py-2 text-[12px] font-bold uppercase tracking-[0.08em] text-[#ffd8ca] transition hover:bg-white/20 hover:text-white"
-          >
-            {toast.actionLabel}
-          </button>
-        ) : null}
+      <span className="min-w-0 truncate">{toast.message}</span>
+      {toast.actionLabel && toast.onAction ? (
         <button
           type="button"
-          onClick={onDismiss}
-          aria-label="Dismiss notification"
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-white/55 transition hover:bg-white/10 hover:text-white"
+          onClick={toast.onAction}
+          className="shrink-0 rounded-full px-2 py-0.5 text-[13px] font-bold text-ember-strong underline decoration-2 underline-offset-2 transition hover:bg-ember-soft"
         >
-          <X size={15} aria-hidden="true" />
+          {toast.actionLabel}
         </button>
-      </div>
+      ) : null}
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss notification"
+        className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-muted transition hover:bg-canvas hover:text-ink"
+      >
+        <X size={14} aria-hidden="true" />
+      </button>
     </div>
   );
+}
+
+export function Toast({ toast, onDismiss }: ToastProps) {
+  return <StatusChip toast={toast} onDismiss={onDismiss} />;
 }
