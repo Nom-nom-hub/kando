@@ -1,4 +1,4 @@
-name: Build Kando stage 5
+name: Build Kando stage 6
 
 on:
   push:
@@ -22,14 +22,15 @@ jobs:
       - name: Unpack source bundle
         run: |
           rm -f source.b64.part-00 source.sha256
-          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797500554.082a72b3423cf5dc/waALGULnyDpu/stage5-bundle.txt" -o /tmp/source.enc
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass pass:328c023c584bde44080c6b4385ed68ac -in /tmp/source.enc -out /tmp/source.tar.xz
-          echo "8d16ed7261aa5936dc8a2d3e19151348214820e205d17b8e67552702d6a2195b  /tmp/source.tar.xz" | sha256sum -c -
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797517037.76dc381ce681356c/wxA4Goy53jNr/stage6-bundle.enc" -o /tmp/source.enc
+          echo "9499ba27e48ed5c3caeb7020f208f57da3d946e4e6f8d98268c69210df011ec5  /tmp/source.enc" | sha256sum -c -
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass pass:59543aa2781c0e2b1da588a82eb4345c -in /tmp/source.enc -out /tmp/source.tar.xz
+          echo "19de358e522f81a584f7d7a149c654f693798fcf5071f60f05bea2e97cfedd63  /tmp/source.tar.xz" | sha256sum -c -
           rm -f /tmp/source.enc source.b64.part-00 source.sha256
-          mkdir -p /tmp/stage5
-          tar -xJf /tmp/source.tar.xz -C /tmp/stage5
-          git apply --whitespace=nowarn /tmp/stage5/stage5.patch
-          tar -xJf /tmp/stage5/stage5-new.tar.xz -C .
+          mkdir -p /tmp/stage6
+          tar -xJf /tmp/source.tar.xz -C /tmp/stage6
+          git apply --whitespace=nowarn /tmp/stage6/stage6.patch
+          tar -xJf /tmp/stage6/stage6-new.tar.xz -C .
           rm -f source.ready
       - uses: actions/setup-go@v5
         with:
@@ -52,6 +53,8 @@ jobs:
           go build -o kando .
       - name: End-to-end tests
         run: npm run test:e2e
+      - name: Self-hosted release real run
+        run: node scripts/selfhost-real-run.mjs
       - name: Capture screenshots
         run: |
           npm run dev -- --host 127.0.0.1 --port 5173 > /tmp/dev.log 2>&1 &
@@ -66,5 +69,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Publish Kando stage 5 hosted sign-up and billing prep: hosted mode, plans, test and Stripe billing, owner console, email outbox"
+          git commit -m "Publish Kando stage 6 self-hosted setup: release workflow, install scripts, first-run wizard, Get your team in panel, self-hosting guide"
           git push
