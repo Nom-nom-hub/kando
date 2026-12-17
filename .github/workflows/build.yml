@@ -4,8 +4,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'source.b64.part*'
-      - '.github/workflows/build.yml'
+      - 'source.ready'
 
 permissions:
   contents: write
@@ -21,10 +20,10 @@ jobs:
           node-version: 22
       - name: Unpack source archive
         run: |
-          cat source.b64.part-* | base64 -d > /tmp/source.tar.xz
-          echo "db40f7e581f6be3b2cd051a12a632a9f330014047f56e3b100b15922294ad1f0  /tmp/source.tar.xz" | sha256sum -c -
+          cat source.b64.part* | base64 -d > /tmp/source.tar.xz
+          echo "ba9acda4171005ca04c983c424177b12dfeb0186e088c141b04ca662a279761d  /tmp/source.tar.xz" | sha256sum -c -
           tar -xJf /tmp/source.tar.xz -C .
-          rm -f source.b64.part-*
+          rm -f source.b64.part* source.ready
       - name: Install and build
         run: |
           npm ci
@@ -44,5 +43,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Add Kando source and built dist"
+          git commit -m "Add Kando 20-feature update: source, docs, screenshots and built dist"
           git push
