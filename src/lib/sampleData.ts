@@ -1,23 +1,32 @@
 import type {
+  ActivityEntry,
   BackgroundId,
   Board,
   BoardList,
   Card,
   CardComment,
+  CardCover,
+  Checklist,
   ChecklistItem,
   KandoState,
-  LabelId,
+  LabelDef,
+  Member,
 } from '../types';
 import { shiftISODate } from './date';
+import { defaultLabels, makeInitials } from './labels';
 
 interface SampleCardInput {
   id: string;
   title: string;
   description: string;
-  labels: LabelId[];
+  labels: string[];
+  members?: string[];
   dueOffset: number | null;
-  steps: Array<[string, boolean]>;
-  comments: Array<[string, string, number]>;
+  startOffset?: number | null;
+  dueDone?: boolean;
+  steps?: Array<[string, boolean]>;
+  comments?: Array<[string, string, number]>;
+  cover?: CardCover | null;
 }
 
 function hoursAgo(now: Date, hours: number): string {
@@ -28,32 +37,77 @@ function daysAgo(now: Date, days: number): string {
   return new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
 }
 
+function makeMember(id: string, name: string, color: string): Member {
+  return { id, name, color, initials: makeInitials(name) };
+}
+
 function makeCard(now: Date, input: SampleCardInput, createdDaysAgo: number): Card {
-  const checklist: ChecklistItem[] = input.steps.map(([text, done], index) => ({
+  const createdAt = daysAgo(now, createdDaysAgo);
+  const checklistItems: ChecklistItem[] = (input.steps ?? []).map(([text, done], index) => ({
     id: `${input.id}-step-${index + 1}`,
     text,
     done,
   }));
-  const comments: CardComment[] = input.comments.map(([author, text, hours], index) => ({
-    id: `${input.id}-note-${index + 1}`,
-    author,
-    text,
-    createdAt: hoursAgo(now, hours),
-  }));
+  const checklists: Checklist[] = checklistItems.length
+    ? [{ id: `${input.id}-checklist-1`, title: 'Checklist', items: checklistItems }]
+    : [];
+  const comments: CardComment[] = (input.comments ?? []).map(([author, text, hours], index) => {
+    const reactions: Record<string, string[]> = index === 0 ? { '👍': ['You'] } : {};
+    return {
+      id: `${input.id}-note-${index + 1}`,
+      author,
+      text,
+      createdAt: hoursAgo(now, hours),
+      editedAt: null,
+      reactions,
+    };
+  });
+  const dueDate = input.dueOffset === null ? null : shiftISODate(now, input.dueOffset);
+  const startDate =
+    input.startOffset === undefined || input.startOffset === null
+      ? null
+      : shiftISODate(now, input.startOffset);
+  const activity: ActivityEntry[] = [
+    {
+      id: `${input.id}-activity-1`,
+      type: 'created',
+      message: 'created this card',
+      author: 'You',
+      createdAt,
+    },
+  ];
+  if (dueDate) {
+    activity.push({
+      id: `${input.id}-activity-2`,
+      type: 'dates',
+      message: `set the due date to ${dueDate}`,
+      author: 'You',
+      createdAt: hoursAgo(now, createdDaysAgo * 24 - 2),
+    });
+  }
   return {
     id: input.id,
     title: input.title,
     description: input.description,
     labels: input.labels,
-    dueDate: input.dueOffset === null ? null : shiftISODate(now, input.dueOffset),
-    checklist,
+    members: input.members ?? [],
+    startDate,
+    dueDate,
+    dueDone: input.dueDone ?? false,
+    checklists,
     comments,
-    createdAt: daysAgo(now, createdDaysAgo),
+    attachments: [],
+    cover: input.cover ?? null,
+    activity,
+    archived: false,
+    archivedAt: null,
+    createdAt,
+    updatedAt: hoursAgo(now, 2),
   };
 }
 
 function makeList(id: string, title: string, cards: Card[]): BoardList {
-  return { id, title, cards };
+  return { id, title, cards, archived: false, archivedAt: null };
 }
 
 function makeBoard(
@@ -64,6 +118,8 @@ function makeBoard(
     description: string;
     background: BackgroundId;
     starred: boolean;
+    labels: LabelDef[];
+    members: Member[];
     lists: BoardList[];
     createdDaysAgo: number;
     updatedHoursAgo: number;
@@ -75,7 +131,12 @@ function makeBoard(
     description: input.description,
     background: input.background,
     starred: input.starred,
+    labels: input.labels,
+    members: input.members,
     lists: input.lists,
+    view: 'board',
+    archived: false,
+    archivedAt: null,
     createdAt: daysAgo(now, input.createdDaysAgo),
     updatedAt: hoursAgo(now, input.updatedHoursAgo),
   };
@@ -86,12 +147,18 @@ function makeBoard(
  * always shows a realistic mix of overdue, today, and upcoming cards.
  */
 export function createSampleWorkspace(now: Date = new Date()): KandoState {
+  const you = makeMember('member-you', 'You', '#2F6B55');
+  const mira = makeMember('member-mira', 'Mira', '#C55A83');
+  const sam = makeMember('member-sam', 'Sam', '#4A86C2');
+
   const launch = makeBoard(now, {
     id: 'board-product-launch',
     title: 'Product launch',
     description: 'Everything we need for the autumn release, from first draft to launch day.',
     background: 'sunset',
     starred: true,
+    labels: defaultLabels(),
+    members: [you, mira],
     createdDaysAgo: 18,
     updatedHoursAgo: 2,
     lists: [
@@ -102,8 +169,9 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
             id: 'card-pricing-page',
             title: 'Refresh the pricing page',
             description:
-              'Rewrite the plan comparison, add the new team tier, and check every FAQ link before launch.',
+              'Rewrite the plan comparison, add the new team tier, and check every FAQ link before launch.\n\n- Audit the **current plan copy**\n- Draft the new tier blurb\n- Get sign-off from Teck',
             labels: ['sky', 'amber'],
+            members: ['member-mira'],
             dueOffset: 5,
             steps: [
               ['Audit the current plan copy', true],
@@ -146,9 +214,11 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
             id: 'card-onboarding-checklist',
             title: 'Design the onboarding checklist',
             description:
-              'A first-week path for new workspace owners: invite the team, create a board, and set a due date.',
+              'A first-week path for new workspace owners: invite the team, create a board, and set a due date.\n\n> Small steps make a calm start.',
             labels: ['coral', 'amber'],
+            members: ['member-you'],
             dueOffset: 2,
+            startOffset: -2,
             steps: [
               ['Map the happy path', true],
               ['Sketch the empty states', true],
@@ -163,6 +233,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
               ],
               ['You', 'Love it. Let us keep the first tip to one sentence.', 4],
             ],
+            cover: { type: 'gradient', value: 'linear-gradient(120deg, #F7C6A3 0%, #EC876C 52%, #A84E73 100%)' },
           },
           11,
         ),
@@ -174,6 +245,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
             description:
               'Short, warm, and clear. One primary button. We still need the final subject line and a plain-text version.',
             labels: ['coral', 'rose'],
+            members: ['member-you'],
             dueOffset: -1,
             steps: [
               ['Write subject line options', true],
@@ -220,6 +292,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
             description:
               'Pull the five most useful notes from the beta survey and tag each one with a next step.',
             labels: ['teal'],
+            members: ['member-you'],
             dueOffset: 1,
             steps: [
               ['Read all 24 responses', true],
@@ -257,6 +330,8 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
       'The quiet engine room: schedules, invoices, and the small things that keep the studio humming.',
     background: 'tide',
     starred: false,
+    labels: defaultLabels(),
+    members: [you, sam],
     createdDaysAgo: 34,
     updatedHoursAgo: 21,
     lists: [
@@ -269,6 +344,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
             description:
               'Check lighting availability first, then confirm the two-day hold with the photographer.',
             labels: ['amber', 'fern'],
+            members: ['member-sam'],
             dueOffset: 4,
             steps: [
               ['Shortlist three dates', true],
@@ -288,6 +364,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
             title: 'Send invoices for September',
             description: 'Three project invoices and the retainer. Add a friendly reminder to the footer.',
             labels: ['sky'],
+            members: ['member-you'],
             dueOffset: 1,
             steps: [['Check the hours log', true]],
             comments: [],
@@ -323,6 +400,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
             description: 'Add the new archive checklist and a short note on where final files live.',
             labels: ['fern'],
             dueOffset: -3,
+            dueDone: true,
             steps: [
               ['Collect feedback from the last project', true],
               ['Rewrite the archive checklist', true],
@@ -342,6 +420,8 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
     description: 'Books worth slowing down for. A small, living shelf of ideas to come back to.',
     background: 'grove',
     starred: false,
+    labels: defaultLabels(),
+    members: [you],
     createdDaysAgo: 52,
     updatedHoursAgo: 72,
     lists: [
@@ -383,6 +463,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
             description:
               'Donella Meadows. Keep a one-page map of the feedback loops in chapter three.',
             labels: ['teal'],
+            members: ['member-you'],
             dueOffset: 6,
             steps: [
               ['Read chapters 1–2', true],
@@ -417,8 +498,12 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
   });
 
   return {
-    version: 1,
+    version: 2,
     boards: [launch, studio, reading],
-    settings: { displayName: 'You' },
+    settings: {
+      displayName: 'You',
+      appearance: { theme: 'light', density: 'comfortable' },
+    },
+    updatedAt: now.toISOString(),
   };
 }

@@ -1,22 +1,80 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { TriangleAlert } from 'lucide-react';
-import type { BackgroundId, CardSearchResult, KandoState } from './types';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Archive,
+  Columns3,
+  Download,
+  Home,
+  Inbox,
+  Keyboard,
+  LayoutGrid,
+  LayoutTemplate,
+  ListPlus,
+  Moon,
+  Plus,
+  Redo2,
+  Settings2,
+  SlidersHorizontal,
+  TriangleAlert,
+  Undo2,
+} from 'lucide-react';
+import type {
+  BackgroundId,
+  Board,
+  BoardFilters,
+  BoardViewMode,
+  CardSearchResult,
+  Density,
+  KandoState,
+  ThemeMode,
+} from './types';
 import { BACKGROUNDS } from './lib/backgrounds';
 import {
+  addBoard,
+  addCard,
+  archiveBoard,
   createBoard,
   deleteBoard,
-  deleteCard,
-  deleteList,
+  duplicateBoard,
   findCard,
   getBoardCardCount,
   makeId,
+  moveCardToBoard,
   renameBoard,
+  restoreBoard,
   setBoardBackground,
+  setBoardView,
+  setDensity,
   setDisplayName,
+  setTheme,
 } from './lib/boardState';
+import {
+  exportWorkspaceJson,
+  mergeWorkspaces,
+  parseWorkspaceJson,
+  replaceWorkspace,
+} from './lib/backup';
+import { boardToCsv } from './lib/csv';
+import { toISODate } from './lib/date';
+import { buildDigest, digestBadgeCount } from './lib/digest';
+import { EMPTY_FILTERS } from './lib/filters';
+import {
+  emptyHistory,
+  recordHistory,
+  redoHistory,
+  redoLabel,
+  undoHistory,
+  undoLabel,
+  type History,
+} from './lib/history';
+import { nextIso } from './lib/ids';
+import { migrateState } from './lib/migration';
 import { createSampleWorkspace } from './lib/sampleData';
 import { loadWorkspace, saveWorkspace } from './lib/storage';
+import { openSyncChannel, pickNewerState, type SyncHandle } from './lib/sync';
+import { createBoardFromTemplate } from './lib/templates';
 import { AppHeader } from './components/AppHeader';
+import { ArchiveDialog } from './components/ArchiveDialog';
+import { BoardSettingsDialog } from './components/BoardSettingsDialog';
 import { BoardView } from './components/BoardView';
 import {
   CoverPickerDialog,
@@ -24,9 +82,15 @@ import {
   type NewBoardInput,
 } from './components/BoardDialogs';
 import { LogoMark } from './components/Brand';
+import { CommandPalette, type CommandAction } from './components/CommandPalette';
 import { HomeView } from './components/HomeView';
+import { InboxDialog } from './components/InboxDialog';
 import { ConfirmDialog } from './components/Modal';
+import { MoveCardDialog } from './components/MoveCardDialog';
+import { QuickCaptureDialog } from './components/QuickCaptureDialog';
 import { SettingsDialog } from './components/SettingsDialog';
+import { ShortcutsDialog } from './components/ShortcutsDialog';
+import { TemplatesDialog } from './components/TemplatesDialog';
 import { Toast, type ToastData } from './components/Toast';
 
 type Route = { name: 'home' } | { name: 'board'; boardId: string };
@@ -51,19 +115,82 @@ function pluralize(count: number, singular: string, plural?: string): string {
   return `${count} ${count === 1 ? singular : (plural ?? `${singular}s`)}`;
 }
 
+function slugify(value: string): string {
+  return (
+    value
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'board'
+  );
+}
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
+
+function downloadFile(filename: string, content: string, mime: string): void {
+  const isCsv = mime.startsWith('text/csv');
+  const blob = new Blob([isCsv ? `\uFEFF${content}` : content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.rel = 'noopener';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+const VIEW_NAMES: Record<BoardViewMode, string> = {
+  board: 'Board',
+  list: 'List',
+  calendar: 'Calendar',
+  archive: 'Archive',
+};
+
 export default function App() {
   const [workspace, setWorkspace] = useState<KandoState | null>(null);
+  const workspaceRef = useRef<KandoState | null>(null);
+  const [history, setHistory] = useState<History>(() => emptyHistory());
+  const historyRef = useRef<History>(emptyHistory());
+  const syncRef = useRef<SyncHandle | null>(null);
+
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   const [storageError, setStorageError] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+  const [filtersByBoard, setFiltersByBoard] = useState<Record<string, BoardFilters>>({});
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [coverBoardId, setCoverBoardId] = useState<string | null>(null);
   const [deleteBoardId, setDeleteBoardId] = useState<string | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
+  const [boardSettingsBoardId, setBoardSettingsBoardId] = useState<string | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [quickCaptureOpen, setQuickCaptureOpen] = useState<{
+    boardId?: string;
+    listId?: string;
+  } | null>(null);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
+  const [moveCard, setMoveCard] = useState<{ boardId: string; cardId: string } | null>(null);
 
   const [focusRequest, setFocusRequest] = useState<{ cardId: string; nonce: number } | null>(null);
   const focusCounterRef = useRef(0);
+  const [openCardRequest, setOpenCardRequest] = useState<{ cardId: string; nonce: number } | null>(null);
+  const openCardCounterRef = useRef(0);
+  const [focusedListId, setFocusedListId] = useState<string | null>(null);
+  const [composerRequest, setComposerRequest] = useState<{ listId: string; nonce: number } | null>(null);
+  const composerCounterRef = useRef(0);
+  const [addListRequest, setAddListRequest] = useState<{ nonce: number } | null>(null);
+  const addListCounterRef = useRef(0);
+  const searchFocusRef = useRef<HTMLInputElement | null>(null);
 
   const [toast, setToast] = useState<ToastData | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -78,7 +205,9 @@ export default function App() {
   const navigateBoard = useCallback((boardId: string) => {
     setRoute({ name: 'board', boardId });
     const nextHash = `#/board/${encodeURIComponent(boardId)}`;
-    if (window.location.hash !== nextHash) window.location.hash = `/board/${encodeURIComponent(boardId)}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = `/board/${encodeURIComponent(boardId)}`;
+    }
   }, []);
 
   const goHome = useCallback(() => {
@@ -104,6 +233,7 @@ export default function App() {
       }
       if (!loaded) loaded = createSampleWorkspace();
       if (cancelled) return;
+      workspaceRef.current = loaded;
       setWorkspace(loaded);
     })();
     return () => {
@@ -127,9 +257,61 @@ export default function App() {
     };
   }, [workspace]);
 
+  // Live cross-tab sync. Incoming state is applied only when it is newer.
+  useEffect(() => {
+    const handle = openSyncChannel((incoming) => {
+      const current = workspaceRef.current;
+      if (!current) return;
+      const migrated = migrateState(incoming);
+      if (!migrated) return;
+      const newer = pickNewerState(current, migrated);
+      if (newer === current) return;
+      workspaceRef.current = newer;
+      setWorkspace(newer);
+      historyRef.current = emptyHistory();
+      setHistory(historyRef.current);
+    });
+    syncRef.current = handle;
+    return () => {
+      handle?.close();
+      syncRef.current = null;
+    };
+  }, []);
+
+  // Keep due-date badges fresh without reloading.
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Apply theme (Light / Dark / System) and density to the document.
+  const theme = workspace?.settings.appearance.theme ?? 'light';
+  const density = workspace?.settings.appearance.density ?? 'comfortable';
+  useEffect(() => {
+    const root = document.documentElement;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const resolved = theme === 'system' ? (media.matches ? 'dark' : 'light') : theme;
+      root.dataset.theme = resolved;
+      root.style.colorScheme = resolved;
+      const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+      if (meta) meta.content = resolved === 'dark' ? '#151A17' : '#F3EFE6';
+    };
+    apply();
+    if (theme === 'system') {
+      media.addEventListener('change', apply);
+      return () => media.removeEventListener('change', apply);
+    }
+    return undefined;
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.density = density;
+  }, [density]);
+
   const currentBoard =
     workspace && route.name === 'board'
-      ? (workspace.boards.find((board) => board.id === route.boardId) ?? null)
+      ? (workspace.boards.find((board) => board.id === route.boardId && !board.archived) ?? null)
       : null;
 
   useEffect(() => {
@@ -138,7 +320,11 @@ export default function App() {
       : 'Kando — Make room for the work that matters';
   }, [currentBoard]);
 
-  // If the URL points at a board that no longer exists, return home.
+  useEffect(() => {
+    setFocusedListId(null);
+  }, [currentBoard?.id]);
+
+  // If the URL points at a board that no longer exists (or is archived), return home.
   useEffect(() => {
     if (workspace && route.name === 'board' && !currentBoard) {
       navigateHome();
@@ -151,10 +337,6 @@ export default function App() {
     },
     [],
   );
-
-  const commit = useCallback((updater: (state: KandoState) => KandoState) => {
-    setWorkspace((previous) => (previous ? updater(previous) : previous));
-  }, []);
 
   const dismissToast = useCallback(() => {
     if (toastTimerRef.current !== null) {
@@ -181,19 +363,79 @@ export default function App() {
     [],
   );
 
+  const undo = useCallback(() => {
+    const current = workspaceRef.current;
+    if (!current) return;
+    const step = undoHistory(historyRef.current, current);
+    if (!step) return;
+    const restored: KandoState = { ...step.state, updatedAt: nextIso(current.updatedAt) };
+    historyRef.current = step.history;
+    setHistory(step.history);
+    workspaceRef.current = restored;
+    setWorkspace(restored);
+    syncRef.current?.broadcast(restored);
+    showToast(`Undid: ${step.label}`, undefined, 3500);
+  }, [showToast]);
+
+  const redo = useCallback(() => {
+    const current = workspaceRef.current;
+    if (!current) return;
+    const step = redoHistory(historyRef.current, current);
+    if (!step) return;
+    const restored: KandoState = { ...step.state, updatedAt: nextIso(current.updatedAt) };
+    historyRef.current = step.history;
+    setHistory(step.history);
+    workspaceRef.current = restored;
+    setWorkspace(restored);
+    syncRef.current?.broadcast(restored);
+    showToast(`Redid: ${step.label}`, undefined, 3500);
+  }, [showToast]);
+
+  const commit = useCallback(
+    (updater: (state: KandoState) => KandoState, label?: string) => {
+      const current = workspaceRef.current;
+      if (!current) return;
+      const next = updater(current);
+      if (next === current) return;
+      const actionLabel = label ?? 'Edit';
+      const nextHistory = recordHistory(historyRef.current, current, actionLabel);
+      historyRef.current = nextHistory;
+      setHistory(nextHistory);
+      workspaceRef.current = next;
+      setWorkspace(next);
+      syncRef.current?.broadcast(next);
+      if (/^(Delete|Archive|Remove|Clear|Unassign|Reset)/i.test(actionLabel)) {
+        showToast(`${actionLabel}.`, { label: 'Undo', onAction: undo }, 8000);
+      }
+    },
+    [showToast, undo],
+  );
+
   const handleCreateBoard = (input: NewBoardInput) => {
     const newBoardId = makeId('board');
-    commit((state) =>
-      createBoard(state, {
-        id: newBoardId,
-        title: input.title,
-        description: input.description,
-        background: input.background,
-      }),
+    commit(
+      (state) =>
+        createBoard(state, {
+          id: newBoardId,
+          title: input.title,
+          description: input.description,
+          background: input.background,
+        }),
+      'Create board',
     );
     setCreateOpen(false);
     setFocusRequest(null);
     navigateBoard(newBoardId);
+  };
+
+  const handleCreateFromTemplate = (templateId: string) => {
+    const board = createBoardFromTemplate(templateId, new Date());
+    if (!board) return;
+    commit((state) => addBoard(state, board), `Create board from template`);
+    setTemplatesOpen(false);
+    setFocusRequest(null);
+    navigateBoard(board.id);
+    showToast(`Created “${board.title}” from a template.`, undefined, 3500);
   };
 
   const handleOpenBoard = (boardId: string) => {
@@ -204,73 +446,53 @@ export default function App() {
   const handleSelectSearchResult = (result: CardSearchResult) => {
     focusCounterRef.current += 1;
     setFocusRequest({ cardId: result.cardId, nonce: focusCounterRef.current });
+    const targetBoard = workspaceRef.current?.boards.find((board) => board.id === result.boardId);
+    if (targetBoard && targetBoard.view !== 'board') {
+      commit((state) => setBoardView(state, result.boardId, 'board'), 'Switch to Board view');
+    }
     if (route.name !== 'board' || route.boardId !== result.boardId) {
       navigateBoard(result.boardId);
+    }
+  };
+
+  const handleDigestJump = (boardId: string, cardId: string) => {
+    setInboxOpen(false);
+    focusCounterRef.current += 1;
+    setFocusRequest({ cardId, nonce: focusCounterRef.current });
+    openCardCounterRef.current += 1;
+    setOpenCardRequest({ cardId, nonce: openCardCounterRef.current });
+    const targetBoard = workspaceRef.current?.boards.find((board) => board.id === boardId);
+    if (targetBoard && targetBoard.view !== 'board') {
+      commit((state) => setBoardView(state, boardId, 'board'), 'Switch to Board view');
+    }
+    if (route.name !== 'board' || route.boardId !== boardId) {
+      navigateBoard(boardId);
     }
   };
 
   const handleRenameBoard = (title: string) => {
     if (!currentBoard) return;
     const boardId = currentBoard.id;
-    commit((state) => renameBoard(state, boardId, title));
+    commit((state) => renameBoard(state, boardId, title), 'Rename board');
   };
 
-  const handleDeleteList = (boardId: string, listId: string) => {
-    if (!workspace) return;
-    const board = workspace.boards.find((item) => item.id === boardId);
-    const list = board?.lists.find((item) => item.id === listId);
-    if (!list) return;
-    const snapshot = workspace;
-    const cardCount = list.cards.length;
-    setWorkspace(deleteList(workspace, boardId, listId));
-    const suffix =
-      cardCount > 0
-        ? ` and ${pluralize(cardCount, 'card')}`
-        : '';
-    showToast(
-      `List “${truncate(list.title, 30)}” deleted${suffix}.`,
-      {
-        label: 'Undo',
-        onAction: () => {
-          setWorkspace(snapshot);
-          showToast('List restored.');
-        },
-      },
-      8000,
-    );
-  };
-
-  const handleDeleteCard = (boardId: string, cardId: string) => {
-    if (!workspace) return;
-    const card = findCard(workspace, boardId, cardId);
-    if (!card) return;
-    const snapshot = workspace;
-    setWorkspace(deleteCard(workspace, boardId, cardId));
-    showToast(
-      `“${truncate(card.title, 34)}” deleted.`,
-      {
-        label: 'Undo',
-        onAction: () => {
-          setWorkspace(snapshot);
-          showToast('Card restored.');
-        },
-      },
-      8000,
-    );
+  const handleFiltersChange = (filters: BoardFilters) => {
+    if (!currentBoard) return;
+    setFiltersByBoard((previous) => ({ ...previous, [currentBoard.id]: filters }));
   };
 
   const handleConfirmDeleteBoard = () => {
-    if (!workspace || !deleteBoardId) return;
-    const board = workspace.boards.find((item) => item.id === deleteBoardId);
+    const current = workspaceRef.current;
+    if (!current || !deleteBoardId) return;
+    const board = current.boards.find((item) => item.id === deleteBoardId);
     if (!board) {
       setDeleteBoardId(null);
       return;
     }
     const wasCurrent = currentBoard?.id === board.id;
-    setWorkspace(deleteBoard(workspace, board.id));
+    commit((state) => deleteBoard(state, board.id), 'Delete board');
     setDeleteBoardId(null);
     if (wasCurrent) goHome();
-    showToast(`Board “${truncate(board.title, 30)}” deleted.`);
   };
 
   const handleConfirmReset = () => {
@@ -278,8 +500,16 @@ export default function App() {
     setSettingsOpen(false);
     setCoverBoardId(null);
     setDeleteBoardId(null);
+    setBoardSettingsBoardId(null);
+    setMoveCard(null);
     setFocusRequest(null);
-    setWorkspace(createSampleWorkspace());
+    setFiltersByBoard({});
+    const fresh = createSampleWorkspace();
+    workspaceRef.current = fresh;
+    setWorkspace(fresh);
+    historyRef.current = emptyHistory();
+    setHistory(historyRef.current);
+    syncRef.current?.broadcast(fresh);
     navigateHome();
     showToast('Sample workspace restored.', undefined, 4500);
   };
@@ -287,9 +517,174 @@ export default function App() {
   const handleApplyCover = (background: BackgroundId) => {
     if (!coverBoardId) return;
     const boardId = coverBoardId;
-    commit((state) => setBoardBackground(state, boardId, background));
+    commit((state) => setBoardBackground(state, boardId, background), 'Change board cover');
     setCoverBoardId(null);
   };
+
+  const handleExportJson = () => {
+    const current = workspaceRef.current;
+    if (!current) return;
+    downloadFile(
+      `kando-backup-${toISODate(new Date())}.json`,
+      exportWorkspaceJson(current),
+      'application/json',
+    );
+    showToast('Workspace backup downloaded.', undefined, 3500);
+  };
+
+  const handleImportJson = (text: string, mode: 'replace' | 'merge') => {
+    const current = workspaceRef.current;
+    if (!current) return;
+    const incoming = parseWorkspaceJson(text);
+    const next = mode === 'replace' ? replaceWorkspace(current, incoming) : mergeWorkspaces(current, incoming);
+    commit(() => next, `Import backup (${mode})`);
+    showToast(
+      mode === 'replace' ? 'Workspace replaced from backup.' : 'Backup boards merged.',
+      undefined,
+      4000,
+    );
+  };
+
+  const exportBoardCsv = (board: Board) => {
+    downloadFile(
+      `kando-${slugify(board.title)}-${toISODate(new Date())}.csv`,
+      boardToCsv(board),
+      'text/csv;charset=utf-8',
+    );
+    showToast(`CSV for “${truncate(board.title, 30)}” downloaded.`, undefined, 3500);
+  };
+
+  const handleCapture = (title: string, boardId: string, listId: string) => {
+    const displayName = workspaceRef.current?.settings.displayName ?? 'You';
+    commit(
+      (state) => addCard(state, boardId, listId, title, undefined, displayName),
+      `Capture “${truncate(title, 40)}”`,
+    );
+    setQuickCaptureOpen(null);
+    showToast(`Captured “${truncate(title, 40)}”.`, undefined, 3000);
+  };
+
+  const openQuickCapture = () => {
+    const board = currentBoard;
+    const listId = board
+      ? (board.lists.find((list) => !list.archived && list.id === focusedListId)?.id ??
+        board.lists.find((list) => !list.archived)?.id)
+      : undefined;
+    setQuickCaptureOpen({ boardId: board?.id, listId });
+  };
+
+  const triggerNewCard = () => {
+    const board = currentBoard;
+    if (!board) {
+      setQuickCaptureOpen({});
+      return;
+    }
+    const active = board.lists.filter((list) => !list.archived);
+    const target = active.find((list) => list.id === focusedListId) ?? active[0];
+    if (!target) {
+      showToast('Add a list first, then press N to add a card.', undefined, 3500);
+      return;
+    }
+    if (board.view !== 'board') {
+      commit((state) => setBoardView(state, board.id, 'board'), 'Switch to Board view');
+    }
+    composerCounterRef.current += 1;
+    setComposerRequest({ listId: target.id, nonce: composerCounterRef.current });
+    setFocusedListId(target.id);
+  };
+
+  const triggerNewList = () => {
+    const board = currentBoard;
+    if (!board) {
+      setCreateOpen(true);
+      return;
+    }
+    if (board.view !== 'board') {
+      commit((state) => setBoardView(state, board.id, 'board'), 'Switch to Board view');
+    }
+    addListCounterRef.current += 1;
+    setAddListRequest({ nonce: addListCounterRef.current });
+  };
+
+  const modalOpen =
+    createOpen ||
+    templatesOpen ||
+    settingsOpen ||
+    coverBoardId !== null ||
+    deleteBoardId !== null ||
+    resetOpen ||
+    boardSettingsBoardId !== null ||
+    commandOpen ||
+    shortcutsOpen ||
+    quickCaptureOpen !== null ||
+    inboxOpen ||
+    archiveDialogOpen ||
+    moveCard !== null;
+
+  // Global keyboard shortcuts. They never fire while typing in a field or
+  // while a modal is open.
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || modalOpen) return;
+      if (isTypingTarget(event.target)) return;
+      const mod = event.metaKey || event.ctrlKey;
+      const lower = event.key.toLowerCase();
+
+      if (mod && !event.altKey) {
+        if (lower === 'k') {
+          event.preventDefault();
+          setCommandOpen(true);
+        } else if (lower === 'z') {
+          event.preventDefault();
+          if (event.shiftKey) redo();
+          else undo();
+        } else if (lower === 'y') {
+          event.preventDefault();
+          redo();
+        }
+        return;
+      }
+      if (event.altKey) return;
+
+      if (event.key === '?') {
+        event.preventDefault();
+        setShortcutsOpen(true);
+      } else if (lower === 'q') {
+        event.preventDefault();
+        openQuickCapture();
+      } else if (lower === 'n') {
+        event.preventDefault();
+        triggerNewCard();
+      } else if (lower === 'l') {
+        event.preventDefault();
+        triggerNewList();
+      } else if (event.key === '/') {
+        event.preventDefault();
+        searchFocusRef.current?.focus();
+        searchFocusRef.current?.select();
+      } else if (event.key === '1' || event.key === '2' || event.key === '3' || event.key === '4') {
+        if (!currentBoard) return;
+        event.preventDefault();
+        const modes: BoardViewMode[] = ['board', 'list', 'calendar', 'archive'];
+        const mode = modes[Number(event.key) - 1];
+        commit(
+          (state) => setBoardView(state, currentBoard.id, mode),
+          `Switch to ${VIEW_NAMES[mode]} view`,
+        );
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  });
+
+  const digest = useMemo(
+    () =>
+      workspace
+        ? buildDigest(workspace, now, workspace.settings.displayName)
+        : { assigned: [], overdue: [], dueSoon: [] },
+    [workspace, now],
+  );
+  const digestCount = digestBadgeCount(digest);
 
   if (!workspace) {
     return (
@@ -315,7 +710,195 @@ export default function App() {
   const boardPendingDelete = deleteBoardId
     ? (workspace.boards.find((board) => board.id === deleteBoardId) ?? null)
     : null;
+  const boardSettingsBoard = boardSettingsBoardId
+    ? (workspace.boards.find((board) => board.id === boardSettingsBoardId) ?? null)
+    : null;
   const suggestedBackground = BACKGROUNDS[workspace.boards.length % BACKGROUNDS.length].id;
+  const currentFilters = currentBoard
+    ? (filtersByBoard[currentBoard.id] ?? EMPTY_FILTERS)
+    : EMPTY_FILTERS;
+  const undoText = undoLabel(history);
+  const redoText = redoLabel(history);
+  const canUndo = undoText !== null;
+  const canRedo = redoText !== null;
+  const resolvedTheme: 'light' | 'dark' =
+    theme === 'system'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+        ? 'dark'
+        : 'light'
+      : theme;
+  const nextTheme: ThemeMode = resolvedTheme === 'dark' ? 'light' : 'dark';
+  const nextDensity: Density = density === 'compact' ? 'comfortable' : 'compact';
+
+  const commandActions: CommandAction[] = [];
+  if (currentBoard) {
+    commandActions.push(
+      {
+        id: 'new-card',
+        label: 'New card in focused list',
+        hint: 'N',
+        keywords: 'create add task',
+        icon: <Plus size={15} />,
+        run: triggerNewCard,
+      },
+      {
+        id: 'new-list',
+        label: 'New list',
+        hint: 'L',
+        keywords: 'create add column',
+        icon: <ListPlus size={15} />,
+        run: triggerNewList,
+      },
+      {
+        id: 'board-settings',
+        label: 'Open board settings',
+        hint: currentBoard.title,
+        keywords: 'labels members rename background duplicate archive',
+        icon: <Settings2 size={15} />,
+        run: () => setBoardSettingsBoardId(currentBoard.id),
+      },
+    );
+    (['board', 'list', 'calendar', 'archive'] as BoardViewMode[]).forEach((mode, index) => {
+      commandActions.push({
+        id: `view-${mode}`,
+        label: `Switch to ${VIEW_NAMES[mode]} view`,
+        hint: String(index + 1),
+        keywords: 'view board list calendar archive',
+        icon: <Columns3 size={15} />,
+        run: () =>
+          commit(
+            (state) => setBoardView(state, currentBoard.id, mode),
+            `Switch to ${VIEW_NAMES[mode]} view`,
+          ),
+      });
+    });
+    commandActions.push(
+      {
+        id: 'export-csv',
+        label: 'Export current board as CSV',
+        hint: currentBoard.title,
+        keywords: 'download spreadsheet',
+        icon: <Download size={15} />,
+        run: () => exportBoardCsv(currentBoard),
+      },
+      {
+        id: 'go-home',
+        label: 'Go to workspace home',
+        hint: 'All boards',
+        keywords: 'back home',
+        icon: <Home size={15} />,
+        run: goHome,
+      },
+    );
+  }
+  commandActions.push(
+    {
+      id: 'quick-capture',
+      label: 'Quick capture a card',
+      hint: 'Q',
+      keywords: 'inbox add task',
+      icon: <Plus size={15} />,
+      run: openQuickCapture,
+    },
+    {
+      id: 'new-board',
+      label: 'Create a new board',
+      keywords: 'add board',
+      icon: <LayoutGrid size={15} />,
+      run: () => setCreateOpen(true),
+    },
+    {
+      id: 'templates',
+      label: 'New board from template',
+      keywords: 'gallery kanban sprint weekly content job trip',
+      icon: <LayoutTemplate size={15} />,
+      run: () => setTemplatesOpen(true),
+    },
+  );
+  for (const board of workspace.boards.filter((item) => !item.archived)) {
+    commandActions.push({
+      id: `switch-${board.id}`,
+      label: `Switch to board: ${board.title}`,
+      hint: currentBoard?.id === board.id ? 'Current' : undefined,
+      keywords: 'open go board',
+      icon: <LayoutGrid size={15} />,
+      run: () => handleOpenBoard(board.id),
+    });
+  }
+  commandActions.push(
+    {
+      id: 'inbox',
+      label: 'Open inbox & digest',
+      keywords: 'overdue due soon assigned',
+      icon: <Inbox size={15} />,
+      run: () => setInboxOpen(true),
+    },
+    {
+      id: 'archive',
+      label: 'Open workspace archive',
+      keywords: 'archived boards restore delete forever',
+      icon: <Archive size={15} />,
+      run: () => setArchiveDialogOpen(true),
+    },
+    {
+      id: 'toggle-theme',
+      label: `Switch to ${nextTheme} theme`,
+      keywords: 'dark light appearance toggle',
+      icon: <Moon size={15} />,
+      run: () =>
+        commit((state) => setTheme(state, nextTheme), `Switch to ${nextTheme} theme`),
+    },
+    {
+      id: 'toggle-density',
+      label: `Switch to ${nextDensity} density`,
+      keywords: 'compact comfortable appearance toggle',
+      icon: <SlidersHorizontal size={15} />,
+      run: () =>
+        commit((state) => setDensity(state, nextDensity), `Switch to ${nextDensity} density`),
+    },
+    {
+      id: 'settings',
+      label: 'Open settings',
+      keywords: 'appearance backup import export name',
+      icon: <Settings2 size={15} />,
+      run: () => setSettingsOpen(true),
+    },
+    {
+      id: 'shortcuts',
+      label: 'Open keyboard shortcuts',
+      hint: '?',
+      keywords: 'keys help',
+      icon: <Keyboard size={15} />,
+      run: () => setShortcutsOpen(true),
+    },
+  );
+  if (canUndo) {
+    commandActions.push({
+      id: 'undo',
+      label: `Undo: ${undoText}`,
+      hint: 'Ctrl+Z',
+      keywords: 'revert',
+      icon: <Undo2 size={15} />,
+      run: undo,
+    });
+  }
+  if (canRedo) {
+    commandActions.push({
+      id: 'redo',
+      label: `Redo: ${redoText}`,
+      hint: 'Ctrl+Shift+Z',
+      keywords: 'repeat',
+      icon: <Redo2 size={15} />,
+      run: redo,
+    });
+  }
+  commandActions.push({
+    id: 'export-json',
+    label: 'Export workspace backup (JSON)',
+    keywords: 'download backup save',
+    icon: <Download size={15} />,
+    run: handleExportJson,
+  });
 
   return (
     <div
@@ -328,11 +911,23 @@ export default function App() {
       <AppHeader
         workspace={workspace}
         board={currentBoard}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        undoLabel={undoText}
+        redoLabel={redoText}
+        digestCount={digestCount}
         onGoHome={goHome}
         onSelectSearchResult={handleSelectSearchResult}
         onOpenSettings={() => setSettingsOpen(true)}
         onNewBoard={() => setCreateOpen(true)}
         onRenameBoard={handleRenameBoard}
+        onUndo={undo}
+        onRedo={redo}
+        onOpenQuickCapture={openQuickCapture}
+        onOpenInbox={() => setInboxOpen(true)}
+        onOpenCommandPalette={() => setCommandOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        searchFocusRef={searchFocusRef}
       />
 
       {storageError ? (
@@ -351,20 +946,33 @@ export default function App() {
           key={currentBoard.id}
           board={currentBoard}
           displayName={workspace.settings.displayName}
+          now={now}
+          filters={currentFilters}
+          onFiltersChange={handleFiltersChange}
           onChange={commit}
-          onDeleteList={(listId) => handleDeleteList(currentBoard.id, listId)}
-          onDeleteCard={(cardId) => handleDeleteCard(currentBoard.id, cardId)}
           focusRequest={focusRequest}
+          onOpenBoardSettings={() => setBoardSettingsBoardId(currentBoard.id)}
+          onOpenMoveCard={(cardId) => setMoveCard({ boardId: currentBoard.id, cardId })}
+          composerRequest={composerRequest}
+          addListRequest={addListRequest}
+          onComposerRequestConsumed={() => setComposerRequest(null)}
+          onAddListRequestConsumed={() => setAddListRequest(null)}
+          onFocusList={setFocusedListId}
+          openCardRequest={openCardRequest}
+          onOpenCardRequestConsumed={() => setOpenCardRequest(null)}
         />
       ) : (
         <HomeView
           workspace={workspace}
           onOpenBoard={handleOpenBoard}
           onNewBoard={() => setCreateOpen(true)}
+          onNewFromTemplate={() => setTemplatesOpen(true)}
           onUpdate={commit}
           onChangeCover={(board) => setCoverBoardId(board.id)}
           onRequestDeleteBoard={(board) => setDeleteBoardId(board.id)}
           onRequestReset={() => setResetOpen(true)}
+          onOpenArchive={() => setArchiveDialogOpen(true)}
+          onExportCsv={exportBoardCsv}
         />
       )}
 
@@ -373,6 +981,13 @@ export default function App() {
           suggestedBackground={suggestedBackground}
           onClose={() => setCreateOpen(false)}
           onCreate={handleCreateBoard}
+        />
+      ) : null}
+
+      {templatesOpen ? (
+        <TemplatesDialog
+          onClose={() => setTemplatesOpen(false)}
+          onCreate={handleCreateFromTemplate}
         />
       ) : null}
 
@@ -386,12 +1001,111 @@ export default function App() {
 
       {settingsOpen ? (
         <SettingsDialog
-          displayName={workspace.settings.displayName}
+          workspace={workspace}
           onClose={() => setSettingsOpen(false)}
-          onSaveName={(name) => commit((state) => setDisplayName(state, name))}
+          onSaveName={(name) => commit((state) => setDisplayName(state, name), 'Change display name')}
+          onSetTheme={(next) => commit((state) => setTheme(state, next), `Switch to ${next} theme`)}
+          onSetDensity={(next) =>
+            commit((state) => setDensity(state, next), `Switch to ${next} density`)
+          }
+          onExportJson={handleExportJson}
+          onImportJson={handleImportJson}
           onRequestReset={() => {
             setSettingsOpen(false);
             setResetOpen(true);
+          }}
+        />
+      ) : null}
+
+      {boardSettingsBoard ? (
+        <BoardSettingsDialog
+          board={boardSettingsBoard}
+          onClose={() => setBoardSettingsBoardId(null)}
+          onChange={commit}
+          onDuplicate={() => {
+            commit(
+              (state) => duplicateBoard(state, boardSettingsBoard.id, workspace.settings.displayName),
+              'Duplicate board',
+            );
+            setBoardSettingsBoardId(null);
+            showToast(`Duplicated “${truncate(boardSettingsBoard.title, 30)}”.`, undefined, 3500);
+          }}
+          onArchive={() => {
+            commit(
+              (state) => archiveBoard(state, boardSettingsBoard.id, workspace.settings.displayName),
+              'Archive board',
+            );
+            setBoardSettingsBoardId(null);
+            if (currentBoard?.id === boardSettingsBoard.id) goHome();
+          }}
+          onExportCsv={() => exportBoardCsv(boardSettingsBoard)}
+        />
+      ) : null}
+
+      {commandOpen ? (
+        <CommandPalette actions={commandActions} onClose={() => setCommandOpen(false)} />
+      ) : null}
+
+      {shortcutsOpen ? <ShortcutsDialog onClose={() => setShortcutsOpen(false)} /> : null}
+
+      {quickCaptureOpen ? (
+        <QuickCaptureDialog
+          workspace={workspace}
+          defaultBoardId={quickCaptureOpen.boardId}
+          defaultListId={quickCaptureOpen.listId}
+          onClose={() => setQuickCaptureOpen(null)}
+          onCapture={handleCapture}
+        />
+      ) : null}
+
+      {inboxOpen ? (
+        <InboxDialog
+          workspace={workspace}
+          displayName={workspace.settings.displayName}
+          onClose={() => setInboxOpen(false)}
+          onJump={handleDigestJump}
+        />
+      ) : null}
+
+      {archiveDialogOpen ? (
+        <ArchiveDialog
+          workspace={workspace}
+          onClose={() => setArchiveDialogOpen(false)}
+          onRestoreBoard={(boardId) =>
+            commit((state) => restoreBoard(state, boardId), 'Restore board')
+          }
+          onDeleteBoardForever={(boardId) =>
+            commit((state) => deleteBoard(state, boardId), 'Delete board forever')
+          }
+          onOpenBoardArchive={(boardId) => {
+            commit((state) => setBoardView(state, boardId, 'archive'), 'Open board archive');
+            navigateBoard(boardId);
+          }}
+        />
+      ) : null}
+
+      {moveCard ? (
+        <MoveCardDialog
+          workspace={workspace}
+          sourceBoardId={moveCard.boardId}
+          cardId={moveCard.cardId}
+          onClose={() => setMoveCard(null)}
+          onMove={(targetBoardId, targetListId) => {
+            const card = findCard(workspace, moveCard.boardId, moveCard.cardId);
+            commit(
+              (state) =>
+                moveCardToBoard(
+                  state,
+                  moveCard.boardId,
+                  moveCard.cardId,
+                  targetBoardId,
+                  targetListId,
+                  workspace.settings.displayName,
+                ),
+              'Move card',
+            );
+            setMoveCard(null);
+            if (card) showToast(`Moved “${truncate(card.title, 34)}”.`, undefined, 3500);
           }}
         />
       ) : null}
@@ -404,7 +1118,8 @@ export default function App() {
               <span className="font-semibold text-ink">“{boardPendingDelete.title}”</span> has{' '}
               {pluralize(boardPendingDelete.lists.length, 'list')} and{' '}
               {pluralize(getBoardCardCount(boardPendingDelete), 'card')}. Deleting it removes
-              everything on it from this browser. This cannot be undone.
+              everything on it from this browser. You can undo right after, or archive boards
+              instead to keep them safe.
             </>
           }
           confirmLabel="Delete board"

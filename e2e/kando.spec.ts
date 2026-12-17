@@ -29,7 +29,7 @@ async function addCardToList(page: Page, listTitle: string, cardTitle: string) {
   const list = listByTitle(page, listTitle);
   const input = list.getByRole('textbox', { name: `New card title in ${listTitle}` });
   if (!(await input.isVisible())) {
-    await list.getByRole('button', { name: 'Add a card', exact: true }).click();
+    await list.getByRole('button', { name: `Add a card to ${listTitle}` }).click();
   }
   await input.fill(cardTitle);
   await input.press('Enter');
@@ -94,9 +94,9 @@ test('core flow: create board, add lists and cards, drag, edit card, reload and 
   // Add cards to both lists.
   await addCardToList(page, 'Backlog', 'Draft launch brief');
   await addCardToList(page, 'Backlog', 'Collect beta feedback');
-  await listByTitle(page, 'Backlog').getByRole('button', { name: 'Close add card form' }).click();
+  await listByTitle(page, 'Backlog').getByRole('button', { name: 'Cancel adding card' }).click();
   await addCardToList(page, 'In progress', 'Ship the beta');
-  await listByTitle(page, 'In progress').getByRole('button', { name: 'Close add card form' }).click();
+  await listByTitle(page, 'In progress').getByRole('button', { name: 'Cancel adding card' }).click();
 
   // Drag a card across lists.
   await dragCardOnto(page, 'Draft launch brief', 'Ship the beta', 'before');
@@ -121,24 +121,28 @@ test('core flow: create board, add lists and cards, drag, edit card, reload and 
   await expect(cardDialog).toBeVisible();
 
   const description = 'Outline the launch story, key dates, and the three proof points.\nKeep it to one page.';
+  await cardDialog.getByRole('button', { name: 'Edit', exact: true }).click();
   await cardDialog.getByRole('textbox', { name: 'Card description' }).fill(description);
+  await cardDialog.getByRole('button', { name: 'Save description' }).click();
 
-  const stepInput = cardDialog.getByRole('textbox', { name: 'New checklist item' });
+  // Add a checklist and two steps.
+  await cardDialog.getByRole('button', { name: 'Add checklist' }).click();
+  const stepInput = cardDialog.getByRole('textbox', { name: 'New item in Checklist 1' });
   await stepInput.fill('Write the outline');
-  await cardDialog.getByRole('button', { name: 'Add step' }).click();
+  await cardDialog.getByRole('button', { name: 'Add item' }).click();
   await stepInput.fill('Share with the team');
-  await cardDialog.getByRole('button', { name: 'Add step' }).click();
-  await cardDialog.getByRole('checkbox', { name: 'Write the outline' }).check();
+  await cardDialog.getByRole('button', { name: 'Add item' }).click();
+  await cardDialog.getByRole('checkbox', { name: 'Toggle Write the outline' }).check();
 
-  await cardDialog.getByRole('button', { name: 'Coral' }).click();
-  await cardDialog.locator('input[type="date"]').fill('2026-12-20');
+  await cardDialog.getByRole('button', { name: 'Toggle label Coral' }).click();
+  await cardDialog.getByLabel('Due date', { exact: true }).fill('2026-12-20');
 
-  await cardDialog.getByRole('textbox', { name: 'Add a comment' }).fill('Kicking this off today.');
-  await cardDialog.getByRole('button', { name: 'Comment', exact: true }).click();
-  await expect(cardDialog.getByRole('list', { name: 'Comment activity' })).toContainText(
-    'Kicking this off today.',
-  );
-  await expect(cardDialog.getByRole('list', { name: 'Comment activity' })).toContainText('You');
+  await cardDialog.getByRole('textbox', { name: 'New comment' }).fill('Kicking this off today.');
+  await cardDialog.getByRole('button', { name: 'Post comment' }).click();
+  const comments = cardDialog.getByRole('list', { name: 'Comments' });
+  await expect(comments).toContainText('Kicking this off today.');
+  await expect(comments).toContainText('You');
+  await expect(cardDialog.getByRole('list', { name: 'Card activity' })).toContainText('commented');
 
   // Escape closes the modal even after the comment button disabled itself.
   await page.keyboard.press('Escape');
@@ -170,12 +174,18 @@ test('core flow: create board, add lists and cards, drag, edit card, reload and 
 
   await page.getByRole('button', { name: 'Open card: Draft launch brief' }).click();
   const reopened = page.getByRole('dialog', { name: 'Card: Draft launch brief' });
+  await expect(reopened.locator('.kando-markdown')).toContainText('Outline the launch story');
+  await expect(reopened.locator('.kando-markdown')).toContainText('Keep it to one page.');
+  await reopened.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(reopened.getByRole('textbox', { name: 'Card description' })).toHaveValue(description);
-  await expect(reopened.getByRole('checkbox', { name: 'Write the outline' })).toBeChecked();
-  await expect(reopened.getByRole('checkbox', { name: 'Share with the team' })).not.toBeChecked();
-  await expect(reopened.getByRole('button', { name: 'Coral' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(reopened.locator('input[type="date"]')).toHaveValue('2026-12-20');
-  await expect(reopened.getByRole('list', { name: 'Comment activity' })).toContainText(
+  await expect(reopened.getByRole('checkbox', { name: 'Toggle Write the outline' })).toBeChecked();
+  await expect(reopened.getByRole('checkbox', { name: 'Toggle Share with the team' })).not.toBeChecked();
+  await expect(reopened.getByRole('button', { name: 'Toggle label Coral' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(reopened.getByLabel('Due date', { exact: true })).toHaveValue('2026-12-20');
+  await expect(reopened.getByRole('list', { name: 'Comments' })).toContainText(
     'Kicking this off today.',
   );
   await page.keyboard.press('Escape');
@@ -228,9 +238,7 @@ test('workspace home: star, rename, cover, delete confirm, search jump, undo, se
   await page.getByRole('menuitem', { name: 'Delete board' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete board' }).click();
   await expect(page.locator('article')).toHaveCount(2);
-  await expect(page.getByRole('status', { name: 'Notification' })).toContainText(
-    'Board “Studio operations” deleted.',
-  );
+  await expect(page.getByRole('status', { name: 'Notification' })).toContainText('Delete board.');
 
   // Search across boards and jump to the matching card.
   await page.getByRole('combobox', { name: 'Search cards' }).fill('pricing');
@@ -245,20 +253,16 @@ test('workspace home: star, rename, cover, delete confirm, search jump, undo, se
   await page.getByRole('button', { name: 'Card actions for Refresh the pricing page' }).click();
   await page.getByRole('menuitem', { name: 'Delete card' }).click();
   await expect(cardByTitle(page, 'Refresh the pricing page')).toHaveCount(0);
-  await expect(page.getByRole('status', { name: 'Notification' })).toContainText(
-    '“Refresh the pricing page” deleted.',
-  );
-  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('status', { name: 'Notification' })).toContainText('Delete card.');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(cardByTitle(page, 'Refresh the pricing page')).toBeVisible();
 
   // Deleting a list is undoable from the toast.
   await page.getByRole('button', { name: 'List actions for Backlog' }).click();
   await page.getByRole('menuitem', { name: 'Delete list' }).click();
   await expect(listByTitle(page, 'Backlog')).toHaveCount(0);
-  await expect(page.getByRole('status', { name: 'Notification' })).toContainText(
-    'List “Backlog” deleted',
-  );
-  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('status', { name: 'Notification' })).toContainText('Delete list.');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(listByTitle(page, 'Backlog')).toBeVisible();
   await expect(cardByTitle(page, 'Refresh the pricing page')).toBeVisible();
 
@@ -271,11 +275,11 @@ test('workspace home: star, rename, cover, delete confirm, search jump, undo, se
 
   await page.getByRole('button', { name: 'Open card: Refresh the pricing page' }).click();
   const cardDialog = page.getByRole('dialog', { name: 'Card: Refresh the pricing page' });
-  await cardDialog.getByRole('textbox', { name: 'Add a comment' }).fill('Looks good, Teck.');
-  await cardDialog.getByRole('button', { name: 'Comment', exact: true }).click();
-  const activity = cardDialog.getByRole('list', { name: 'Comment activity' });
-  await expect(activity).toContainText('Teck');
-  await expect(activity).toContainText('Looks good, Teck.');
+  await cardDialog.getByRole('textbox', { name: 'New comment' }).fill('Looks good, Teck.');
+  await cardDialog.getByRole('button', { name: 'Post comment' }).click();
+  const comments = cardDialog.getByRole('list', { name: 'Comments' });
+  await expect(comments).toContainText('Teck');
+  await expect(comments).toContainText('Looks good, Teck.');
   await page.keyboard.press('Escape');
   await expect(cardDialog).toBeHidden();
 

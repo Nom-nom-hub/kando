@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { KandoState } from '../types';
 import {
   addCard,
+  addChecklist,
   addChecklistItem,
   addComment,
   addList,
@@ -18,6 +19,7 @@ import {
   moveList,
   renameBoard,
   renameList,
+  reorderChecklistItem,
   setBoardBackground,
   setDisplayName,
   shiftCard,
@@ -40,7 +42,12 @@ import { searchCards } from './search';
 const NOW = new Date(2026, 11, 17, 10, 0, 0);
 
 function emptyState(): KandoState {
-  return { version: 1, boards: [], settings: { displayName: 'You' } };
+  return {
+    version: 2,
+    boards: [],
+    settings: { displayName: 'You', appearance: { theme: 'light', density: 'comfortable' } },
+    updatedAt: NOW.toISOString(),
+  };
 }
 
 function fixture() {
@@ -67,7 +74,7 @@ function cardTitles(state: KandoState, boardId: string, listId: string): string[
 }
 
 describe('boards', () => {
-  it('creates a board with trimmed text, default flags, and one of the presets', () => {
+  it('creates a board with trimmed text, default flags, labels, and one of the presets', () => {
     const state = createBoard(emptyState(), {
       id: 'b1',
       title: '  Studio   reset ',
@@ -82,7 +89,10 @@ describe('boards', () => {
       background: 'grove',
       starred: false,
       lists: [],
+      view: 'board',
+      archived: false,
     });
+    expect(state.boards[0].labels).toHaveLength(8);
     expect(Number.isNaN(Date.parse(state.boards[0].createdAt))).toBe(false);
   });
 
@@ -200,6 +210,8 @@ describe('cards', () => {
       labels: ['teal', 'coral'],
       dueDate: '2026-12-20',
     });
+    expect(card?.activity.some((entry) => entry.type === 'renamed')).toBe(true);
+    expect(card?.activity.some((entry) => entry.type === 'description')).toBe(true);
 
     const guarded = updateCard(updated, 'board-1', 'card-1', {
       title: '   ',
@@ -251,12 +263,15 @@ describe('cards', () => {
     ]);
   });
 
-  it('moves cards between lists at an exact index', () => {
+  it('moves cards between lists at an exact index and logs the move', () => {
     const state = fixture();
     const moved = moveCard(state, 'board-1', 'card-2', 'list-b', 0);
     expect(cardTitles(moved, 'board-1', 'list-a')).toEqual(['First card', 'Third card']);
     expect(cardTitles(moved, 'board-1', 'list-b')).toEqual(['Second card', 'Target card']);
     expect(locateCard(moved.boards[0], 'card-2')?.list.id).toBe('list-b');
+    expect(
+      locateCard(moved.boards[0], 'card-2')?.card.activity.some((entry) => entry.type === 'moved'),
+    ).toBe(true);
 
     const appended = moveCard(moved, 'board-1', 'card-1', 'list-c', 5);
     expect(cardTitles(appended, 'board-1', 'list-c')).toEqual(['First card']);
@@ -297,42 +312,44 @@ describe('cards', () => {
 });
 
 describe('checklists', () => {
-  it('adds, toggles, edits and removes items while keeping progress accurate', () => {
+  it('supports several checklists with add, toggle, edit, reorder and delete', () => {
     let state = fixture();
-    state = addChecklistItem(state, 'board-1', 'card-1', 'Write the brief', 'item-1');
-    state = addChecklistItem(state, 'board-1', 'card-1', '  Review   it ', 'item-2');
-    expect(addChecklistItem(state, 'board-1', 'card-1', '   ')).toBe(state);
+    state = addChecklist(state, 'board-1', 'card-1', 'Prep', 'You', 'cl-1');
+    state = addChecklist(state, 'board-1', 'card-1', 'Launch', 'You', 'cl-2');
+    state = addChecklistItem(state, 'board-1', 'card-1', 'cl-1', 'Write the brief', 'item-1');
+    state = addChecklistItem(state, 'board-1', 'card-1', 'cl-1', '  Review   it ', 'item-2');
+    state = addChecklistItem(state, 'board-1', 'card-1', 'cl-2', 'Send email', 'item-3');
+    expect(addChecklistItem(state, 'board-1', 'card-1', 'cl-1', '   ')).toBe(state);
 
     let card = locateCard(state.boards[0], 'card-1')!.card;
-    expect(card.checklist.map((item) => item.text)).toEqual(['Write the brief', 'Review it']);
+    expect(card.checklists).toHaveLength(2);
+    expect(card.checklists[0].items.map((item) => item.text)).toEqual(['Write the brief', 'Review it']);
+    expect(getChecklistProgress(card)).toEqual({ done: 0, total: 3 });
+
+    state = toggleChecklistItem(state, 'board-1', 'card-1', 'cl-1', 'item-1');
+    card = locateCard(state.boards[0], 'card-1')!.card;
+    expect(getChecklistProgress(card)).toEqual({ done: 1, total: 3 });
+    expect(card.checklists[0].items[0].done).toBe(true);
+
+    state = editChecklistItem(state, 'board-1', 'card-1', 'cl-1', 'item-2', 'Review with the team');
+    card = locateCard(state.boards[0], 'card-1')!.card;
+    expect(card.checklists[0].items[1].text).toBe('Review with the team');
+    expect(editChecklistItem(state, 'board-1', 'card-1', 'cl-1', 'item-2', '   ')).toBe(state);
+
+    state = reorderChecklistItem(state, 'board-1', 'card-1', 'cl-1', 'item-2', 'up');
+    card = locateCard(state.boards[0], 'card-1')!.card;
+    expect(card.checklists[0].items.map((item) => item.id)).toEqual(['item-2', 'item-1']);
+
+    state = deleteChecklistItem(state, 'board-1', 'card-1', 'cl-1', 'item-1');
+    card = locateCard(state.boards[0], 'card-1')!.card;
     expect(getChecklistProgress(card)).toEqual({ done: 0, total: 2 });
-
-    state = toggleChecklistItem(state, 'board-1', 'card-1', 'item-1');
-    card = locateCard(state.boards[0], 'card-1')!.card;
-    expect(getChecklistProgress(card)).toEqual({ done: 1, total: 2 });
-    expect(card.checklist[0].done).toBe(true);
-
-    state = editChecklistItem(state, 'board-1', 'card-1', 'item-2', 'Review with the team');
-    card = locateCard(state.boards[0], 'card-1')!.card;
-    expect(card.checklist[1].text).toBe('Review with the team');
-    expect(editChecklistItem(state, 'board-1', 'card-1', 'item-2', '   ')).toBe(state);
-
-    state = toggleChecklistItem(state, 'board-1', 'card-1', 'item-2');
-    expect(getChecklistProgress(locateCard(state.boards[0], 'card-1')!.card)).toEqual({
-      done: 2,
-      total: 2,
-    });
-
-    state = deleteChecklistItem(state, 'board-1', 'card-1', 'item-1');
-    card = locateCard(state.boards[0], 'card-1')!.card;
-    expect(getChecklistProgress(card)).toEqual({ done: 1, total: 1 });
-    expect(deleteChecklistItem(state, 'board-1', 'card-1', 'missing')).toBe(state);
+    expect(deleteChecklistItem(state, 'board-1', 'card-1', 'cl-1', 'missing')).toBe(state);
   });
 
-  it('ignores checklist toggles for unknown items or cards', () => {
+  it('ignores checklist actions for unknown items or cards', () => {
     const state = fixture();
-    expect(toggleChecklistItem(state, 'board-1', 'card-1', 'missing')).toBe(state);
-    expect(addChecklistItem(state, 'board-1', 'missing', 'Step')).toBe(state);
+    expect(toggleChecklistItem(state, 'board-1', 'card-1', 'missing', 'missing')).toBe(state);
+    expect(addChecklistItem(state, 'board-1', 'missing', 'cl', 'Step')).toBe(state);
   });
 });
 
@@ -345,6 +362,7 @@ describe('comments and settings', () => {
       author: 'Teck',
       text: 'Looks good to me.',
       createdAt: NOW.toISOString(),
+      reactions: {},
     });
     expect(comment.id).toMatch(/^comment_/);
     expect(addComment(added, 'board-1', 'card-1', '   ', 'Teck')).toBe(added);
@@ -420,26 +438,32 @@ describe('search and dates', () => {
 describe('sample workspace', () => {
   it('ships a friendly, valid first-run workspace with varied content', () => {
     const state = createSampleWorkspace(NOW);
-    expect(state.version).toBe(1);
+    expect(state.version).toBe(2);
     expect(state.boards.length).toBeGreaterThanOrEqual(3);
     expect(state.boards.some((board) => board.starred)).toBe(true);
     expect(state.settings.displayName).toBe('You');
+    expect(state.settings.appearance).toEqual({ theme: 'light', density: 'comfortable' });
 
     const launch = state.boards.find((board) => board.id === 'board-product-launch')!;
     expect(launch.lists).toHaveLength(3);
     expect(getBoardCardCount(launch)).toBe(7);
+    expect(launch.labels).toHaveLength(8);
+    expect(launch.members.length).toBeGreaterThan(0);
 
     const allCards = state.boards.flatMap((board) => board.lists.flatMap((list) => list.cards));
     expect(allCards.some((card) => card.dueDate && getDueState(card.dueDate, NOW) === 'overdue')).toBe(
       true,
     );
     expect(allCards.some((card) => card.labels.length > 0)).toBe(true);
-    expect(allCards.some((card) => card.checklist.length > 0 && card.comments.length > 0)).toBe(
-      true,
-    );
-    expect(allCards.some((card) => card.checklist.length === 0 && card.comments.length === 0)).toBe(
+    expect(
+      allCards.some(
+        (card) => card.checklists.some((cl) => cl.items.length > 0) && card.comments.length > 0,
+      ),
+    ).toBe(true);
+    expect(allCards.some((card) => card.checklists.length === 0 && card.comments.length === 0)).toBe(
       true,
     );
     expect(allCards.every((card) => !Number.isNaN(Date.parse(card.createdAt)))).toBe(true);
+    expect(allCards.some((card) => card.members.length > 0)).toBe(true);
   });
 });

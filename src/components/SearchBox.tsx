@@ -7,10 +7,11 @@ interface SearchBoxProps {
   workspace: KandoState;
   currentBoardId?: string;
   onSelectResult: (result: CardSearchResult) => void;
+  focusRef?: { current: HTMLInputElement | null };
 }
 
 /** One search box, used in the shared header on both home and board views. */
-export function SearchBox({ workspace, currentBoardId, onSelectResult }: SearchBoxProps) {
+export function SearchBox({ workspace, currentBoardId, onSelectResult, focusRef }: SearchBoxProps) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -84,7 +85,10 @@ export function SearchBox({ workspace, currentBoardId, onSelectResult }: SearchB
         className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted"
       />
       <input
-        ref={inputRef}
+        ref={(node) => {
+          inputRef.current = node;
+          if (focusRef) focusRef.current = node;
+        }}
         type="text"
         role="combobox"
         aria-label="Search cards"
@@ -106,7 +110,7 @@ export function SearchBox({ workspace, currentBoardId, onSelectResult }: SearchB
           if (query.trim()) setOpen(true);
         }}
         onKeyDown={handleKeyDown}
-        className="h-10 w-full rounded-full border border-ink/10 bg-white/75 pl-10 pr-10 text-[13px] font-semibold text-ink shadow-[inset_0_1px_1px_rgba(28,35,31,0.04)] transition placeholder:font-medium placeholder:text-muted hover:bg-white/90 focus:bg-white"
+        className="h-10 w-full rounded-full border border-ink/10 bg-surface/80 pl-10 pr-10 text-[13px] font-semibold text-ink shadow-[inset_0_1px_1px_rgba(28,35,31,0.04)] transition placeholder:font-medium placeholder:text-muted hover:bg-surface focus:bg-surface"
       />
       {query ? (
         <button
@@ -168,7 +172,7 @@ export function SearchBox({ workspace, currentBoardId, onSelectResult }: SearchB
                       active ? 'bg-ember-soft/75' : 'hover:bg-canvas'
                     }`}
                   >
-                    <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-white text-ink-soft shadow-sm">
+                    <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-surface text-ink-soft shadow-sm">
                       <StickyNote size={15} aria-hidden="true" />
                     </span>
                     <span className="min-w-0 flex-1">

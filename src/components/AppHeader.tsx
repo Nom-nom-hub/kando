@@ -1,4 +1,14 @@
-import { ChevronLeft, Plus, Settings2 } from 'lucide-react';
+import type { ReactNode } from 'react';
+import {
+  ChevronLeft,
+  Command,
+  Inbox,
+  Keyboard,
+  Plus,
+  Redo2,
+  Settings2,
+  Undo2,
+} from 'lucide-react';
 import type { Board, CardSearchResult, KandoState } from '../types';
 import { Wordmark } from './Brand';
 import { EditableTitle } from './EditableTitle';
@@ -18,7 +28,7 @@ function ProfileButton({ displayName, onClick, compact = false }: ProfileButtonP
         type="button"
         onClick={onClick}
         aria-label={`Open settings. Local profile: ${displayName}`}
-        className="grid h-10 w-10 place-items-center rounded-full border border-ink/10 bg-white/80 transition hover:bg-white"
+        className="grid h-10 w-10 place-items-center rounded-full border border-ink/10 bg-surface/80 transition hover:bg-surface"
       >
         <span className="grid h-7 w-7 place-items-center rounded-full bg-ink text-[11px] font-bold text-paper">
           {initial}
@@ -31,7 +41,7 @@ function ProfileButton({ displayName, onClick, compact = false }: ProfileButtonP
       type="button"
       onClick={onClick}
       aria-label={`Open settings. Local profile: ${displayName}`}
-      className="inline-flex h-10 items-center gap-2 rounded-full border border-ink/10 bg-white/80 pl-1.5 pr-3 text-[13px] font-bold text-ink transition hover:bg-white"
+      className="inline-flex h-10 items-center gap-2 rounded-full border border-ink/10 bg-surface/80 pl-1.5 pr-3 text-[13px] font-bold text-ink transition hover:bg-surface"
     >
       <span className="grid h-7 w-7 place-items-center rounded-full bg-ink text-[11px] font-bold text-paper">
         {initial}
@@ -42,32 +52,128 @@ function ProfileButton({ displayName, onClick, compact = false }: ProfileButtonP
   );
 }
 
+interface HeaderIconButtonProps {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  badge?: number;
+  children: ReactNode;
+  className?: string;
+}
+
+function HeaderIconButton({
+  label,
+  onClick,
+  disabled = false,
+  badge,
+  children,
+  className = '',
+}: HeaderIconButtonProps) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={`relative grid h-10 w-10 shrink-0 place-items-center rounded-full border border-ink/10 bg-surface/80 text-ink-soft transition hover:bg-surface hover:text-ink disabled:opacity-35 disabled:hover:bg-surface/80 disabled:hover:text-ink-soft ${className}`}
+    >
+      {children}
+      {badge && badge > 0 ? (
+        <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-ember-strong px-1 text-[9px] font-bold leading-none text-white">
+          {badge > 99 ? '99+' : badge}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
 interface AppHeaderProps {
   workspace: KandoState;
   board: Board | null;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel: string | null;
+  redoLabel: string | null;
+  digestCount: number;
   onGoHome: () => void;
   onSelectSearchResult: (result: CardSearchResult) => void;
   onOpenSettings: () => void;
   onNewBoard: () => void;
   onRenameBoard: (title: string) => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onOpenQuickCapture: () => void;
+  onOpenInbox: () => void;
+  onOpenCommandPalette: () => void;
+  onOpenShortcuts: () => void;
+  searchFocusRef: { current: HTMLInputElement | null };
 }
 
 export function AppHeader({
   workspace,
   board,
+  canUndo,
+  canRedo,
+  undoLabel,
+  redoLabel,
+  digestCount,
   onGoHome,
   onSelectSearchResult,
   onOpenSettings,
   onNewBoard,
   onRenameBoard,
+  onUndo,
+  onRedo,
+  onOpenQuickCapture,
+  onOpenInbox,
+  onOpenCommandPalette,
+  onOpenShortcuts,
+  searchFocusRef,
 }: AppHeaderProps) {
+  const undoTitle = undoLabel ? `Undo: ${undoLabel}` : 'Undo';
+  const redoTitle = redoLabel ? `Redo: ${redoLabel}` : 'Redo';
+
+  const undoRedo = (
+    <>
+      <HeaderIconButton label={undoTitle} onClick={onUndo} disabled={!canUndo}>
+        <Undo2 size={17} aria-hidden="true" />
+      </HeaderIconButton>
+      <HeaderIconButton label={redoTitle} onClick={onRedo} disabled={!canRedo}>
+        <Redo2 size={17} aria-hidden="true" />
+      </HeaderIconButton>
+    </>
+  );
+
+  const captureButton = (
+    <HeaderIconButton label="Quick capture a card (Q)" onClick={onOpenQuickCapture}>
+      <Plus size={18} aria-hidden="true" />
+    </HeaderIconButton>
+  );
+
+  const inboxButton = (
+    <HeaderIconButton
+      label={`Open inbox and digest${digestCount > 0 ? ` (${digestCount} need attention)` : ''}`}
+      onClick={onOpenInbox}
+      badge={digestCount}
+    >
+      <Inbox size={17} aria-hidden="true" />
+    </HeaderIconButton>
+  );
+
+  const commandButton = (
+    <HeaderIconButton label="Open command palette (Ctrl+K)" onClick={onOpenCommandPalette}>
+      <Command size={17} aria-hidden="true" />
+    </HeaderIconButton>
+  );
+
   return (
     <header
       className={`sticky top-0 z-30 flex-none border-b border-ink/[0.06] backdrop-blur-xl ${
         board ? 'bg-surface/85' : 'bg-canvas/85'
       }`}
     >
-      <div className="mx-auto flex w-full max-w-[1360px] flex-col px-4 pb-3 pt-3 sm:px-6 lg:h-[72px] lg:flex-row lg:items-center lg:gap-4 lg:px-8 lg:py-0">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col px-4 pb-3 pt-3 sm:px-6 lg:h-[72px] lg:flex-row lg:items-center lg:gap-3 lg:px-8 lg:py-0">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
           {board ? (
             <button
@@ -117,7 +223,7 @@ export function AppHeader({
             </>
           ) : (
             <>
-              <span className="ml-1 hidden rounded-full border border-ink/10 bg-white/55 px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-[0.16em] text-ink-soft sm:inline-flex">
+              <span className="ml-1 hidden rounded-full border border-ink/10 bg-surface/60 px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-[0.16em] text-ink-soft sm:inline-flex">
                 Workspace
               </span>
               <div className="flex-1" />
@@ -139,26 +245,61 @@ export function AppHeader({
           </div>
         </div>
 
-        <div className="mt-2.5 w-full lg:mt-0 lg:w-[330px] lg:flex-none xl:w-[360px]">
+        {/* Mobile search + compact actions */}
+        <div className="mt-2.5 flex w-full items-center gap-1.5 lg:hidden">
+          <div className="min-w-0 flex-1">
+            <SearchBox
+              workspace={workspace}
+              currentBoardId={board?.id}
+              onSelectResult={onSelectSearchResult}
+              focusRef={searchFocusRef}
+            />
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5">
+            {undoRedo}
+            {captureButton}
+            {inboxButton}
+            {commandButton}
+          </div>
+        </div>
+
+        <div className="hidden w-[300px] flex-none lg:block xl:w-[340px]">
           <SearchBox
             workspace={workspace}
             currentBoardId={board?.id}
             onSelectResult={onSelectSearchResult}
+            focusRef={searchFocusRef}
           />
         </div>
 
-        <div className="hidden shrink-0 items-center gap-2 lg:flex">
+        <div className="hidden shrink-0 items-center gap-1 lg:flex">
+          <span
+            title={undoTitle}
+            className="hidden h-10 max-w-[150px] items-center truncate rounded-full bg-surface/60 px-3 text-[11px] font-semibold text-muted xl:inline-flex"
+          >
+            {undoLabel ? `Undo: ${undoLabel}` : 'Nothing to undo'}
+          </span>
+          {undoRedo}
+          <span className="mx-1 h-5 w-px bg-ink/10" aria-hidden="true" />
+          {captureButton}
+          {inboxButton}
+          {commandButton}
+          <HeaderIconButton label="Keyboard shortcuts (?)" onClick={onOpenShortcuts}>
+            <Keyboard size={17} aria-hidden="true" />
+          </HeaderIconButton>
           {!board ? (
             <button
               type="button"
               onClick={onNewBoard}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink px-4 text-[13px] font-bold text-paper shadow-sm transition hover:bg-[#2b352f]"
+              className="ml-1 inline-flex h-10 items-center gap-1.5 rounded-full bg-ink px-4 text-[13px] font-bold text-paper shadow-sm transition hover:bg-[#2b352f]"
             >
               <Plus size={16} aria-hidden="true" />
               New board
             </button>
           ) : null}
-          <ProfileButton displayName={workspace.settings.displayName} onClick={onOpenSettings} />
+          <div className="ml-1">
+            <ProfileButton displayName={workspace.settings.displayName} onClick={onOpenSettings} />
+          </div>
         </div>
       </div>
     </header>

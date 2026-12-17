@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { KandoState } from '../types';
 import {
   addCard,
+  addChecklist,
   addChecklistItem,
   addList,
   createBoard,
@@ -12,7 +13,12 @@ import {
 import { clearWorkspace, isValidState, loadWorkspace, saveWorkspace } from './storage';
 
 function emptyState(): KandoState {
-  return { version: 1, boards: [], settings: { displayName: 'You' } };
+  return {
+    version: 2,
+    boards: [],
+    settings: { displayName: 'You', appearance: { theme: 'light', density: 'comfortable' } },
+    updatedAt: new Date().toISOString(),
+  };
 }
 
 function buildState(): KandoState {
@@ -28,8 +34,9 @@ function buildState(): KandoState {
     labels: ['fern', 'amber'],
     dueDate: '2026-12-24',
   });
-  state = addChecklistItem(state, 'persist-board', 'card-saved', 'Persist me', 'item-1');
-  state = toggleChecklistItem(state, 'persist-board', 'card-saved', 'item-1');
+  state = addChecklist(state, 'persist-board', 'card-saved', 'Checklist', 'You', 'cl-1');
+  state = addChecklistItem(state, 'persist-board', 'card-saved', 'cl-1', 'Persist me', 'item-1');
+  state = toggleChecklistItem(state, 'persist-board', 'card-saved', 'cl-1', 'item-1');
   return state;
 }
 
@@ -53,7 +60,7 @@ describe('workspace persistence', () => {
       labels: ['fern', 'amber'],
       dueDate: '2026-12-24',
     });
-    expect(loaded?.boards[0].lists[0].cards[0].checklist[0]).toMatchObject({
+    expect(loaded?.boards[0].lists[0].cards[0].checklists[0].items[0]).toMatchObject({
       text: 'Persist me',
       done: true,
     });
@@ -78,7 +85,7 @@ describe('workspace persistence', () => {
   it('snapshots state at call time, so later mutations do not change the saved value', async () => {
     const state = buildState();
     const saving = saveWorkspace(state);
-    const later = { ...state, settings: { displayName: 'Changed later' } };
+    const later = { ...state, settings: { ...state.settings, displayName: 'Changed later' } };
     await saving;
     expect((await loadWorkspace())?.settings.displayName).toBe('You');
     await saveWorkspace(later);
@@ -87,11 +94,68 @@ describe('workspace persistence', () => {
 
   it('validates stored shapes defensively', () => {
     expect(isValidState(null)).toBe(false);
-    expect(isValidState({ version: 2, boards: [], settings: { displayName: 'You' } })).toBe(false);
-    expect(isValidState({ version: 1, boards: 'nope', settings: { displayName: 'You' } })).toBe(
+    expect(isValidState({ version: 3, boards: [], settings: { displayName: 'You' } })).toBe(false);
+    expect(isValidState({ version: 2, boards: 'nope', settings: { displayName: 'You' } })).toBe(
       false,
     );
-    expect(isValidState({ version: 1, boards: [], settings: {} })).toBe(false);
+    expect(isValidState({ version: 2, boards: [], settings: {} })).toBe(false);
     expect(isValidState(buildState())).toBe(true);
+  });
+
+  it('migrates a version 1 workspace on load', async () => {
+    const legacy = {
+      version: 1,
+      boards: [
+        {
+          id: 'legacy-board',
+          title: 'Legacy board',
+          description: 'Old data',
+          background: 'sunset',
+          starred: true,
+          lists: [
+            {
+              id: 'legacy-list',
+              title: 'Backlog',
+              cards: [
+                {
+                  id: 'legacy-card',
+                  title: 'Old card',
+                  description: 'Old description',
+                  labels: ['coral', 'teal'],
+                  dueDate: '2026-12-20',
+                  checklist: [{ id: 'step-1', text: 'Old step', done: true }],
+                  comments: [
+                    { id: 'note-1', author: 'You', text: 'Old comment', createdAt: '2026-12-01T10:00:00.000Z' },
+                  ],
+                  createdAt: '2026-12-01T09:00:00.000Z',
+                },
+              ],
+            },
+          ],
+          createdAt: '2026-12-01T09:00:00.000Z',
+          updatedAt: '2026-12-02T09:00:00.000Z',
+        },
+      ],
+      settings: { displayName: 'Teck' },
+    };
+    // Write the legacy record directly through the same store.
+    await saveWorkspace(legacy as unknown as KandoState);
+    const loaded = await loadWorkspace();
+    expect(loaded?.version).toBe(2);
+    expect(loaded?.settings).toEqual({
+      displayName: 'Teck',
+      appearance: { theme: 'light', density: 'comfortable' },
+    });
+    const board = loaded!.boards[0];
+    expect(board.labels).toHaveLength(8);
+    expect(board.members).toEqual([]);
+    expect(board.view).toBe('board');
+    const card = board.lists[0].cards[0];
+    expect(card.labels).toEqual(['coral', 'teal']);
+    expect(card.checklists).toHaveLength(1);
+    expect(card.checklists[0].items[0]).toMatchObject({ text: 'Old step', done: true });
+    expect(card.comments[0]).toMatchObject({ text: 'Old comment', reactions: {} });
+    expect(card.activity.length).toBeGreaterThan(0);
+    expect(card.archived).toBe(false);
   });
 });

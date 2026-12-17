@@ -1,5 +1,7 @@
 export type DueState = 'overdue' | 'today' | 'upcoming';
 
+export type DueBadgeState = 'overdue' | 'soon' | 'done' | 'upcoming';
+
 function pad(value: number): string {
   return String(value).padStart(2, '0');
 }
@@ -36,6 +38,33 @@ export function getDueState(dueDate: string, now: Date = new Date()): DueState {
   const today = toISODate(now);
   if (dueDate < today) return 'overdue';
   if (dueDate === today) return 'today';
+  return 'upcoming';
+}
+
+/** Days from today to the given date. Negative means overdue. */
+export function daysUntil(dueDate: string, now: Date = new Date()): number | null {
+  const date = parseISODate(dueDate);
+  if (!date) return null;
+  const today = parseISODate(toISODate(now));
+  if (!today) return null;
+  return Math.round((date.getTime() - today.getTime()) / 86_400_000);
+}
+
+/**
+ * Badge state for a card due date:
+ * done (green), overdue (red), soon = today through next 3 days (amber).
+ */
+export function getDueBadgeState(
+  dueDate: string | null,
+  dueDone: boolean,
+  now: Date = new Date(),
+): DueBadgeState | null {
+  if (!dueDate) return null;
+  if (dueDone) return 'done';
+  const days = daysUntil(dueDate, now);
+  if (days === null) return null;
+  if (days < 0) return 'overdue';
+  if (days <= 3) return 'soon';
   return 'upcoming';
 }
 
@@ -98,4 +127,11 @@ export function formatFullTimestamp(iso: string): string {
     hour: 'numeric',
     minute: '2-digit',
   });
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

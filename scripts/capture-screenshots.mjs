@@ -1,5 +1,6 @@
 import { chromium } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 
 const BASE = process.env.KANDO_URL ?? 'http://127.0.0.1:5173';
 const OUT = 'screenshots';
@@ -53,22 +54,56 @@ async function openBoard(page, boardId = 'board-product-launch') {
   await settle(page);
 }
 
-// 1. Workspace home at 1440.
+// 1. Workspace home and templates gallery at 1440.
 {
   const { context, page } = await openPage({ width: 1440, height: 900 });
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Open board: Product launch' }).waitFor();
   await settle(page);
   await shot(page, 'home-1440.png', { fullPage: true });
+
+  await page.getByRole('button', { name: 'New from template' }).click();
+  const templates = page.getByRole('dialog', { name: 'Start from a ready board' });
+  await templates.waitFor();
+  await settle(page, 450);
+  await shot(page, 'templates-1440.png');
   await context.close();
 }
 
-// 2. Board at 1440, card detail top and activity.
+// 2. Board, list and calendar views at 1440.
 {
   const { context, page } = await openPage({ width: 1440, height: 900 });
   await openBoard(page);
   await shot(page, 'board-1440.png');
 
+  await page.getByRole('tab', { name: 'List view' }).click();
+  await page.getByRole('table').waitFor();
+  await settle(page);
+  await shot(page, 'list-view-1440.png');
+
+  await page.getByRole('tab', { name: 'Calendar view' }).click();
+  await page.getByRole('button', { name: 'Next month' }).waitFor();
+  await settle(page);
+  await shot(page, 'calendar-view-1440.png');
+  await context.close();
+}
+
+// 3. Filters with active chips at 1440.
+{
+  const { context, page } = await openPage({ width: 1440, height: 900 });
+  await openBoard(page);
+  await page.getByRole('textbox', { name: 'Filter cards by text' }).fill('onboarding');
+  await page.getByRole('combobox', { name: 'Filter by due date' }).selectOption({ label: 'Due soon (3 days)' });
+  await expectVisible(cardByTitle(page, 'Design the onboarding checklist'));
+  await settle(page);
+  await shot(page, 'filters-1440.png');
+  await context.close();
+}
+
+// 4. Card detail top and activity at 1440.
+{
+  const { context, page } = await openPage({ width: 1440, height: 900 });
+  await openBoard(page);
   await page.getByRole('button', { name: 'Open card: Design the onboarding checklist' }).click();
   const dialog = page.getByRole('dialog', { name: 'Card: Design the onboarding checklist' });
   await dialog.waitFor();
@@ -83,7 +118,100 @@ async function openBoard(page, boardId = 'board-product-launch') {
   await context.close();
 }
 
-// 3. Card drag state at 1440.
+// 5. Card with cover and attachments, plus the card front on the board.
+// A taller 1440-wide viewport keeps the cover sidebar and attachments in one frame.
+{
+  const { context, page } = await openPage({ width: 1440, height: 1200 });
+  await openBoard(page);
+  await page.getByRole('button', { name: 'Open card: Press kit illustrations' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Card: Press kit illustrations' });
+  await dialog.waitFor();
+
+  await dialog.getByRole('button', { name: 'Cover: Sunrise' }).click();
+  await dialog
+    .locator('input[aria-label="Upload cover image"]')
+    .setInputFiles('public/icons/icon-192.png');
+  await dialog.getByRole('img', { name: 'Current card cover' }).waitFor();
+
+  await dialog.locator('input[aria-label="Add attachment file"]').setInputFiles([
+    {
+      name: 'press-kit-cover.png',
+      mimeType: 'image/png',
+      buffer: readFileSync('public/icons/icon-192.png'),
+    },
+    { name: 'press-kit-brief.txt', mimeType: 'text/plain', buffer: Buffer.from('Kando press kit brief') },
+  ]);
+  const attachments = dialog.getByRole('list', { name: 'Attachments' });
+  await attachments.getByText('press-kit-brief.txt').waitFor();
+  await dialog.locator('.kando-scroll').evaluate((element) => {
+    element.scrollTo({ top: 190 });
+  });
+  await settle(page, 450);
+  await shot(page, 'card-cover-attachments-1440.png');
+
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await settle(page);
+  await shot(page, 'card-cover-front-1440.png');
+  await context.close();
+}
+
+// 6. Archive view with an archived card and list at 1440.
+{
+  const { context, page } = await openPage({ width: 1440, height: 900 });
+  await openBoard(page);
+  await page.getByRole('button', { name: 'Card actions for Press kit illustrations' }).click();
+  await page.getByRole('menuitem', { name: 'Archive card' }).click();
+  await page.getByRole('button', { name: 'List actions for Ready to ship' }).click();
+  await page.getByRole('menuitem', { name: 'Archive list' }).click();
+  await page.getByRole('tab', { name: 'Archive view' }).click();
+  await page.getByRole('heading', { name: 'Archive', exact: true }).waitFor();
+  await settle(page);
+  await shot(page, 'archive-1440.png');
+  await context.close();
+}
+
+// 7. Board settings (labels, members, background) and workspace settings/appearance.
+{
+  const { context, page } = await openPage({ width: 1440, height: 900 });
+  await openBoard(page);
+  await page.getByRole('button', { name: 'Board settings' }).click();
+  const boardSettings = page.getByRole('dialog', { name: 'Board settings' });
+  await boardSettings.waitFor();
+  await settle(page, 450);
+  await shot(page, 'board-settings-1440.png');
+  await page.keyboard.press('Escape');
+  await boardSettings.waitFor({ state: 'hidden' });
+
+  await page.getByRole('button', { name: /Open settings/ }).click();
+  const settings = page.getByRole('dialog', { name: 'Make Kando yours' });
+  await settings.waitFor();
+  await settle(page, 450);
+  await shot(page, 'settings-appearance-1440.png');
+  await context.close();
+}
+
+// 8. Inbox digest and command palette at 1440.
+{
+  const { context, page } = await openPage({ width: 1440, height: 900 });
+  await openBoard(page);
+  await page.getByRole('button', { name: /Open inbox and digest/ }).click();
+  const inbox = page.getByRole('dialog', { name: 'Inbox & digest' });
+  await inbox.waitFor();
+  await settle(page, 450);
+  await shot(page, 'inbox-digest-1440.png');
+  await page.keyboard.press('Escape');
+  await inbox.waitFor({ state: 'hidden' });
+
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await palette.waitFor();
+  await settle(page, 450);
+  await shot(page, 'command-palette-1440.png');
+  await context.close();
+}
+
+// 9. Card drag state at 1440.
 {
   const { context, page } = await openPage({ width: 1440, height: 900 });
   await openBoard(page);
@@ -98,8 +226,6 @@ async function openBoard(page, boardId = 'board-product-launch') {
   await page.mouse.move(startX, startY);
   await page.mouse.down();
   await page.mouse.move(startX - 10, startY + 8, { steps: 5 });
-  // Keep the pointer near the right side of the target list so the overlay
-  // (which keeps the grab offset from the card handle) stays fully in frame.
   await page.mouse.move(targetBox.x + targetBox.width - 24, targetBox.y + targetBox.height * 0.72, {
     steps: 16,
   });
@@ -113,7 +239,7 @@ async function openBoard(page, boardId = 'board-product-launch') {
   await context.close();
 }
 
-// 4. List drag state at 1440.
+// 10. List drag state at 1440.
 {
   const { context, page } = await openPage({ width: 1440, height: 900 });
   await openBoard(page);
@@ -138,20 +264,35 @@ async function openBoard(page, boardId = 'board-product-launch') {
   await context.close();
 }
 
-// 5. Board at 768.
+// 11. Tablet layout at 768: board and list view.
 {
   const { context, page } = await openPage({ width: 768, height: 1024 });
   await openBoard(page);
   await shot(page, 'board-768.png');
+  await page.getByRole('tab', { name: 'List view' }).click();
+  await page.getByRole('table').waitFor();
+  await settle(page);
+  await shot(page, 'list-view-768.png');
   await context.close();
 }
 
-// 6. Phone layout at 390: board, full-screen card modal, home.
+// 12. Phone layout at 390: board, list, calendar, card modal, templates, home.
 {
   const { context, page } = await openPage({ width: 390, height: 844 }, { mobile: true, dpr: 2 });
   await openBoard(page);
   await shot(page, 'board-390.png');
 
+  await page.getByRole('tab', { name: 'List view' }).click();
+  await page.locator('ul[aria-label^="All cards"]').waitFor();
+  await settle(page);
+  await shot(page, 'list-view-390.png');
+
+  await page.getByRole('tab', { name: 'Calendar view' }).click();
+  await page.getByRole('button', { name: 'Next month' }).waitFor();
+  await settle(page);
+  await shot(page, 'calendar-view-390.png');
+
+  await page.getByRole('tab', { name: 'Board view' }).click();
   await page.getByRole('button', { name: 'Open card: Design the onboarding checklist' }).click();
   const dialog = page.getByRole('dialog', { name: 'Card: Design the onboarding checklist' });
   await dialog.waitFor();
@@ -164,10 +305,16 @@ async function openBoard(page, boardId = 'board-product-launch') {
   await page.getByRole('button', { name: 'Open board: Product launch' }).waitFor();
   await settle(page);
   await shot(page, 'home-390.png', { fullPage: true });
+
+  await page.getByRole('button', { name: 'New from template' }).click();
+  const templates = page.getByRole('dialog', { name: 'Start from a ready board' });
+  await templates.waitFor();
+  await settle(page, 450);
+  await shot(page, 'templates-390.png');
   await context.close();
 }
 
-// 7. Empty workspace, empty board and empty search.
+// 13. Empty workspace, empty board and empty search.
 {
   const { context, page } = await openPage({ width: 1440, height: 900 });
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
@@ -215,4 +362,8 @@ if (errors.length > 0) {
   process.exitCode = 1;
 } else {
   console.log('All screenshots captured with no browser errors.');
+}
+
+async function expectVisible(locator) {
+  await locator.waitFor({ state: 'visible', timeout: 8000 });
 }

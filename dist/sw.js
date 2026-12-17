@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'kando-shell-v2';
+const SHELL_CACHE = 'kando-shell-v3';
 const MATCH_OPTIONS = { ignoreVary: true };
 
 self.addEventListener('install', () => {

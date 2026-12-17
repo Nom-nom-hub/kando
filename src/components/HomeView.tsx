@@ -1,10 +1,14 @@
 import { useRef, useState } from 'react';
 import {
+  Archive,
   ArrowUpRight,
   CalendarClock,
   Columns3,
+  Copy,
+  Download,
   Image as ImageIcon,
   LayoutGrid,
+  LayoutTemplate,
   Lock,
   PencilLine,
   Plus,
@@ -17,11 +21,14 @@ import {
 import type { Board, KandoState } from '../types';
 import { getBackground } from '../lib/backgrounds';
 import {
+  archiveBoard,
+  duplicateBoard,
   getBoardCardCount,
   renameBoard,
   toggleBoardStar,
 } from '../lib/boardState';
 import { toISODate } from '../lib/date';
+import { getArchivedCards, getArchivedLists } from '../lib/views';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { BoardArt, EmptyWorkspaceIllustration } from './Brand';
 import { EditableTitle, type EditableTitleHandle } from './EditableTitle';
@@ -30,10 +37,13 @@ interface HomeViewProps {
   workspace: KandoState;
   onOpenBoard: (boardId: string) => void;
   onNewBoard: () => void;
-  onUpdate: (updater: (state: KandoState) => KandoState) => void;
+  onNewFromTemplate: () => void;
+  onUpdate: (updater: (state: KandoState) => KandoState, label?: string) => void;
   onChangeCover: (board: Board) => void;
   onRequestDeleteBoard: (board: Board) => void;
   onRequestReset: () => void;
+  onOpenArchive: () => void;
+  onExportCsv: (board: Board) => void;
 }
 
 function pluralize(count: number, singular: string, plural?: string): string {
@@ -42,25 +52,30 @@ function pluralize(count: number, singular: string, plural?: string): string {
 
 interface BoardCardProps {
   board: Board;
+  displayName: string;
   onOpen: () => void;
-  onUpdate: (updater: (state: KandoState) => KandoState) => void;
+  onUpdate: HomeViewProps['onUpdate'];
   onChangeCover: () => void;
   onRequestDelete: () => void;
+  onExportCsv: () => void;
 }
 
 function BoardCard({
   board,
+  displayName,
   onOpen,
   onUpdate,
   onChangeCover,
   onRequestDelete,
+  onExportCsv,
 }: BoardCardProps) {
   const titleRef = useRef<EditableTitleHandle>(null);
   const background = getBackground(board.background);
   const cardCount = getBoardCardCount(board);
-  const listCount = board.lists.length;
+  const listCount = board.lists.filter((list) => !list.archived).length;
 
-  const toggleStar = () => onUpdate((state) => toggleBoardStar(state, board.id));
+  const toggleStar = () =>
+    onUpdate((state) => toggleBoardStar(state, board.id), board.starred ? 'Unstar board' : 'Star board');
 
   const actions: MenuAction[] = [
     {
@@ -74,15 +89,32 @@ function BoardCard({
       onSelect: onChangeCover,
     },
     {
+      label: 'Duplicate board',
+      icon: <Copy size={15} />,
+      onSelect: () =>
+        onUpdate((state) => duplicateBoard(state, board.id, displayName), 'Duplicate board'),
+    },
+    {
+      label: 'Export CSV',
+      icon: <Download size={15} />,
+      onSelect: onExportCsv,
+    },
+    {
       label: board.starred ? 'Unstar board' : 'Star board',
       icon: <Star size={15} fill={board.starred ? 'currentColor' : 'none'} />,
       onSelect: toggleStar,
     },
     {
+      label: 'Archive board',
+      icon: <Archive size={15} />,
+      separatorBefore: true,
+      onSelect: () =>
+        onUpdate((state) => archiveBoard(state, board.id, displayName), 'Archive board'),
+    },
+    {
       label: 'Delete board',
       icon: <Trash2 size={15} />,
       danger: true,
-      separatorBefore: true,
       onSelect: onRequestDelete,
     },
   ];
@@ -138,7 +170,7 @@ function BoardCard({
             ref={titleRef}
             as="h3"
             value={board.title}
-            onSave={(title) => onUpdate((state) => renameBoard(state, board.id, title))}
+            onSave={(title) => onUpdate((state) => renameBoard(state, board.id, title), 'Rename board')}
             ariaLabel={`board title: ${board.title}`}
             maxLength={80}
             className="font-display text-[22px] font-semibold leading-snug tracking-[-0.015em] text-ink"
@@ -178,36 +210,52 @@ export function HomeView({
   workspace,
   onOpenBoard,
   onNewBoard,
+  onNewFromTemplate,
   onUpdate,
   onChangeCover,
   onRequestDeleteBoard,
   onRequestReset,
+  onOpenArchive,
+  onExportCsv,
 }: HomeViewProps) {
   const [filter, setFilter] = useState<'all' | 'starred'>('all');
-  const { boards } = workspace;
+  const activeBoards = workspace.boards.filter((board) => !board.archived);
+  const archivedBoards = workspace.boards.filter((board) => board.archived);
+  const archivedItems = workspace.boards.reduce(
+    (total, board) =>
+      total +
+      (board.archived ? 0 : getArchivedCards(board).length + getArchivedLists(board).length),
+    0,
+  );
+  const archiveCount = archivedBoards.length + archivedItems;
 
-  const totalCards = boards.reduce((sum, board) => sum + getBoardCardCount(board), 0);
-  const starredCount = boards.filter((board) => board.starred).length;
+  const totalCards = activeBoards.reduce((sum, board) => sum + getBoardCardCount(board), 0);
+  const starredCount = activeBoards.filter((board) => board.starred).length;
   const today = toISODate(new Date());
   let dueSoon = 0;
   let stepsDone = 0;
   let stepsTotal = 0;
-  for (const board of boards) {
+  for (const board of activeBoards) {
     for (const list of board.lists) {
+      if (list.archived) continue;
       for (const card of list.cards) {
-        if (card.dueDate && card.dueDate <= today) dueSoon += 1;
-        for (const item of card.checklist) {
-          stepsTotal += 1;
-          if (item.done) stepsDone += 1;
+        if (card.archived) continue;
+        if (card.dueDate && !card.dueDone && card.dueDate <= today) dueSoon += 1;
+        for (const checklist of card.checklists) {
+          for (const item of checklist.items) {
+            stepsTotal += 1;
+            if (item.done) stepsDone += 1;
+          }
         }
       }
     }
   }
   const progressPercent = stepsTotal === 0 ? 0 : Math.round((stepsDone / stepsTotal) * 100);
-  const visibleBoards = filter === 'starred' ? boards.filter((board) => board.starred) : boards;
+  const visibleBoards =
+    filter === 'starred' ? activeBoards.filter((board) => board.starred) : activeBoards;
 
   const stats = [
-    { label: 'Boards', value: boards.length, icon: LayoutGrid },
+    { label: 'Boards', value: activeBoards.length, icon: LayoutGrid },
     { label: 'Cards', value: totalCards, icon: StickyNote },
     { label: 'Starred', value: starredCount, icon: Star },
     { label: 'Due or overdue', value: dueSoon, icon: CalendarClock },
@@ -248,6 +296,14 @@ export function HomeView({
                 <Plus size={18} aria-hidden="true" />
                 New board
               </button>
+              <button
+                type="button"
+                onClick={onNewFromTemplate}
+                className="inline-flex h-12 items-center gap-2 rounded-full border border-line-strong bg-surface/85 px-5 text-sm font-bold text-ink backdrop-blur-md transition hover:-translate-y-0.5 hover:bg-surface"
+              >
+                <LayoutTemplate size={17} aria-hidden="true" />
+                New from template
+              </button>
               <span className="inline-flex items-center gap-2 text-[12.5px] font-semibold text-muted">
                 <Lock size={14} aria-hidden="true" />
                 Saves automatically in this browser
@@ -256,7 +312,7 @@ export function HomeView({
           </div>
 
           <aside className="relative hidden lg:block" aria-label="Workspace overview">
-            <div className="relative rounded-[30px] border border-white/80 bg-white/60 p-5 shadow-[0_24px_60px_-28px_rgba(28,35,31,0.3)] backdrop-blur-xl">
+            <div className="relative rounded-[30px] border border-line bg-surface/70 p-5 shadow-lift backdrop-blur-xl">
               <div className="flex items-center justify-between gap-3">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-muted">
                   <Sparkles size={14} aria-hidden="true" className="text-ember-strong" />
@@ -270,10 +326,7 @@ export function HomeView({
 
               <div className="mt-4 grid grid-cols-2 gap-2.5">
                 {stats.map((stat) => (
-                  <div
-                    key={stat.label}
-                    className="rounded-[20px] border border-white/80 bg-white/75 p-3"
-                  >
+                  <div key={stat.label} className="rounded-[20px] border border-line bg-paper/80 p-3">
                     <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] text-muted">
                       <stat.icon size={13} aria-hidden="true" />
                       {stat.label}
@@ -319,8 +372,8 @@ export function HomeView({
               <h2 className="font-display text-[30px] font-semibold tracking-[-0.025em] text-ink sm:text-[34px]">
                 Your boards
               </h2>
-              <span className="rounded-full border border-ink/10 bg-white/60 px-2.5 py-0.5 text-[12px] font-bold text-ink-soft">
-                {boards.length}
+              <span className="rounded-full border border-line bg-surface/70 px-2.5 py-0.5 text-[12px] font-bold text-ink-soft">
+                {activeBoards.length}
               </span>
             </div>
             <p className="mt-1 text-sm text-muted">
@@ -328,59 +381,75 @@ export function HomeView({
             </p>
           </div>
 
-          {boards.length > 0 ? (
-            <div
-              className="flex items-center gap-1 rounded-full border border-ink/10 bg-white/60 p-1"
-              role="group"
-              aria-label="Filter boards"
+          <div className="flex flex-wrap items-center gap-2">
+            {activeBoards.length > 0 ? (
+              <div
+                className="flex items-center gap-1 rounded-full border border-line bg-surface/70 p-1"
+                role="group"
+                aria-label="Filter boards"
+              >
+                <button
+                  type="button"
+                  aria-pressed={filter === 'all'}
+                  onClick={() => setFilter('all')}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-bold transition ${
+                    filter === 'all'
+                      ? 'bg-ink text-paper shadow-sm'
+                      : 'text-ink-soft hover:bg-surface hover:text-ink'
+                  }`}
+                >
+                  All boards
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={filter === 'starred'}
+                  onClick={() => setFilter('starred')}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-bold transition ${
+                    filter === 'starred'
+                      ? 'bg-ink text-paper shadow-sm'
+                      : 'text-ink-soft hover:bg-surface hover:text-ink'
+                  }`}
+                >
+                  <Star size={13} aria-hidden="true" />
+                  Starred
+                  {starredCount > 0 ? (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none ${
+                        filter === 'starred' ? 'bg-white/15' : 'bg-ink/[0.07]'
+                      }`}
+                    >
+                      {starredCount}
+                    </span>
+                  ) : null}
+                </button>
+              </div>
+            ) : null}
+            <button
+              type="button"
+              onClick={onOpenArchive}
+              aria-label="Open archive"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line bg-surface/70 px-3.5 text-[12.5px] font-bold text-ink-soft transition hover:bg-surface hover:text-ink"
             >
-              <button
-                type="button"
-                aria-pressed={filter === 'all'}
-                onClick={() => setFilter('all')}
-                className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-bold transition ${
-                  filter === 'all'
-                    ? 'bg-ink text-paper shadow-sm'
-                    : 'text-ink-soft hover:bg-white hover:text-ink'
-                }`}
-              >
-                All boards
-              </button>
-              <button
-                type="button"
-                aria-pressed={filter === 'starred'}
-                onClick={() => setFilter('starred')}
-                className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-bold transition ${
-                  filter === 'starred'
-                    ? 'bg-ink text-paper shadow-sm'
-                    : 'text-ink-soft hover:bg-white hover:text-ink'
-                }`}
-              >
-                <Star size={13} aria-hidden="true" />
-                Starred
-                {starredCount > 0 ? (
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none ${
-                      filter === 'starred' ? 'bg-white/15' : 'bg-ink/[0.07]'
-                    }`}
-                  >
-                    {starredCount}
-                  </span>
-                ) : null}
-              </button>
-            </div>
-          ) : null}
+              <Archive size={14} aria-hidden="true" />
+              Archive
+              {archiveCount > 0 ? (
+                <span className="rounded-full bg-ink/[0.08] px-1.5 text-[10px] leading-4 text-ink-soft">
+                  {archiveCount}
+                </span>
+              ) : null}
+            </button>
+          </div>
         </div>
 
-        {boards.length === 0 ? (
-          <div className="mt-7 rounded-[32px] border border-white/80 bg-white/55 px-5 py-9 text-center shadow-[0_22px_60px_-34px_rgba(28,35,31,0.32)] sm:px-10 sm:py-12">
+        {activeBoards.length === 0 ? (
+          <div className="mt-7 rounded-[32px] border border-line bg-surface/70 px-5 py-9 text-center shadow-card sm:px-10 sm:py-12">
             <EmptyWorkspaceIllustration className="mx-auto w-full max-w-[340px]" />
             <h3 className="mt-5 font-display text-[30px] font-semibold tracking-[-0.025em] text-ink sm:text-[34px]">
               A clear desk starts here.
             </h3>
             <p className="mx-auto mt-2 max-w-[440px] text-sm leading-relaxed text-ink-soft">
-              Create your first board and shape it around the way you work. Or bring back the
-              sample boards if you would like to look around first.
+              Create your first board and shape it around the way you work. Or start from a ready
+              template, or bring back the sample boards.
             </p>
             <div className="mt-6 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
               <button
@@ -393,8 +462,16 @@ export function HomeView({
               </button>
               <button
                 type="button"
+                onClick={onNewFromTemplate}
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border border-line-strong bg-surface px-6 text-sm font-semibold text-ink transition hover:bg-canvas sm:w-auto"
+              >
+                <LayoutTemplate size={16} aria-hidden="true" />
+                New from template
+              </button>
+              <button
+                type="button"
                 onClick={onRequestReset}
-                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border border-line-strong bg-white px-6 text-sm font-semibold text-ink transition hover:bg-canvas sm:w-auto"
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border border-line-strong bg-surface px-6 text-sm font-semibold text-ink transition hover:bg-canvas sm:w-auto"
               >
                 <RotateCcw size={16} aria-hidden="true" />
                 Restore sample boards
@@ -402,8 +479,8 @@ export function HomeView({
             </div>
           </div>
         ) : visibleBoards.length === 0 ? (
-          <div className="mt-7 rounded-[30px] border border-dashed border-ink/15 bg-white/40 px-6 py-12 text-center">
-            <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-white text-ember-strong shadow-card">
+          <div className="mt-7 rounded-[30px] border border-dashed border-ink/15 bg-surface/50 px-6 py-12 text-center">
+            <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-surface text-ember-strong shadow-card">
               <Star size={24} aria-hidden="true" />
             </div>
             <h3 className="mt-4 font-display text-[26px] font-semibold tracking-[-0.02em] text-ink">
@@ -426,10 +503,12 @@ export function HomeView({
               <BoardCard
                 key={board.id}
                 board={board}
+                displayName={workspace.settings.displayName}
                 onOpen={() => onOpenBoard(board.id)}
                 onUpdate={onUpdate}
                 onChangeCover={() => onChangeCover(board)}
                 onRequestDelete={() => onRequestDeleteBoard(board)}
+                onExportCsv={() => onExportCsv(board)}
               />
             ))}
           </div>
@@ -452,7 +531,7 @@ export function HomeView({
               <RotateCcw size={13} aria-hidden="true" />
               Reset sample data
             </button>
-            <span className="font-semibold text-muted">Kando · v1.0</span>
+            <span className="font-semibold text-muted">Kando · v2.0</span>
           </div>
         </div>
       </footer>

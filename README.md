@@ -15,7 +15,7 @@ npm run dev
 
 The first open seeds three sample boards: **Product launch**, **Studio ops**, and **Reading shelf**. Use **Reset sample data** in the footer or Settings to restore them at any time.
 
-## Production build and offline use
+## Production build, install and offline use
 
 ```bash
 npm run build
@@ -24,20 +24,22 @@ npm run preview
 
 - `npm run build` runs the TypeScript check and writes the production bundle to `dist/`.
 - `npm run preview` serves the build at http://localhost:4173 (port `4173`).
-- Offline support is enabled in the production build only. After the first online load finishes, a service worker caches the app shell, styles, scripts, and fonts. Reloads and navigation then work without a network connection.
+- Offline support is enabled in the production build only. After the first online load finishes, a service worker (`public/sw.js`, cache `kando-shell-v3`) caches the app shell, styles, scripts, fonts, manifest, and icons. Reloads and navigation then work without a network connection.
+- The production build is an installable web app: `public/manifest.webmanifest` sets the name **Kando**, standalone display, theme colour `#1C231F`, and 192/512/maskable icons. Use the browser's Install app action after loading the preview or a deployed build.
 - The dev server (`npm run dev`) does not register the service worker.
 
 ## Tests and checks
 
 ```bash
 npm run typecheck   # TypeScript, no emit
-npm test            # Vitest: board/card state logic and IndexedDB persistence
-npm run test:e2e    # Playwright: two end-to-end browser flows
+npm test            # Vitest: state logic, feature helpers, IndexedDB persistence
+npm run test:e2e    # Playwright: 7 end-to-end browser flows
 ```
 
-- Unit tests cover board, list, and card creation; moving and reordering; checklist items; comments; labels; due dates; search; undo snapshots; and IndexedDB save/load.
+- Vitest covers board/list/card operations, moving and reordering, checklists, comments and reactions, labels, members, due dates, filters, view helpers, archive/restore, duplicate/move, undo/redo history, Markdown sanitising, CSV export, digest selection, backup import/merge, migration, cross-tab sync helpers, and IndexedDB save/load.
 - Playwright needs Chromium: `npx playwright install chromium`. The config starts the dev server automatically on port `5173` if it is not already running.
-- The end-to-end flows cover creating a board, adding lists and cards, dragging cards across lists and within a list, moving a card with the menu, editing the card, reloading to confirm persistence, plus home actions, search jump, undo, settings, and reset.
+- End-to-end flows cover the original board/card/drag/edit/reload path and home actions, plus templates, Board/List/Calendar views, filters, covers, attachments, members, archive/restore, undo/redo, command palette, quick capture, inbox digest, appearance, board settings, JSON backup export/import, CSV export, cross-tab sync, and 390/768 responsive layouts.
+- Offline reload and the manifest/icons were verified against `npm run preview` with the browser set offline after the first load.
 
 ## Screenshots
 
@@ -46,20 +48,35 @@ Real captures from the running app are in [`screenshots/`](screenshots):
 | File | What it shows |
 | --- | --- |
 | `home-1440.png` | Workspace home at 1440 wide |
+| `templates-1440.png` | Templates gallery with six ready boards |
 | `board-1440.png` | Board view at 1440 wide |
-| `card-detail-1440.png` | Card modal: title, labels, due date, description, checklist |
-| `card-detail-activity-1440.png` | Card modal scrolled to the activity and comments |
+| `list-view-1440.png` | List view table with title, list, labels, members, due date |
+| `calendar-view-1440.png` | Calendar month grid with cards on due dates |
+| `filters-1440.png` | Active text and due-date filters with chips and Clear all |
+| `card-detail-1440.png` | Card modal: title, labels, members, dates, description, checklists |
+| `card-detail-activity-1440.png` | Card modal scrolled to comments and activity |
+| `card-cover-attachments-1440.png` | Card detail with uploaded cover, image thumbnail, file attachment and activity |
+| `card-cover-front-1440.png` | Card front with image cover, attachment badge and labels |
+| `archive-1440.png` | Archive view with an archived list and restore / delete forever |
+| `board-settings-1440.png` | Board settings: details, labels, members, background |
+| `settings-appearance-1440.png` | Workspace settings: theme, density, backup and restore |
+| `inbox-digest-1440.png` | Inbox and digest panel across boards |
+| `command-palette-1440.png` | Command palette |
 | `drag-card-1440.png` | Card drag state with overlay and highlighted target list |
 | `drag-list-1440.png` | List drag state with overlay |
 | `board-768.png` | Board at 768 wide |
+| `list-view-768.png` | List view at 768 wide |
 | `board-390.png` | Board at 390 wide (lists scroll sideways) |
+| `list-view-390.png` | Phone list view |
+| `calendar-view-390.png` | Phone calendar view (scrolls inside the calendar) |
 | `card-detail-390.png` | Full-screen card modal at 390 wide |
 | `home-390.png` | Home at 390 wide |
+| `templates-390.png` | Templates gallery at 390 wide |
 | `empty-home-1440.png` | Empty workspace state |
 | `empty-board-1440.png` | Empty board state |
 | `search-empty-1440.png` | Search with no matches |
 
-Regenerate them with the dev server running:
+Regenerate them with a server running:
 
 ```bash
 npm run screenshots
@@ -69,22 +86,67 @@ Set `KANDO_URL` to capture from another URL, for example `KANDO_URL=http://127.0
 
 ## Using Kando
 
-- **Workspace home**: create a board, rename it inline, change its cover from 8 presets, star or unstar it, and delete it with confirmation. Filter boards by All or Starred.
-- **Board**: add, rename, reorder, and delete lists. Add, rename, reorder, move, and delete cards. Drag cards inside a list or between lists, and drag lists to reorder them.
-- **Keyboard moves**: every card menu has Move up, Move down, Move left, and Move right. Every list menu has Move list left and Move list right. Drag handles also support keyboard drag with Space, arrow keys, and Space to drop.
-- **Card detail**: edit the title, description, labels (8 fixed colours, multiple per card), due date, checklist, and comments. Comments use the local display name from Settings (default “You”).
-- **Card front**: shows label chips, due badge (with overdue styling), checklist progress, comment count, and a description marker.
+### Boards and templates
+- **Workspace home**: create a board, start from one of six templates (**Kanban**, **Sprint**, **Weekly planner**, **Content calendar**, **Job hunt**, **Trip plan**), rename it inline, change its cover from 12 backgrounds (11 gradients plus a linen texture), star or unstar it, duplicate it, export it as CSV, archive it, or delete it with confirmation. Filter boards by All or Starred.
+- **Board**: add, rename, reorder, duplicate, archive, and delete lists. Add, rename, reorder, move, duplicate, archive, and delete cards. Drag cards inside a list or between lists, and drag lists to reorder them. Keyboard moves are in every card and list menu, and drag handles support keyboard drag with Space, arrow keys, and Space to drop.
+- **Board views**: switch between **Board**, **List** (table of all cards with title, list, labels, members, due date), **Calendar** (month grid placing cards on their due date), and **Archive**. The chosen view is saved per board.
+- **Board settings**: edit the board title and description, manage labels (create, rename, recolour, delete; the 8 default labels are the starting set), manage members (name, colour, initials avatar), and pick the board background. Deleting a label removes it from every card on that board.
+
+### Cards
+- **Card detail**: edit the title, Markdown description, labels, members, start date, due date, due-done tick, multiple checklists, attachments, comments, cover, and activity.
+- **Markdown descriptions**: bold, italic, headings, bullet and numbered lists, links, inline code, and fenced code blocks. Rendered preview is shown by default with an Edit/Preview toggle. Raw HTML is escaped and only http, https, mailto, and relative links are allowed.
+- **Covers**: no cover, a colour or gradient strip, or an uploaded image. Cover settings live in card detail; the card front shows the strip or image.
+- **Attachments**: add files from the device (up to 10 MB each). Images show a thumbnail preview; other files show name, size, and a download link. Attachments can be deleted. Files are stored locally in IndexedDB as data URLs.
+- **Checklists**: add, rename, and delete several checklists per card; add, tick, rename, reorder, and delete items; copy items from another checklist on the board as a template. The card front shows total checklist progress.
+- **Members**: a local people list per board with name, colour, and initials avatar. Add members from board settings or card detail, assign one or more to a card, and see avatars on the card front.
+- **Due dates**: optional start date, optional due date, and a done tick. Badges show overdue in red, due soon (next 3 days) in amber, and done in green. The filter bar has a **Due this week** option.
+- **Comments**: edit and delete your own comments, and toggle six emoji reactions (👍 🎉 ❤️ 😄 🤔 👀) with counts.
+- **Activity**: every meaningful change is logged with author name and readable time, newest first, in card detail.
+- **Copy and move**: duplicate a card, list, or board; move a card to another board and list. Duplicates get fresh ids and keep labels, checklists, due dates, and descriptions.
+
+### Find, filter and capture
+- **Filters**: filter the current board by text, labels, members, and due date (overdue, due soon, due this week, no date). Active filters show as chips with one-click **Clear all**.
 - **Search**: the header search box filters cards by title and description. On the home page it searches every board; on a board it searches that board. Pick a result to jump to the card and highlight it.
-- **Undo**: deleting a card or list shows a toast with Undo for 8 seconds. Deleting a board and resetting sample data use confirmation dialogs.
-- **Editing**: double-click a title, or focus it and press Enter, to edit. Press Enter to save and Escape to cancel. Escape closes modals and menus.
-- **Settings**: change the local display name and reset sample data.
+- **Quick capture**: press `Q` or use the header button to type a card title, pick a board and list, and land the card there.
+- **Inbox and digest**: the header inbox button lists cards assigned to the current user, overdue cards, and cards due in the next 3 days across all boards. Each item jumps to the card.
+- **Archive**: archive a card, a list (with its cards), or a board. The board Archive view and the workspace archive dialog show archived items with Restore and Delete forever (with confirmation). Archived items do not show on the board.
 
-## Data and privacy
+### Editing, history and appearance
+- **Undo and redo**: every edit is undoable and redoable from the toolbar buttons, `Ctrl/Cmd+Z`, and `Ctrl/Cmd+Shift+Z` (or `Ctrl+Y`). The toolbar shows a short label of what will be undone or redone. Deleting, archiving, clearing, and similar actions also show a toast with Undo.
+- **Command palette**: `Ctrl/Cmd+K` opens a searchable menu for creating cards, lists, and boards, switching boards, switching views, opening settings, toggling theme and density, exporting, and more.
+- **Appearance**: Light, Dark, or System theme; comfortable or compact density; 12 board backgrounds including gradients and a linen texture. Choices persist per workspace.
+- **Cross-tab sync**: open tabs stay live through `BroadcastChannel` (`kando-sync`) and storage events. Newer data wins by `updatedAt`, so an older tab does not overwrite newer changes.
+- **Backup**: export the whole workspace as JSON, import it back with **Merge** or **Replace** (with confirmation), and export one board's cards as a CSV file that opens in a spreadsheet.
 
-- Everything is stored in IndexedDB database `kando-local` (object store `workspace`).
-- Every change saves automatically. Writes are queued so an older save cannot overwrite a newer one.
+### Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| `Ctrl/Cmd+K` | Open the command palette |
+| `?` | Open the shortcut sheet |
+| `Q` | Quick capture a card to any board and list |
+| `N` | New card in the focused list |
+| `L` | New list on the current board |
+| `/` | Focus the card search box |
+| `1` / `2` / `3` / `4` | Switch to Board / List / Calendar / Archive view |
+| `Ctrl/Cmd+Z` | Undo |
+| `Ctrl/Cmd+Shift+Z` or `Ctrl+Y` | Redo |
+| `Esc` | Close a modal or menu, or cancel an edit |
+| `Enter` | Save a title, or open the focused card |
+| `Space` | Pick up or drop a card or list with the keyboard |
+
+Shortcuts do not fire while typing in a field or while a modal is open. Double-click a title, or focus it and press Enter, to edit; Enter saves and Escape cancels.
+
+## Data, privacy and limits
+
+- Everything is stored in IndexedDB database `kando-local` (object store `workspace`). Every change saves automatically, and writes are queued so an older save cannot overwrite a newer one.
+- Saved workspaces from the first version migrate automatically to state version 2: the old single checklist becomes the first checklist, the 8 default labels and a local member list are added, appearance defaults are filled in, and activity is seeded. Old boards still load.
 - Nothing is sent to a server. There are no analytics, accounts, or network calls at runtime.
-- Clearing site data for the app removes your boards. There is no export or import yet.
+- Attachments and uploaded covers are stored as data URLs in IndexedDB. Each file is capped at 10 MB; total workspace size is limited by the browser's storage quota.
+- Clearing site data for the app removes your boards. Export a JSON backup first if you want a copy.
+- Single user only. There is no login, sharing, or sync between devices; cross-tab sync works only between tabs in the same browser profile.
+- Offline support and install apply to the production build after the first online load. The dev server does not register the service worker.
+- Tested in Chromium. Other modern browsers should work but were not verified.
 
 ## Tech stack
 
@@ -99,27 +161,43 @@ Set `KANDO_URL` to capture from another URL, for example `KANDO_URL=http://127.0
 
 ```
 src/
-  App.tsx                 App shell, routing, load/save, dialogs, undo toasts
-  components/             Home, board, lists, cards, card modal, dialogs, header
+  App.tsx                 App shell, routing, load/save, history, sync, shortcuts, dialogs
+  components/             Home, board views, lists, cards, card modal, dialogs, header
   lib/
     boardState.ts         Pure immutable state functions
-    boardState.test.ts    State logic tests
-    storage.ts            IndexedDB wrapper and write queue
+    boardState.test.ts    Core state logic tests
+    features.test.ts      Feature logic tests (filters, views, archive, undo, markdown, CSV, digest)
+    storage.ts            IndexedDB wrapper, write queue and migration entry
     storage.test.ts       Persistence tests
+    migration.ts          v1 → v2 workspace migration and normalisation
+    history.ts            Undo/redo stack helpers
+    filters.ts            Board filter matching and chips
+    views.ts              List, calendar and archive helpers
+    digest.ts             Inbox and overdue digest selection
+    markdown.ts           Safe Markdown renderer
+    csv.ts                Board CSV export
+    backup.ts             JSON backup export, validation, merge and replace
+    templates.ts          Six ready board templates
+    sync.ts               Cross-tab sync helpers
+    attachments.ts        File validation, size cap and data URL reader
     search.ts             Card search
     sampleData.ts         First-run sample workspace
-    backgrounds.ts        Cover presets and SVG art
-    labels.ts             Fixed label palette
+    backgrounds.ts        Board backgrounds and card cover presets
+    labels.ts             Label palette and styles
     date.ts               Due-date and timestamp formatting
     offline.ts            Service worker registration and shell caching
-  index.css               Theme tokens, base styles, animations
+  index.css               Theme tokens, dark mode, compact density, Markdown styles
 public/
   sw.js                   Offline shell service worker
+  manifest.webmanifest    Installable app manifest
+  icons/                  App icons (192, 512, maskable 512)
   favicon.svg             Kando mark
 e2e/
-  kando.spec.ts           Playwright end-to-end flows
+  kando.spec.ts           Core Playwright flows
+  features.spec.ts        New feature, sync and responsive Playwright flows
 scripts/
   capture-screenshots.mjs Screenshot capture script
+  generate-icons.mjs      App icon generator
 screenshots/              Captured app screenshots
 ```
 

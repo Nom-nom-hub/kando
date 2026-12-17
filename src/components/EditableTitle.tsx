@@ -129,7 +129,7 @@ export const EditableTitle = forwardRef<EditableTitleHandle, EditableTitleProps>
                 cancel();
               }
             }}
-            className={`w-full min-w-0 rounded-md bg-white/95 px-1.5 py-0.5 -mx-1.5 text-inherit shadow-[inset_0_0_0_1.5px_var(--color-ember-strong)] outline-none ${inputClassName}`}
+            className={`w-full min-w-0 rounded-md bg-surface px-1.5 py-0.5 -mx-1.5 text-inherit shadow-[inset_0_0_0_1.5px_var(--color-ember-strong)] outline-none ${inputClassName}`}
           />
         </Tag>
       );

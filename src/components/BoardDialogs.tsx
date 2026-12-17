@@ -131,7 +131,7 @@ export function CreateBoardDialog({
               maxLength={80}
               placeholder="e.g. Website refresh"
               autoComplete="off"
-              className="mt-1.5 h-12 w-full rounded-2xl border border-line bg-white px-4 text-[15px] font-semibold text-ink transition placeholder:font-medium focus:border-ember-strong"
+              className="mt-1.5 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-[15px] font-semibold text-ink transition placeholder:font-medium focus:border-ember-strong"
             />
           </label>
 
@@ -146,7 +146,7 @@ export function CreateBoardDialog({
               rows={2}
               maxLength={160}
               placeholder="What is this board for?"
-              className="mt-1.5 w-full resize-none rounded-2xl border border-line bg-white px-4 py-3 text-sm leading-relaxed text-ink transition placeholder:text-muted focus:border-ember-strong"
+              className="mt-1.5 w-full resize-none rounded-2xl border border-line bg-surface px-4 py-3 text-sm leading-relaxed text-ink transition placeholder:text-muted focus:border-ember-strong"
             />
           </label>
 
@@ -164,7 +164,7 @@ export function CreateBoardDialog({
           <button
             type="button"
             onClick={onClose}
-            className="h-11 rounded-full border border-line-strong bg-white px-5 text-sm font-semibold text-ink transition hover:bg-canvas"
+            className="h-11 rounded-full border border-line-strong bg-surface px-5 text-sm font-semibold text-ink transition hover:bg-canvas"
           >
             Cancel
           </button>
@@ -246,7 +246,7 @@ export function CoverPickerDialog({ board, onClose, onApply }: CoverPickerDialog
           <button
             type="button"
             onClick={onClose}
-            className="h-11 rounded-full border border-line-strong bg-white px-5 text-sm font-semibold text-ink transition hover:bg-canvas"
+            className="h-11 rounded-full border border-line-strong bg-surface px-5 text-sm font-semibold text-ink transition hover:bg-canvas"
           >
             Cancel
           </button>

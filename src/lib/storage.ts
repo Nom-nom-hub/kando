@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { KandoState } from '../types';
+import { migrateState } from './migration';
 
 const DB_NAME = 'kando-local';
 const DB_VERSION = 1;
@@ -9,7 +10,7 @@ const STORAGE_KEY = 'state';
 interface KandoDB extends DBSchema {
   workspace: {
     key: string;
-    value: KandoState;
+    value: unknown;
   };
 }
 
@@ -32,28 +33,17 @@ function getDb(): Promise<IDBPDatabase<KandoDB>> {
   return dbPromise;
 }
 
-/** Lightweight shape guard so corrupt or old records never crash the app. */
-export function isValidState(value: unknown): value is KandoState {
-  if (!value || typeof value !== 'object') return false;
-  const candidate = value as Partial<KandoState>;
-  if (candidate.version !== 1) return false;
-  if (!Array.isArray(candidate.boards)) return false;
-  if (!candidate.settings || typeof candidate.settings.displayName !== 'string') return false;
-  return candidate.boards.every(
-    (board) =>
-      Boolean(board) &&
-      typeof board.id === 'string' &&
-      typeof board.title === 'string' &&
-      Array.isArray(board.lists),
-  );
-}
+export { isValidState } from './migration';
 
-/** Loads the saved workspace, or null on first run or when nothing valid is stored. */
+/**
+ * Loads the saved workspace, or null on first run or when nothing valid is
+ * stored. Version 1 workspaces are migrated to the current shape in memory.
+ */
 export async function loadWorkspace(): Promise<KandoState | null> {
   await writeQueue.catch(() => undefined);
   const db = await getDb();
   const stored: unknown = await db.get(STORE_NAME, STORAGE_KEY);
-  return isValidState(stored) ? stored : null;
+  return migrateState(stored);
 }
 
 /**

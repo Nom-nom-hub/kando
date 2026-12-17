@@ -23,6 +23,33 @@
   --shadow-modal: 0 30px 80px -20px rgba(10, 16, 13, 0.45), 0 8px 24px rgba(10, 16, 13, 0.18);
 }
 
+:root {
+  --scroll-thumb: rgba(28, 35, 31, 0.26);
+  --scroll-thumb-soft: rgba(28, 35, 31, 0.16);
+}
+
+html[data-theme="dark"] {
+  --color-canvas: #111613;
+  --color-paper: #19201c;
+  --color-surface: #1e2621;
+  --color-ink: #f2efe7;
+  --color-ink-soft: #cbd2cc;
+  --color-muted: #98a39c;
+  --color-line: #2c3731;
+  --color-line-strong: #3e4b43;
+  --color-ember: #e87a55;
+  --color-ember-strong: #dd7048;
+  --color-ember-soft: #3a241c;
+  --color-fern: #74c7a4;
+  --color-fern-soft: #1d3a2f;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 22px -8px rgba(0, 0, 0, 0.45);
+  --shadow-lift: 0 2px 6px rgba(0, 0, 0, 0.35), 0 22px 44px -14px rgba(0, 0, 0, 0.6);
+  --shadow-modal: 0 30px 80px -20px rgba(0, 0, 0, 0.7), 0 8px 24px rgba(0, 0, 0, 0.4);
+  --scroll-thumb: rgba(255, 255, 255, 0.24);
+  --scroll-thumb-soft: rgba(255, 255, 255, 0.15);
+  color-scheme: dark;
+}
+
 @layer base {
   *,
   *::before,
@@ -70,13 +97,13 @@
   }
 
   ::selection {
-    background: #f2c7b6;
-    color: #1c231f;
+    background: var(--color-ember-soft);
+    color: var(--color-ink);
   }
 
   input::placeholder,
   textarea::placeholder {
-    color: #68726c;
+    color: var(--color-muted);
     opacity: 1;
   }
 }
@@ -163,7 +190,7 @@
 
 .board-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(28, 35, 31, 0.28) transparent;
+  scrollbar-color: var(--scroll-thumb) transparent;
 }
 
 .board-scroll::-webkit-scrollbar {
@@ -175,7 +202,7 @@
 }
 
 .board-scroll::-webkit-scrollbar-thumb {
-  background: rgba(28, 35, 31, 0.26);
+  background: var(--scroll-thumb);
   border: 3px solid transparent;
   border-radius: 999px;
   background-clip: padding-box;
@@ -183,15 +210,16 @@
 
 .kando-scroll {
   scrollbar-width: thin;
-  scrollbar-color: rgba(28, 35, 31, 0.18) transparent;
+  scrollbar-color: var(--scroll-thumb-soft) transparent;
 }
 
 .kando-scroll::-webkit-scrollbar {
   width: 8px;
+  height: 8px;
 }
 
 .kando-scroll::-webkit-scrollbar-thumb {
-  background: rgba(28, 35, 31, 0.16);
+  background: var(--scroll-thumb-soft);
   border: 2px solid transparent;
   border-radius: 999px;
   background-clip: padding-box;
@@ -210,6 +238,10 @@
     border-color: rgba(28, 35, 31, 0.14);
     box-shadow: var(--shadow-lift);
   }
+}
+
+html[data-theme="dark"] .kando-card:hover {
+  border-color: rgba(255, 255, 255, 0.16);
 }
 
 .kando-card.is-dragging {
@@ -255,13 +287,195 @@
   background-size: 18px 18px;
 }
 
+html[data-theme="dark"] .hero-grain {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+}
+
 .date-input {
-  color-scheme: light;
+  color-scheme: inherit;
 }
 
 .date-input::-webkit-calendar-picker-indicator {
   cursor: pointer;
   opacity: 0.65;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Compact density                                                             */
+/* -------------------------------------------------------------------------- */
+
+html[data-density="compact"] .kando-card {
+  border-radius: 13px;
+}
+
+html[data-density="compact"] .kando-card-body {
+  padding-top: 0.4rem;
+  padding-bottom: 0.55rem;
+}
+
+html[data-density="compact"] .kando-card-title {
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+html[data-density="compact"] .kando-card-list {
+  padding-top: 0.15rem;
+  padding-bottom: 0.35rem;
+}
+
+html[data-density="compact"] .kando-card-list > * + * {
+  margin-top: 0.4rem;
+}
+
+html[data-density="compact"] .kando-list-header {
+  padding-top: 0.55rem;
+  padding-bottom: 0.1rem;
+}
+
+html[data-density="compact"] .kando-list-footer {
+  padding-bottom: 0.55rem;
+}
+
+html[data-density="compact"] .board-scroll {
+  gap: 0.75rem;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Markdown descriptions                                                       */
+/* -------------------------------------------------------------------------- */
+
+.kando-markdown {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--color-ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.kando-markdown > *:first-child {
+  margin-top: 0;
+}
+
+.kando-markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+.kando-markdown p {
+  margin: 0.55em 0;
+}
+
+.kando-markdown h1,
+.kando-markdown h2,
+.kando-markdown h3,
+.kando-markdown h4,
+.kando-markdown h5,
+.kando-markdown h6 {
+  margin: 0.9em 0 0.35em;
+  font-family: var(--font-display);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  color: var(--color-ink);
+}
+
+.kando-markdown h1 {
+  font-size: 1.55em;
+}
+
+.kando-markdown h2 {
+  font-size: 1.35em;
+}
+
+.kando-markdown h3 {
+  font-size: 1.18em;
+}
+
+.kando-markdown h4,
+.kando-markdown h5,
+.kando-markdown h6 {
+  font-size: 1.05em;
+}
+
+.kando-markdown strong {
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.kando-markdown em {
+  font-style: italic;
+}
+
+.kando-markdown a {
+  color: var(--color-ember-strong);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.kando-markdown ul,
+.kando-markdown ol {
+  margin: 0.5em 0;
+  padding-left: 1.35em;
+}
+
+.kando-markdown ul {
+  list-style: disc;
+}
+
+.kando-markdown ol {
+  list-style: decimal;
+}
+
+.kando-markdown li {
+  margin: 0.2em 0;
+}
+
+.kando-markdown li::marker {
+  color: var(--color-muted);
+}
+
+.kando-markdown code {
+  padding: 0.1em 0.35em;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.kando-markdown pre {
+  margin: 0.7em 0;
+  padding: 0.85em 1em;
+  overflow-x: auto;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: #1c231f;
+  color: #f4f1ea;
+}
+
+html[data-theme="dark"] .kando-markdown pre {
+  background: #0d1210;
+}
+
+.kando-markdown pre code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 0.86em;
+}
+
+.kando-markdown blockquote {
+  margin: 0.7em 0;
+  padding: 0.35em 0 0.35em 0.9em;
+  border-left: 3px solid var(--color-ember);
+  color: var(--color-muted);
+  font-style: italic;
+}
+
+.kando-markdown hr {
+  margin: 1em 0;
+  border: 0;
+  border-top: 1px solid var(--color-line);
 }
 
 @media (prefers-reduced-motion: reduce) {

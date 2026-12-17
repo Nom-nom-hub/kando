@@ -1,34 +1,76 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  AlignLeft,
-  CalendarClock,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import {
+  Activity,
+  Archive,
+  ArrowDown,
+  ArrowRightLeft,
+  ArrowUp,
+  Ban,
   CalendarDays,
   Check,
-  Columns3,
+  Copy,
+  FileText,
+  ImagePlus,
   ListChecks,
   MessageSquare,
+  Paperclip,
+  Pencil,
   Plus,
-  ShieldCheck,
+  Save,
   Tag,
   Trash2,
+  Upload,
+  Users,
   X,
 } from 'lucide-react';
-import type { Board, BoardList, Card, KandoState, LabelId } from '../types';
+import type { Board, BoardList, Card, KandoState, LabelDef, Member } from '../types';
 import {
+  REACTION_EMOJIS,
+  addAttachment,
+  addChecklist,
   addChecklistItem,
   addComment,
+  addMember,
+  copyChecklistItems,
+  deleteAttachment,
+  deleteChecklist,
   deleteChecklistItem,
-  getChecklistProgress,
+  deleteComment,
+  editChecklistItem,
+  editComment,
+  getBoardChecklists,
+  getChecklistProgressFor,
+  makeId,
+  renameChecklist,
+  reorderChecklistItem,
   toggleChecklistItem,
+  toggleCommentReaction,
   updateCard,
 } from '../lib/boardState';
+import {
+  MAX_FILE_BYTES,
+  formatSize,
+  isImageMime,
+  readFileAsDataUrl,
+  validateAttachmentFile,
+} from '../lib/attachments';
+import { CARD_COVER_PRESETS } from '../lib/backgrounds';
 import {
   describeDueDate,
   formatFullTimestamp,
   formatTimestamp,
-  type DueState,
+  getDueBadgeState,
 } from '../lib/date';
-import { LABELS } from '../lib/labels';
+import { getLabelStyle, nextMemberColor } from '../lib/labels';
+import { MarkdownView } from './MarkdownView';
+import { MemberAvatar } from './MemberAvatar';
 import { Modal } from './Modal';
 
 interface CardModalProps {
@@ -36,168 +78,1012 @@ interface CardModalProps {
   list: BoardList;
   card: Card;
   displayName: string;
+  now: Date;
   onClose: () => void;
-  onChange: (updater: (state: KandoState) => KandoState) => void;
-  onDeleteCard: (cardId: string) => void;
+  onChange: (updater: (state: KandoState) => KandoState, label?: string) => void;
+  onDelete: () => void;
+  onDuplicate: () => void;
+  onMove: () => void;
+  onArchive: () => void;
+  onOpenBoardSettings: () => void;
 }
 
-function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' }) {
-  const initial = name.trim().charAt(0).toUpperCase() || 'Y';
+function Section({
+  id,
+  title,
+  icon,
+  action,
+  children,
+}: {
+  id: string;
+  title: string;
+  icon: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <span
-      aria-hidden="true"
-      className={`grid shrink-0 place-items-center rounded-full bg-ink font-bold text-paper ${
-        size === 'md' ? 'h-8 w-8 text-[11px]' : 'h-7 w-7 text-[10.5px]'
-      }`}
-    >
-      {initial}
-    </span>
+    <section aria-labelledby={id} className="border-t border-line/80 pt-5 first:border-t-0 first:pt-0">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3
+          id={id}
+          className="flex items-center gap-2 text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted"
+        >
+          <span className="text-ink-soft">{icon}</span>
+          {title}
+        </h3>
+        {action}
+      </div>
+      {children}
+    </section>
   );
 }
 
-function textPillClasses(state: DueState): string {
-  if (state === 'overdue') return 'bg-[#FCE5DF] text-[#9F2C16]';
-  if (state === 'today') return 'bg-[#FBF0D2] text-[#71500A]';
+function dueBadgeClasses(state: ReturnType<typeof getDueBadgeState>): string {
+  if (state === 'overdue') return 'bg-[#FCE5DF] text-[#9F2C16] ring-1 ring-inset ring-[#F3C0B3]';
+  if (state === 'soon') return 'bg-[#FBF0D2] text-[#71500A] ring-1 ring-inset ring-[#F0D79A]';
+  if (state === 'done') return 'bg-fern-soft text-fern ring-1 ring-inset ring-[#B5DFCE]';
   return 'bg-canvas text-ink-soft';
 }
+
+/* -------------------------------------------------------------------------- */
+/* Cover                                                                       */
+/* -------------------------------------------------------------------------- */
+
+function CoverSection({
+  boardId,
+  card,
+  onChange,
+}: {
+  boardId: string;
+  card: Card;
+  onChange: CardModalProps['onChange'];
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const setCover = (cover: Card['cover'], label: string) => {
+    onChange((state) => updateCard(state, boardId, card.id, { cover }), label);
+  };
+
+  const handleFile = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    if (!isImageMime(file.type)) {
+      setError('Choose an image file (PNG, JPG, GIF, WebP, or SVG).');
+      return;
+    }
+    const sizeError = validateAttachmentFile(file);
+    if (sizeError) {
+      setError(sizeError);
+      return;
+    }
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      setCover({ type: 'image', value: dataUrl }, 'Upload cover image');
+    } catch {
+      setError('Could not read that image. Try another file.');
+    }
+  };
+
+  return (
+    <div>
+      <div className="overflow-hidden rounded-2xl border border-line bg-canvas">
+        {card.cover ? (
+          card.cover.type === 'image' ? (
+            <img src={card.cover.value} alt="Current card cover" className="h-20 w-full object-cover" />
+          ) : (
+            <div className="h-12 w-full" style={{ background: card.cover.value }} aria-hidden="true" />
+          )
+        ) : (
+          <div className="grid h-12 place-items-center text-[11.5px] font-semibold text-muted">
+            No cover
+          </div>
+        )}
+      </div>
+
+      <div className="mt-2.5 grid grid-cols-6 gap-1.5" role="group" aria-label="Cover presets">
+        <button
+          type="button"
+          aria-label="Cover: None"
+          aria-pressed={card.cover === null}
+          title="No cover"
+          onClick={() => setCover(null, 'Remove cover')}
+          className={`grid h-8 place-items-center rounded-lg border bg-surface text-muted transition hover:border-line-strong ${
+            card.cover === null ? 'border-ink ring-2 ring-ink/15' : 'border-line'
+          }`}
+        >
+          <Ban size={14} aria-hidden="true" />
+        </button>
+        {CARD_COVER_PRESETS.map((preset) => {
+          const selected =
+            card.cover !== null &&
+            card.cover.type !== 'image' &&
+            card.cover.value === preset.value;
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              aria-label={`Cover: ${preset.name}`}
+              aria-pressed={selected}
+              title={preset.name}
+              onClick={() =>
+                setCover({ type: preset.type, value: preset.value }, `Set cover: ${preset.name}`)
+              }
+              style={{ background: preset.value }}
+              className={`h-8 rounded-lg border transition ${
+                selected ? 'border-ink ring-2 ring-ink/20' : 'border-black/10 hover:scale-[1.04]'
+              }`}
+            />
+          );
+        })}
+      </div>
+
+      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          aria-label="Upload cover image"
+          tabIndex={-1}
+          className="sr-only"
+          onChange={(event) => {
+            void handleFile(event.target.files?.[0]);
+            event.target.value = '';
+          }}
+        />
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3.5 text-[12px] font-bold text-ink transition hover:bg-canvas"
+        >
+          <ImagePlus size={14} aria-hidden="true" />
+          Upload image
+        </button>
+        {card.cover?.type === 'image' ? (
+          <button
+            type="button"
+            onClick={() => setCover(null, 'Remove cover')}
+            className="inline-flex h-9 items-center rounded-full px-3 text-[12px] font-bold text-muted transition hover:bg-canvas hover:text-ink"
+          >
+            Remove image
+          </button>
+        ) : null}
+      </div>
+      {error ? (
+        <p role="alert" className="mt-2 text-xs font-semibold text-[#9F2C16]">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Attachments                                                                 */
+/* -------------------------------------------------------------------------- */
+
+function AttachmentsSection({
+  board,
+  card,
+  displayName,
+  onChange,
+}: {
+  board: Board;
+  card: Card;
+  displayName: string;
+  onChange: CardModalProps['onChange'];
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const handleFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setError(null);
+    setBusy(true);
+    const errors: string[] = [];
+    for (const file of Array.from(files)) {
+      const sizeError = validateAttachmentFile(file);
+      if (sizeError) {
+        errors.push(sizeError);
+        continue;
+      }
+      try {
+        const dataUrl = await readFileAsDataUrl(file);
+        onChange(
+          (state) =>
+            addAttachment(
+              state,
+              board.id,
+              card.id,
+              { name: file.name, mime: file.type, size: file.size, dataUrl },
+              displayName,
+            ),
+          `Attach ${file.name}`,
+        );
+      } catch {
+        errors.push(`Could not read “${file.name}”. Try another file.`);
+      }
+    }
+    if (errors.length > 0) setError(errors.join(' '));
+    setBusy(false);
+  };
+
+  return (
+    <div>
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        aria-label="Add attachment file"
+        tabIndex={-1}
+        className="sr-only"
+        onChange={(event) => {
+          void handleFiles(event.target.files);
+          event.target.value = '';
+        }}
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => inputRef.current?.click()}
+          className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-4 text-[12.5px] font-bold text-ink transition hover:bg-canvas disabled:opacity-50"
+        >
+          <Paperclip size={14} aria-hidden="true" />
+          {busy ? 'Reading files…' : 'Add attachment'}
+        </button>
+        <span className="text-[11.5px] font-semibold text-muted">
+          Up to {formatSize(MAX_FILE_BYTES)} per file. Stored only in this browser.
+        </span>
+      </div>
+      {error ? (
+        <p role="alert" className="mt-2 rounded-xl bg-[#FCE8E2] px-3 py-2 text-xs font-semibold text-[#9F2C16]">
+          {error}
+        </p>
+      ) : null}
+
+      {card.attachments.length === 0 ? (
+        <p className="mt-3 rounded-2xl border border-dashed border-ink/10 bg-canvas/40 px-4 py-3 text-xs text-muted">
+          No attachments yet. Add images or documents from this device.
+        </p>
+      ) : (
+        <ul className="mt-3 space-y-2" aria-label="Attachments">
+          {card.attachments.map((file) => (
+            <li
+              key={file.id}
+              className="flex items-center gap-3 rounded-2xl border border-line bg-paper p-2.5"
+            >
+              {isImageMime(file.mime) ? (
+                <img
+                  src={file.dataUrl}
+                  alt={`Preview of ${file.name}`}
+                  className="h-14 w-14 shrink-0 rounded-xl border border-line object-cover"
+                />
+              ) : (
+                <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-line bg-canvas text-ink-soft">
+                  <FileText size={22} aria-hidden="true" />
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-bold text-ink">{file.name}</p>
+                <p className="mt-0.5 text-[11.5px] font-semibold text-muted">
+                  {formatSize(file.size)}
+                </p>
+                <a
+                  href={file.dataUrl}
+                  download={file.name}
+                  aria-label={`Download ${file.name}`}
+                  className="mt-1 inline-flex items-center gap-1 text-[11.5px] font-bold text-ember-strong underline-offset-2 hover:underline"
+                >
+                  <Upload size={12} aria-hidden="true" className="rotate-180" />
+                  Download
+                </a>
+              </div>
+              <button
+                type="button"
+                aria-label={`Delete attachment ${file.name}`}
+                onClick={() =>
+                  onChange(
+                    (state) => deleteAttachment(state, board.id, card.id, file.id, displayName),
+                    `Delete attachment ${file.name}`,
+                  )
+                }
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-[#FCE8E2] hover:text-[#9F2C16]"
+              >
+                <Trash2 size={15} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Checklists                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function ChecklistsSection({
+  board,
+  card,
+  displayName,
+  onChange,
+}: {
+  board: Board;
+  card: Card;
+  displayName: string;
+  onChange: CardModalProps['onChange'];
+}) {
+  const [newChecklistName, setNewChecklistName] = useState('');
+  const [newItemText, setNewItemText] = useState<Record<string, string>>({});
+  const boardChecklists = useMemo(() => getBoardChecklists(board, card.id), [board, card.id]);
+
+  const addChecklistSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const title = newChecklistName.trim() || `Checklist ${card.checklists.length + 1}`;
+    onChange(
+      (state) => addChecklist(state, board.id, card.id, title, displayName),
+      `Add checklist ${title}`,
+    );
+    setNewChecklistName('');
+  };
+
+  return (
+    <div className="space-y-3">
+      {card.checklists.length === 0 ? (
+        <p className="rounded-2xl border border-dashed border-ink/10 bg-canvas/40 px-4 py-3 text-xs text-muted">
+          No checklists yet. Add one below to break this card into steps.
+        </p>
+      ) : null}
+
+      {card.checklists.map((checklist) => {
+        const progress = getChecklistProgressFor(checklist);
+        const draft = newItemText[checklist.id] ?? '';
+        const copySources = boardChecklists.filter((ref) => ref.itemCount > 0);
+        return (
+          <div key={checklist.id} className="rounded-2xl border border-line bg-paper p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                key={`${checklist.id}-${checklist.title}`}
+                defaultValue={checklist.title}
+                aria-label={`Checklist name: ${checklist.title}`}
+                maxLength={60}
+                onBlur={(event) => {
+                  const next = event.target.value.trim();
+                  if (next && next !== checklist.title) {
+                    onChange(
+                      (state) =>
+                        renameChecklist(state, board.id, card.id, checklist.id, next, displayName),
+                      `Rename checklist ${checklist.title}`,
+                    );
+                  } else {
+                    event.target.value = checklist.title;
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    event.currentTarget.blur();
+                  }
+                }}
+                className="h-9 min-w-[120px] flex-1 rounded-xl border border-transparent bg-transparent px-2 text-[13.5px] font-bold text-ink transition hover:border-line focus:border-line focus:bg-surface"
+              />
+              <span className="rounded-full bg-surface px-2.5 py-1 text-[11px] font-bold text-ink-soft shadow-sm">
+                {progress.done}/{progress.total}
+              </span>
+              <button
+                type="button"
+                aria-label={`Delete checklist ${checklist.title}`}
+                onClick={() =>
+                  onChange(
+                    (state) => deleteChecklist(state, board.id, card.id, checklist.id, displayName),
+                    `Delete checklist ${checklist.title}`,
+                  )
+                }
+                className="grid h-8 w-8 place-items-center rounded-lg text-muted transition hover:bg-[#FCE8E2] hover:text-[#9F2C16]"
+              >
+                <Trash2 size={14} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-canvas">
+              <div
+                className="h-full rounded-full bg-fern transition-[width]"
+                style={{
+                  width: progress.total === 0 ? '0%' : `${(progress.done / progress.total) * 100}%`,
+                }}
+              />
+            </div>
+
+            {checklist.items.length > 0 ? (
+              <ul className="mt-2.5 space-y-1">
+                {checklist.items.map((item, index) => (
+                  <li key={item.id} className="group flex items-center gap-1.5 rounded-xl px-1 py-0.5 hover:bg-surface/70">
+                    <input
+                      type="checkbox"
+                      checked={item.done}
+                      aria-label={`Toggle ${item.text}`}
+                      onChange={() =>
+                        onChange(
+                          (state) =>
+                            toggleChecklistItem(
+                              state,
+                              board.id,
+                              card.id,
+                              checklist.id,
+                              item.id,
+                              displayName,
+                            ),
+                          `${item.done ? 'Uncheck' : 'Check'} ${item.text}`,
+                        )
+                      }
+                      className="h-4 w-4 shrink-0 accent-[#2F8061]"
+                    />
+                    <input
+                      key={`${item.id}-${item.text}`}
+                      defaultValue={item.text}
+                      aria-label={`Item text: ${item.text}`}
+                      maxLength={140}
+                      onBlur={(event) => {
+                        const next = event.target.value.trim();
+                        if (next && next !== item.text) {
+                          onChange(
+                            (state) =>
+                              editChecklistItem(
+                                state,
+                                board.id,
+                                card.id,
+                                checklist.id,
+                                item.id,
+                                next,
+                                displayName,
+                              ),
+                            `Rename item ${item.text}`,
+                          );
+                        } else {
+                          event.target.value = item.text;
+                        }
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          event.currentTarget.blur();
+                        }
+                      }}
+                      className={`h-8 min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-2 text-[13px] font-semibold transition hover:border-line focus:border-line focus:bg-surface ${
+                        item.done ? 'text-muted line-through' : 'text-ink'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      aria-label={`Move ${item.text} up`}
+                      disabled={index === 0}
+                      onClick={() =>
+                        onChange(
+                          (state) =>
+                            reorderChecklistItem(
+                              state,
+                              board.id,
+                              card.id,
+                              checklist.id,
+                              item.id,
+                              'up',
+                              displayName,
+                            ),
+                          `Move ${item.text} up`,
+                        )
+                      }
+                      className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-surface hover:text-ink disabled:opacity-25"
+                    >
+                      <ArrowUp size={13} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move ${item.text} down`}
+                      disabled={index === checklist.items.length - 1}
+                      onClick={() =>
+                        onChange(
+                          (state) =>
+                            reorderChecklistItem(
+                              state,
+                              board.id,
+                              card.id,
+                              checklist.id,
+                              item.id,
+                              'down',
+                              displayName,
+                            ),
+                          `Move ${item.text} down`,
+                        )
+                      }
+                      className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-surface hover:text-ink disabled:opacity-25"
+                    >
+                      <ArrowDown size={13} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete item ${item.text}`}
+                      onClick={() =>
+                        onChange(
+                          (state) =>
+                            deleteChecklistItem(
+                              state,
+                              board.id,
+                              card.id,
+                              checklist.id,
+                              item.id,
+                              displayName,
+                            ),
+                          `Delete item ${item.text}`,
+                        )
+                      }
+                      className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-[#FCE8E2] hover:text-[#9F2C16]"
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+
+            <form
+              className="mt-2.5 flex items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const text = draft.trim();
+                if (!text) return;
+                onChange(
+                  (state) =>
+                    addChecklistItem(state, board.id, card.id, checklist.id, text, makeId('item'), displayName),
+                  `Add item ${text}`,
+                );
+                setNewItemText((value) => ({ ...value, [checklist.id]: '' }));
+              }}
+            >
+              <label htmlFor={`new-item-${checklist.id}`} className="sr-only">
+                New item in {checklist.title}
+              </label>
+              <input
+                id={`new-item-${checklist.id}`}
+                value={draft}
+                onChange={(event) =>
+                  setNewItemText((value) => ({ ...value, [checklist.id]: event.target.value }))
+                }
+                maxLength={140}
+                placeholder="Add a step…"
+                autoComplete="off"
+                className="h-9 min-w-0 flex-1 rounded-full border border-line bg-surface px-3.5 text-[12.5px] font-semibold text-ink transition placeholder:font-medium focus:border-ember-strong"
+              />
+              <button
+                type="submit"
+                disabled={!draft.trim()}
+                className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-ink px-3.5 text-[12px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
+              >
+                <Plus size={13} aria-hidden="true" />
+                Add item
+              </button>
+            </form>
+
+            {copySources.length > 0 ? (
+              <div className="mt-2 flex items-center gap-2">
+                <label
+                  htmlFor={`copy-items-${checklist.id}`}
+                  className="shrink-0 text-[11px] font-bold text-muted"
+                >
+                  Copy items from
+                </label>
+                <select
+                  id={`copy-items-${checklist.id}`}
+                  value=""
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (!value) return;
+                    const [sourceCardId, sourceChecklistId] = value.split('::');
+                    if (!sourceCardId || !sourceChecklistId) return;
+                    onChange(
+                      (state) =>
+                        copyChecklistItems(
+                          state,
+                          board.id,
+                          card.id,
+                          checklist.id,
+                          sourceCardId,
+                          sourceChecklistId,
+                          displayName,
+                        ),
+                      'Copy checklist items',
+                    );
+                  }}
+                  className="h-8 min-w-0 flex-1 rounded-full border border-line bg-surface px-3 text-[11.5px] font-semibold text-ink-soft transition focus:border-ember-strong"
+                >
+                  <option value="">Choose a checklist on this board…</option>
+                  {copySources.map((ref) => (
+                    <option
+                      key={`${ref.cardId}::${ref.checklistId}`}
+                      value={`${ref.cardId}::${ref.checklistId}`}
+                    >
+                      {ref.cardTitle} · {ref.checklistTitle} ({ref.itemCount})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+
+      <form onSubmit={addChecklistSubmit} className="flex flex-wrap items-center gap-2">
+        <label htmlFor="new-checklist-name" className="sr-only">
+          New checklist name
+        </label>
+        <input
+          id="new-checklist-name"
+          value={newChecklistName}
+          onChange={(event) => setNewChecklistName(event.target.value)}
+          maxLength={60}
+          placeholder="New checklist name…"
+          autoComplete="off"
+          className="h-10 min-w-[150px] flex-1 rounded-full border border-line bg-surface px-3.5 text-[13px] font-semibold text-ink transition placeholder:font-medium focus:border-ember-strong"
+        />
+        <button
+          type="submit"
+          className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-4 text-[12.5px] font-bold text-ink transition hover:bg-canvas"
+        >
+          <ListChecks size={14} aria-hidden="true" />
+          Add checklist
+        </button>
+      </form>
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Comments                                                                    */
+/* -------------------------------------------------------------------------- */
+
+function CommentsSection({
+  board,
+  card,
+  displayName,
+  now,
+  onChange,
+}: {
+  board: Board;
+  card: Card;
+  displayName: string;
+  now: Date;
+  onChange: CardModalProps['onChange'];
+}) {
+  const [draft, setDraft] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editText, setEditText] = useState('');
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    onChange(
+      (state) => addComment(state, board.id, card.id, text, displayName),
+      'Add comment',
+    );
+    setDraft('');
+  };
+
+  return (
+    <div>
+      <form onSubmit={submit} className="rounded-2xl border border-line bg-paper p-3">
+        <label htmlFor="new-comment" className="sr-only">
+          New comment
+        </label>
+        <textarea
+          id="new-comment"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          rows={2}
+          maxLength={1000}
+          placeholder={`Comment as ${displayName}…`}
+          className="w-full resize-none rounded-xl border border-line bg-surface px-3 py-2 text-[13px] leading-relaxed text-ink transition placeholder:text-muted focus:border-ember-strong"
+        />
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold text-muted">Commenting as {displayName}</span>
+          <button
+            type="submit"
+            disabled={!draft.trim()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink px-4 text-[12px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
+          >
+            <MessageSquare size={13} aria-hidden="true" />
+            Post comment
+          </button>
+        </div>
+      </form>
+
+      {card.comments.length === 0 ? (
+        <p className="mt-3 text-xs text-muted">No comments yet. Start the conversation.</p>
+      ) : (
+        <ul className="mt-3 space-y-2.5" aria-label="Comments">
+          {card.comments.map((comment) => {
+            const own = comment.author === displayName;
+            const editing = editingId === comment.id;
+            return (
+              <li key={comment.id} className="rounded-2xl border border-line bg-paper p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink/[0.08] text-[10px] font-bold text-ink-soft">
+                      {comment.author.slice(0, 2).toUpperCase()}
+                    </span>
+                    <span className="truncate text-[12.5px] font-bold text-ink">{comment.author}</span>
+                    <time
+                      dateTime={comment.createdAt}
+                      title={formatFullTimestamp(comment.createdAt)}
+                      className="shrink-0 text-[11px] font-semibold text-muted"
+                    >
+                      {formatTimestamp(comment.createdAt, now)}
+                      {comment.editedAt ? ' · edited' : ''}
+                    </time>
+                  </div>
+                  {own && !editing ? (
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        aria-label="Edit comment"
+                        onClick={() => {
+                          setEditingId(comment.id);
+                          setEditText(comment.text);
+                        }}
+                        className="grid h-7 w-7 place-items-center rounded-lg text-muted transition hover:bg-surface hover:text-ink"
+                      >
+                        <Pencil size={13} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Delete comment"
+                        onClick={() =>
+                          onChange(
+                            (state) => deleteComment(state, board.id, card.id, comment.id, displayName),
+                            'Delete comment',
+                          )
+                        }
+                        className="grid h-7 w-7 place-items-center rounded-lg text-muted transition hover:bg-[#FCE8E2] hover:text-[#9F2C16]"
+                      >
+                        <Trash2 size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+
+                {editing ? (
+                  <div className="mt-2">
+                    <label htmlFor={`edit-comment-${comment.id}`} className="sr-only">
+                      Edit comment
+                    </label>
+                    <textarea
+                      id={`edit-comment-${comment.id}`}
+                      value={editText}
+                      onChange={(event) => setEditText(event.target.value)}
+                      rows={2}
+                      maxLength={1000}
+                      className="w-full resize-none rounded-xl border border-line bg-surface px-3 py-2 text-[13px] leading-relaxed text-ink focus:border-ember-strong"
+                    />
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!editText.trim()}
+                        onClick={() => {
+                          onChange(
+                            (state) =>
+                              editComment(state, board.id, card.id, comment.id, editText, displayName),
+                            'Edit comment',
+                          );
+                          setEditingId(null);
+                        }}
+                        className="inline-flex h-8 items-center gap-1 rounded-full bg-ink px-3 text-[11.5px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
+                      >
+                        <Save size={12} aria-hidden="true" />
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="h-8 rounded-full px-3 text-[11.5px] font-bold text-muted transition hover:bg-surface hover:text-ink"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-ink-soft">
+                    {comment.text}
+                  </p>
+                )}
+
+                <div className="mt-2.5 flex flex-wrap items-center gap-1">
+                  {REACTION_EMOJIS.map((emoji) => {
+                    const names = comment.reactions[emoji] ?? [];
+                    const active = names.includes(displayName);
+                    return (
+                      <button
+                        key={emoji}
+                        type="button"
+                        aria-label={`React ${emoji} to comment by ${comment.author}`}
+                        aria-pressed={active}
+                        title={names.length > 0 ? names.join(', ') : `React ${emoji}`}
+                        onClick={() =>
+                          onChange(
+                            (state) =>
+                              toggleCommentReaction(
+                                state,
+                                board.id,
+                                card.id,
+                                comment.id,
+                                emoji,
+                                displayName,
+                              ),
+                            `${active ? 'Remove' : 'Add'} reaction ${emoji}`,
+                          )
+                        }
+                        className={`inline-flex h-7 items-center gap-1 rounded-full border px-2 text-[12px] transition ${
+                          active
+                            ? 'border-ember-strong/50 bg-ember-soft text-ink'
+                            : 'border-line bg-surface text-ink-soft hover:border-line-strong'
+                        }`}
+                      >
+                        <span aria-hidden="true">{emoji}</span>
+                        {names.length > 0 ? (
+                          <span className="text-[10.5px] font-bold">{names.length}</span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* CardModal                                                                   */
+/* -------------------------------------------------------------------------- */
 
 export function CardModal({
   board,
   list,
   card,
   displayName,
+  now,
   onClose,
   onChange,
-  onDeleteCard,
+  onDelete,
+  onDuplicate,
+  onMove,
+  onArchive,
+  onOpenBoardSettings,
 }: CardModalProps) {
-  const [titleDraft, setTitleDraft] = useState(card.title);
-  const [newStep, setNewStep] = useState('');
-  const [commentText, setCommentText] = useState('');
-  const stepInputRef = useRef<HTMLInputElement>(null);
-  const titleRef = useRef<HTMLTextAreaElement>(null);
+  const [title, setTitle] = useState(card.title);
+  const [description, setDescription] = useState(card.description);
+  const [descriptionMode, setDescriptionMode] = useState<'preview' | 'edit'>('preview');
+  const [newMemberName, setNewMemberName] = useState('');
+  const [newMemberColor, setNewMemberColor] = useState(nextMemberColor(board.members.length));
 
-  // Reset local drafts when a different card is opened.
   useEffect(() => {
-    setTitleDraft(card.title);
-    setNewStep('');
-    setCommentText('');
-  }, [card.id]);
+    setTitle(card.title);
+  }, [card.title]);
 
-  // Keep the wrapping title textarea exactly as tall as its content.
   useEffect(() => {
-    const element = titleRef.current;
-    if (!element) return;
-    element.style.height = 'auto';
-    element.style.height = `${element.scrollHeight}px`;
-  }, [titleDraft]);
+    setDescription(card.description);
+  }, [card.description]);
 
-  const patchCard = (patch: Parameters<typeof updateCard>[3]) => {
-    onChange((state) => updateCard(state, board.id, card.id, patch));
-  };
-
-  const handleTitleChange = (value: string) => {
-    setTitleDraft(value);
-    const nextTitle = value.replace(/\s+/g, ' ').trim();
-    if (nextTitle) patchCard({ title: nextTitle });
-  };
-
-  const handleTitleBlur = () => {
-    const nextTitle = titleDraft.replace(/\s+/g, ' ').trim();
-    if (!nextTitle) {
-      setTitleDraft(card.title);
+  const saveTitle = () => {
+    const next = title.trim();
+    if (!next) {
+      setTitle(card.title);
       return;
     }
-    if (nextTitle !== card.title) patchCard({ title: nextTitle });
-    setTitleDraft(nextTitle);
+    if (next !== card.title) {
+      onChange(
+        (state) => updateCard(state, board.id, card.id, { title: next }, displayName),
+        'Rename card',
+      );
+    }
   };
 
-  const toggleLabel = (labelId: LabelId) => {
-    const selected = card.labels.includes(labelId);
-    const labels = selected
-      ? card.labels.filter((id) => id !== labelId)
-      : [...card.labels, labelId];
-    patchCard({ labels });
+  const saveDescription = () => {
+    if (description !== card.description) {
+      onChange(
+        (state) => updateCard(state, board.id, card.id, { description }, displayName),
+        'Edit description',
+      );
+    }
   };
 
-  const handleDueChange = (value: string | null) => {
-    patchCard({ dueDate: value || null });
+  const toggleLabel = (label: LabelDef) => {
+    const next = card.labels.includes(label.id)
+      ? card.labels.filter((id) => id !== label.id)
+      : [...card.labels, label.id];
+    onChange(
+      (state) => updateCard(state, board.id, card.id, { labels: next }, displayName),
+      `${card.labels.includes(label.id) ? 'Remove' : 'Add'} label ${label.name}`,
+    );
   };
 
-  const handleAddStep = (event: FormEvent<HTMLFormElement>) => {
+  const toggleMember = (member: Member) => {
+    const next = card.members.includes(member.id)
+      ? card.members.filter((id) => id !== member.id)
+      : [...card.members, member.id];
+    onChange(
+      (state) => updateCard(state, board.id, card.id, { members: next }, displayName),
+      `${card.members.includes(member.id) ? 'Unassign' : 'Assign'} ${member.name}`,
+    );
+  };
+
+  const addMemberSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const text = newStep.trim();
-    if (!text) return;
-    onChange((state) => addChecklistItem(state, board.id, card.id, text));
-    setNewStep('');
-    stepInputRef.current?.focus();
+    const name = newMemberName.trim();
+    if (!name) return;
+    const id = makeId('member');
+    onChange((state) => {
+      let next = addMember(state, board.id, name, newMemberColor, id);
+      const created = next.boards
+        .find((item) => item.id === board.id)
+        ?.members.some((member) => member.id === id);
+      if (created) {
+        next = updateCard(
+          next,
+          board.id,
+          card.id,
+          { members: [...card.members, id] },
+          displayName,
+        );
+      }
+      return next;
+    }, `Add member ${name}`);
+    setNewMemberName('');
+    setNewMemberColor(nextMemberColor(board.members.length + 1));
   };
 
-  const submitComment = () => {
-    const text = commentText.trim();
-    if (!text) return;
-    onChange((state) => addComment(state, board.id, card.id, text, displayName));
-    setCommentText('');
-  };
-
-  const progress = getChecklistProgress(card);
-  const percent = progress.total === 0 ? 0 : Math.round((progress.done / progress.total) * 100);
-  const allDone = progress.total > 0 && progress.done === progress.total;
-  const dueInfo = card.dueDate ? describeDueDate(card.dueDate) : null;
-  const commentsNewestFirst = [...card.comments].reverse();
+  const dueState = getDueBadgeState(card.dueDate, card.dueDone, now);
+  const dueDescription = card.dueDate ? describeDueDate(card.dueDate, now) : null;
+  const activityNewestFirst = [...card.activity].reverse();
 
   return (
     <Modal
       onClose={onClose}
-      ariaLabel={`Card: ${card.title}`}
-      panelClassName="max-sm:h-full max-sm:max-h-none max-sm:max-w-none max-sm:rounded-none sm:max-h-[90dvh] sm:max-w-[940px]"
+      labelledBy="card-modal-title"
+      overlayClassName="max-sm:p-2 sm:p-6"
+      panelClassName="max-w-[960px] max-sm:max-h-[96dvh] max-sm:rounded-[24px] sm:max-h-[92dvh]"
     >
-      <div className="flex min-h-0 flex-1 flex-col">
-        {/* Top bar */}
-        <div className="flex flex-none items-center justify-between gap-3 border-b border-line/80 px-4 py-3 sm:px-7 sm:py-4">
-          <div className="flex min-w-0 items-center gap-2 text-[12.5px] font-semibold text-muted">
-            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-xl bg-canvas text-ink-soft">
-              <Columns3 size={14} aria-hidden="true" />
-            </span>
-            <span className="hidden sm:inline">In list</span>
-            <span className="min-w-0 truncate rounded-full bg-canvas px-2.5 py-1 font-bold text-ink-soft">
-              {list.title}
-            </span>
-          </div>
-          <div className="flex flex-none items-center gap-1">
-            <button
-              type="button"
-              aria-label="Delete card"
-              onClick={() => {
-                onDeleteCard(card.id);
-                onClose();
-              }}
-              className="grid h-10 w-10 place-items-center rounded-full text-muted transition hover:bg-[#FCE8E2] hover:text-[#9F2C16]"
-            >
-              <Trash2 size={17} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="Close card"
-              onClick={onClose}
-              className="grid h-10 w-10 place-items-center rounded-full text-ink-soft transition hover:bg-canvas hover:text-ink"
-            >
-              <X size={20} aria-hidden="true" />
-            </button>
-          </div>
+      <div className="flex min-h-0 flex-col">
+        <div className="flex flex-none items-center justify-between gap-3 border-b border-line/80 px-5 py-3 sm:px-7">
+          <p className="min-w-0 truncate text-[11.5px] font-bold uppercase tracking-[0.12em] text-muted">
+            {board.title} <span className="mx-1 text-muted/50">/</span> {list.title}
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close card"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted transition hover:bg-canvas hover:text-ink"
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
         </div>
 
-        {/* Scrollable body */}
-        <div className="kando-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-8 pt-5 sm:px-8 sm:pb-8 sm:pt-6">
+        <div className="kando-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-8 pt-4 sm:px-7">
+          <h2 id="card-modal-title" className="sr-only">
+            Card: {card.title}
+          </h2>
           <label htmlFor="card-title-input" className="sr-only">
             Card title
           </label>
-          <textarea
+          <input
             id="card-title-input"
-            ref={titleRef}
-            rows={1}
-            value={titleDraft}
-            onChange={(event) => handleTitleChange(event.target.value.replace(/\n/g, ' '))}
-            onBlur={handleTitleBlur}
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            onBlur={saveTitle}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault();
@@ -205,351 +1091,418 @@ export function CardModal({
               }
             }}
             maxLength={140}
-            placeholder="Card title"
-            autoComplete="off"
-            className="-mx-2 block w-[calc(100%+1rem)] resize-none overflow-hidden rounded-xl bg-transparent px-2 py-1 font-display text-[26px] font-semibold leading-[1.14] tracking-[-0.025em] text-ink transition placeholder:text-muted focus:bg-canvas/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember-strong/35 sm:text-[34px]"
+            className="w-full rounded-2xl border border-transparent bg-transparent px-2 py-1 font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink transition hover:border-line focus:border-line focus:bg-paper sm:text-[32px]"
           />
 
-          <div className="mt-5 grid gap-6 lg:grid-cols-[minmax(0,1fr)_268px] lg:gap-8">
-            {/* Sidebar: labels + due date */}
-            <aside className="order-1 min-w-0 space-y-6 lg:order-2 lg:col-start-2 lg:row-start-1">
-              <section aria-labelledby="card-labels-heading">
-                <div className="flex items-center justify-between gap-2">
-                  <h3
-                    id="card-labels-heading"
-                    className="flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-[0.14em] text-ink-soft"
-                  >
-                    <Tag size={13} aria-hidden="true" />
-                    Labels
-                  </h3>
-                  {card.labels.length > 0 ? (
-                    <span className="text-[11px] font-semibold text-muted">
-                      {card.labels.length} selected
-                    </span>
-                  ) : null}
-                </div>
-                <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-                  {LABELS.map((label) => {
-                    const selected = card.labels.includes(label.id);
-                    return (
-                      <button
-                        key={label.id}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => toggleLabel(label.id)}
-                        style={
-                          selected
-                            ? {
-                                backgroundColor: label.bg,
-                                borderColor: label.border,
-                                color: label.text,
-                              }
-                            : undefined
-                        }
-                        className={`inline-flex h-9 min-w-0 items-center gap-2 rounded-xl border px-2.5 text-left text-[12px] font-bold transition ${
-                          selected
-                            ? 'shadow-sm'
-                            : 'border-line bg-white text-ink-soft hover:border-line-strong hover:bg-canvas/60'
-                        }`}
-                      >
-                        <span
-                          className="h-2.5 w-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: label.dot }}
-                          aria-hidden="true"
-                        />
-                        <span className="min-w-0 flex-1 truncate">{label.name}</span>
-                        {selected ? (
-                          <Check size={13} strokeWidth={2.8} aria-hidden="true" className="shrink-0" />
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 px-1">
+            <button
+              type="button"
+              onClick={onDuplicate}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3.5 text-[12px] font-bold text-ink transition hover:bg-canvas"
+            >
+              <Copy size={14} aria-hidden="true" />
+              Duplicate
+            </button>
+            <button
+              type="button"
+              onClick={onMove}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3.5 text-[12px] font-bold text-ink transition hover:bg-canvas"
+            >
+              <ArrowRightLeft size={14} aria-hidden="true" />
+              Move
+            </button>
+            <button
+              type="button"
+              onClick={onArchive}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3.5 text-[12px] font-bold text-ink transition hover:bg-canvas"
+            >
+              <Archive size={14} aria-hidden="true" />
+              Archive
+            </button>
+            <button
+              type="button"
+              onClick={onDelete}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-bold text-[#9F2C16] transition hover:bg-[#FCE8E2]"
+            >
+              <Trash2 size={14} aria-hidden="true" />
+              Delete
+            </button>
+          </div>
 
-              <section aria-labelledby="card-due-heading">
-                <h3
-                  id="card-due-heading"
-                  className="flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-[0.14em] text-ink-soft"
-                >
-                  <CalendarDays size={13} aria-hidden="true" />
-                  Due date
-                </h3>
-                <input
-                  type="date"
-                  value={card.dueDate ?? ''}
-                  onChange={(event) => handleDueChange(event.target.value || null)}
-                  aria-label="Due date"
-                  className="date-input mt-2.5 h-11 w-full rounded-xl border border-line bg-white px-3 text-[13px] font-semibold text-ink transition focus:border-ember-strong"
-                />
-                {dueInfo ? (
-                  <div className="mt-2.5 flex items-center justify-between gap-2">
-                    <span
-                      className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-bold ${textPillClasses(
-                        dueInfo.state,
-                      )}`}
-                    >
-                      <CalendarClock size={13} aria-hidden="true" />
-                      {dueInfo.label}
-                    </span>
+          <div className="mt-5 grid gap-7 lg:grid-cols-[minmax(0,1fr)_290px]">
+            {/* Main column */}
+            <div className="min-w-0 space-y-6">
+              {/* Labels */}
+              <Section id="card-labels-heading" title="Labels" icon={<Tag size={14} aria-hidden="true" />}>
+                {board.labels.length === 0 ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-xs text-muted">No labels on this board yet.</p>
                     <button
                       type="button"
-                      onClick={() => handleDueChange(null)}
-                      className="rounded-full px-2.5 py-1.5 text-[11.5px] font-bold text-muted transition hover:bg-canvas hover:text-ink"
+                      onClick={onOpenBoardSettings}
+                      className="text-xs font-bold text-ember-strong underline-offset-2 hover:underline"
                     >
-                      Clear
+                      Manage labels
                     </button>
                   </div>
                 ) : (
-                  <p className="mt-2 text-[11.5px] leading-relaxed text-muted">
-                    No date yet. Add one to show a due badge on the card.
-                  </p>
-                )}
-              </section>
-
-              <div className="rounded-2xl border border-line/80 bg-paper p-3.5">
-                <p className="flex items-start gap-2 text-[11.5px] leading-relaxed text-muted">
-                  <ShieldCheck size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-fern" />
-                  Changes save automatically in this browser.
-                </p>
-              </div>
-            </aside>
-
-            {/* Main column */}
-            <div className="order-2 min-w-0 space-y-8 lg:order-1 lg:col-start-1 lg:row-start-1">
-              {/* Description */}
-              <section aria-labelledby="card-description-heading">
-                <div className="flex items-center gap-2.5">
-                  <span className="grid h-8 w-8 place-items-center rounded-xl bg-canvas text-ink-soft">
-                    <AlignLeft size={15} aria-hidden="true" />
-                  </span>
-                  <h3 id="card-description-heading" className="text-[15px] font-bold text-ink">
-                    Description
-                  </h3>
-                </div>
-                <textarea
-                  value={card.description}
-                  onChange={(event) => patchCard({ description: event.target.value })}
-                  rows={4}
-                  placeholder="Add context, links, or a few notes for future you…"
-                  aria-label="Card description"
-                  className="mt-3 min-h-[116px] w-full resize-y rounded-[20px] border border-line bg-white px-4 py-3 text-[13.5px] leading-relaxed text-ink shadow-[inset_0_1px_2px_rgba(28,35,31,0.03)] transition placeholder:text-muted focus:border-ember-strong"
-                />
-              </section>
-
-              {/* Checklist */}
-              <section aria-labelledby="card-checklist-heading">
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                  <span className="grid h-8 w-8 place-items-center rounded-xl bg-canvas text-ink-soft">
-                    <ListChecks size={16} aria-hidden="true" />
-                  </span>
-                  <h3 id="card-checklist-heading" className="text-[15px] font-bold text-ink">
-                    Checklist
-                  </h3>
-                  {progress.total > 0 ? (
-                    <span className="rounded-full bg-ink/[0.06] px-2.5 py-0.5 text-[11.5px] font-bold text-ink-soft">
-                      {progress.done} of {progress.total} done
-                    </span>
-                  ) : null}
-                  {allDone ? (
-                    <span className="inline-flex items-center gap-1 text-[11.5px] font-bold text-fern">
-                      <Check size={13} strokeWidth={2.8} aria-hidden="true" />
-                      All done
-                    </span>
-                  ) : null}
-                </div>
-
-                {progress.total > 0 ? (
-                  <div className="mt-3 flex items-center gap-3">
-                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-ink/[0.07]">
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          allDone ? 'bg-fern' : 'bg-ember'
-                        }`}
-                        style={{ width: `${percent}%` }}
-                      />
-                    </div>
-                    <span className="w-9 text-right text-[11px] font-bold text-muted">
-                      {percent}%
-                    </span>
-                  </div>
-                ) : null}
-
-                {card.checklist.length === 0 ? (
-                  <div className="mt-3 rounded-[20px] border border-dashed border-ink/10 bg-canvas/50 px-4 py-5 text-center">
-                    <p className="text-sm font-bold text-ink-soft">Nothing to tick off yet</p>
-                    <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                      Break this card into a few small steps.
-                    </p>
-                  </div>
-                ) : (
-                  <ul className="mt-2.5 space-y-0.5" aria-label="Checklist items">
-                    {card.checklist.map((item) => (
-                      <li
-                        key={item.id}
-                        className="group flex items-start gap-2.5 rounded-xl px-2 py-2 transition hover:bg-canvas/70"
-                      >
-                        <input
-                          id={`step-${item.id}`}
-                          type="checkbox"
-                          checked={item.done}
-                          onChange={() =>
-                            onChange((state) =>
-                              toggleChecklistItem(state, board.id, card.id, item.id),
-                            )
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Card labels">
+                    {board.labels.map((label) => {
+                      const selected = card.labels.includes(label.id);
+                      const style = getLabelStyle(label.color);
+                      return (
+                        <button
+                          key={label.id}
+                          type="button"
+                          aria-pressed={selected}
+                          aria-label={`Toggle label ${label.name}`}
+                          onClick={() => toggleLabel(label)}
+                          style={
+                            selected
+                              ? { backgroundColor: style.bg, borderColor: style.border, color: style.text }
+                              : undefined
                           }
-                          className="mt-0.5 h-[18px] w-[18px] shrink-0 cursor-pointer accent-[#2F6B55]"
-                        />
-                        <label
-                          htmlFor={`step-${item.id}`}
-                          className={`min-w-0 flex-1 cursor-pointer break-words text-[13.5px] leading-snug ${
-                            item.done
-                              ? 'text-muted line-through decoration-ink/20'
-                              : 'font-medium text-ink'
+                          className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-bold transition ${
+                            selected
+                              ? ''
+                              : 'border-line bg-surface text-ink-soft hover:border-line-strong'
                           }`}
                         >
-                          {item.text}
-                        </label>
-                        <button
-                          type="button"
-                          aria-label={`Delete checklist item: ${item.text}`}
-                          onClick={() =>
-                            onChange((state) =>
-                              deleteChecklistItem(state, board.id, card.id, item.id),
-                            )
-                          }
-                          className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted opacity-100 transition hover:bg-[#FCE8E2] hover:text-[#9F2C16] sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
-                        >
-                          <X size={14} aria-hidden="true" />
+                          <span
+                            className="h-2.5 w-2.5 rounded-full"
+                            style={{ backgroundColor: label.color }}
+                            aria-hidden="true"
+                          />
+                          {label.name}
+                          {selected ? <Check size={12} strokeWidth={3} aria-hidden="true" /> : null}
                         </button>
-                      </li>
-                    ))}
-                  </ul>
+                      );
+                    })}
+                  </div>
                 )}
+              </Section>
 
-                <form onSubmit={handleAddStep} className="mt-3 flex items-center gap-2">
-                  <label htmlFor="new-checklist-item" className="sr-only">
-                    New checklist item
+              {/* Members */}
+              <Section id="card-members-heading" title="Members" icon={<Users size={14} aria-hidden="true" />}>
+                {board.members.length === 0 ? (
+                  <p className="text-xs text-muted">No members on this board yet. Add someone below.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5" role="group" aria-label="Assigned members">
+                    {board.members.map((member) => {
+                      const selected = card.members.includes(member.id);
+                      return (
+                        <button
+                          key={member.id}
+                          type="button"
+                          aria-pressed={selected}
+                          aria-label={`Toggle member ${member.name}`}
+                          onClick={() => toggleMember(member)}
+                          className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-2.5 pr-3 text-[12px] font-bold transition ${
+                            selected
+                              ? 'border-ink bg-ink text-paper'
+                              : 'border-line bg-surface text-ink-soft hover:border-line-strong'
+                          }`}
+                        >
+                          <MemberAvatar member={member} size="sm" className="ring-0" />
+                          {member.name}
+                          {selected ? <Check size={12} strokeWidth={3} aria-hidden="true" /> : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <form onSubmit={addMemberSubmit} className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <input
+                    type="color"
+                    value={newMemberColor}
+                    onChange={(event) => setNewMemberColor(event.target.value)}
+                    aria-label="New member colour"
+                    className="h-9 w-10 shrink-0 cursor-pointer rounded-xl border border-line bg-surface p-1"
+                  />
+                  <label htmlFor="card-new-member" className="sr-only">
+                    Add member name
                   </label>
                   <input
-                    id="new-checklist-item"
-                    ref={stepInputRef}
-                    value={newStep}
-                    onChange={(event) => setNewStep(event.target.value)}
-                    maxLength={140}
-                    placeholder="Add a step…"
+                    id="card-new-member"
+                    value={newMemberName}
+                    onChange={(event) => setNewMemberName(event.target.value)}
+                    maxLength={40}
+                    placeholder="Add a member and assign…"
                     autoComplete="off"
-                    className="h-11 min-w-0 flex-1 rounded-full border border-line bg-white px-4 text-[13.5px] font-medium text-ink transition placeholder:text-muted focus:border-ember-strong"
+                    className="h-9 min-w-[150px] flex-1 rounded-full border border-line bg-surface px-3.5 text-[12.5px] font-semibold text-ink transition placeholder:font-medium focus:border-ember-strong"
                   />
                   <button
                     type="submit"
-                    disabled={!newStep.trim()}
-                    className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
+                    disabled={!newMemberName.trim()}
+                    className="inline-flex h-9 items-center gap-1 rounded-full border border-line-strong bg-surface px-3.5 text-[12px] font-bold text-ink transition hover:bg-canvas disabled:opacity-40"
                   >
-                    <Plus size={15} aria-hidden="true" />
-                    Add step
+                    <Plus size={13} aria-hidden="true" />
+                    Add &amp; assign
                   </button>
                 </form>
-              </section>
+              </Section>
 
-              {/* Activity */}
-              <section aria-labelledby="card-activity-heading">
-                <div className="flex items-center gap-2.5">
-                  <span className="grid h-8 w-8 place-items-center rounded-xl bg-canvas text-ink-soft">
-                    <MessageSquare size={15} aria-hidden="true" />
-                  </span>
-                  <h3 id="card-activity-heading" className="text-[15px] font-bold text-ink">
-                    Activity
-                  </h3>
-                  <span className="rounded-full bg-ink/[0.06] px-2.5 py-0.5 text-[11.5px] font-bold text-ink-soft">
-                    {card.comments.length}
-                  </span>
-                </div>
-
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    submitComment();
-                  }}
-                  className="mt-3 rounded-[20px] border border-line bg-white p-3 shadow-sm"
-                >
-                  <div className="flex items-start gap-2.5">
-                    <Avatar name={displayName} />
-                    <label htmlFor="new-comment" className="sr-only">
-                      Add a comment
-                    </label>
-                    <textarea
-                      id="new-comment"
-                      value={commentText}
-                      onChange={(event) => setCommentText(event.target.value)}
-                      rows={2}
-                      maxLength={1200}
-                      placeholder="Add a comment…"
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                          event.preventDefault();
-                          submitComment();
-                        }
+              {/* Dates */}
+              <Section
+                id="card-dates-heading"
+                title="Dates"
+                icon={<CalendarDays size={14} aria-hidden="true" />}
+              >
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="text-[11.5px] font-bold text-ink-soft">Start date</span>
+                    <input
+                      type="date"
+                      value={card.startDate ?? ''}
+                      aria-label="Start date"
+                      onChange={(event) => {
+                        const value = event.target.value || null;
+                        onChange(
+                          (state) =>
+                            updateCard(state, board.id, card.id, { startDate: value }, displayName),
+                          value ? 'Set start date' : 'Clear start date',
+                        );
                       }}
-                      className="min-h-[54px] w-full flex-1 resize-none rounded-xl bg-transparent px-1 py-1 text-[13.5px] leading-relaxed text-ink placeholder:text-muted"
+                      className="mt-1 h-10 w-full rounded-xl border border-line bg-surface px-3 text-[13px] font-semibold text-ink transition focus:border-ember-strong"
                     />
-                  </div>
-                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pl-0 sm:pl-10">
-                    <span className="text-[11.5px] font-medium text-muted">
-                      Commenting as <span className="font-bold text-ink-soft">{displayName}</span>
-                    </span>
-                    <button
-                      type="submit"
-                      disabled={!commentText.trim()}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
+                  </label>
+                  <label className="block">
+                    <span className="text-[11.5px] font-bold text-ink-soft">Due date</span>
+                    <input
+                      type="date"
+                      value={card.dueDate ?? ''}
+                      aria-label="Due date"
+                      onChange={(event) => {
+                        const value = event.target.value || null;
+                        onChange(
+                          (state) =>
+                            updateCard(state, board.id, card.id, { dueDate: value }, displayName),
+                          value ? 'Set due date' : 'Clear due date',
+                        );
+                      }}
+                      className="mt-1 h-10 w-full rounded-xl border border-line bg-surface px-3 text-[13px] font-semibold text-ink transition focus:border-ember-strong"
+                    />
+                  </label>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <label
+                    className={`inline-flex h-9 items-center gap-2 rounded-full border px-3 text-[12px] font-bold transition ${
+                      card.dueDate
+                        ? 'cursor-pointer border-line bg-surface text-ink hover:border-line-strong'
+                        : 'cursor-not-allowed border-line/60 bg-canvas text-muted'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={card.dueDone}
+                      disabled={!card.dueDate}
+                      aria-label="Due date done"
+                      onChange={(event) =>
+                        onChange(
+                          (state) =>
+                            updateCard(
+                              state,
+                              board.id,
+                              card.id,
+                              { dueDone: event.target.checked },
+                              displayName,
+                            ),
+                          event.target.checked ? 'Mark due date done' : 'Reopen due date',
+                        )
+                      }
+                      className="h-4 w-4 accent-[#2F8061]"
+                    />
+                    Done
+                  </label>
+                  {card.dueDate && dueDescription && dueState ? (
+                    <span
+                      className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] font-bold ${dueBadgeClasses(dueState)}`}
                     >
-                      <MessageSquare size={13} aria-hidden="true" />
-                      Comment
+                      {dueState === 'done' ? (
+                        <Check size={13} strokeWidth={3} aria-hidden="true" />
+                      ) : (
+                        <CalendarDays size={13} aria-hidden="true" />
+                      )}
+                      {dueState === 'done' ? `Done · ${dueDescription.label}` : dueDescription.label}
+                    </span>
+                  ) : (
+                    <span className="text-[11.5px] font-semibold text-muted">
+                      No due date. Overdue shows red, due within 3 days amber, done green.
+                    </span>
+                  )}
+                </div>
+              </Section>
+
+              {/* Description */}
+              <Section
+                id="card-description-heading"
+                title="Description"
+                icon={<Pencil size={14} aria-hidden="true" />}
+                action={
+                  <div className="flex items-center gap-1 rounded-full bg-canvas p-0.5" role="group" aria-label="Description mode">
+                    <button
+                      type="button"
+                      aria-pressed={descriptionMode === 'edit'}
+                      onClick={() => setDescriptionMode('edit')}
+                      className={`h-7 rounded-full px-3 text-[11.5px] font-bold transition ${
+                        descriptionMode === 'edit'
+                          ? 'bg-surface text-ink shadow-sm'
+                          : 'text-muted hover:text-ink'
+                      }`}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={descriptionMode === 'preview'}
+                      onClick={() => {
+                        saveDescription();
+                        setDescriptionMode('preview');
+                      }}
+                      className={`h-7 rounded-full px-3 text-[11.5px] font-bold transition ${
+                        descriptionMode === 'preview'
+                          ? 'bg-surface text-ink shadow-sm'
+                          : 'text-muted hover:text-ink'
+                      }`}
+                    >
+                      Preview
                     </button>
                   </div>
-                </form>
-
-                {commentsNewestFirst.length === 0 ? (
-                  <div className="mt-3 rounded-[20px] border border-dashed border-ink/10 bg-canvas/50 px-4 py-6 text-center">
-                    <div className="mx-auto grid h-10 w-10 place-items-center rounded-2xl bg-white text-muted shadow-sm">
-                      <MessageSquare size={18} aria-hidden="true" />
+                }
+              >
+                {descriptionMode === 'preview' ? (
+                  card.description.trim() ? (
+                    <div className="rounded-2xl border border-line bg-paper px-4 py-3.5">
+                      <MarkdownView source={card.description} />
                     </div>
-                    <p className="mt-2.5 text-sm font-bold text-ink">No activity yet</p>
-                    <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                      Leave a note, a decision, or a nudge for later.
-                    </p>
-                  </div>
-                ) : (
-                  <ol className="mt-3" aria-label="Comment activity">
-                    {commentsNewestFirst.map((comment, index) => (
-                      <li
-                        key={comment.id}
-                        className={`flex items-start gap-3 py-3.5 ${
-                          index > 0 ? 'border-t border-line/70' : ''
-                        }`}
+                  ) : (
+                    <div className="rounded-2xl border border-dashed border-ink/12 bg-canvas/40 px-4 py-5 text-center">
+                      <p className="text-xs text-muted">No description yet.</p>
+                      <button
+                        type="button"
+                        onClick={() => setDescriptionMode('edit')}
+                        className="mt-2 text-xs font-bold text-ember-strong underline-offset-2 hover:underline"
                       >
-                        <Avatar name={comment.author} />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                            <span className="text-[13px] font-bold text-ink">{comment.author}</span>
-                            <time
-                              dateTime={comment.createdAt}
-                              title={formatFullTimestamp(comment.createdAt)}
-                              className="text-[11.5px] font-medium text-muted"
-                            >
-                              {formatTimestamp(comment.createdAt)}
-                            </time>
-                          </div>
-                          <p className="mt-1 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-ink-soft">
-                            {comment.text}
-                          </p>
-                        </div>
-                      </li>
-                    ))}
-                  </ol>
+                        Write a description
+                      </button>
+                    </div>
+                  )
+                ) : (
+                  <div>
+                    <label htmlFor="card-description-input" className="sr-only">
+                      Card description
+                    </label>
+                    <textarea
+                      id="card-description-input"
+                      value={description}
+                      onChange={(event) => setDescription(event.target.value)}
+                      onBlur={saveDescription}
+                      rows={8}
+                      placeholder={'Write in Markdown…\n\n**bold**, *italic*, # heading, - list, 1. list, [link](https://example.com), `code`'}
+                      className="w-full resize-y rounded-2xl border border-line bg-paper px-4 py-3 font-mono text-[12.5px] leading-relaxed text-ink transition placeholder:font-sans placeholder:text-muted focus:border-ember-strong"
+                    />
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] leading-relaxed text-muted">
+                        Markdown only. Raw HTML is shown as text, never run.
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={saveDescription}
+                          disabled={description === card.description}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ink px-4 text-[12px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
+                        >
+                          <Save size={13} aria-hidden="true" />
+                          Save description
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            saveDescription();
+                            setDescriptionMode('preview');
+                          }}
+                          className="h-9 rounded-full border border-line-strong bg-surface px-4 text-[12px] font-bold text-ink transition hover:bg-canvas"
+                        >
+                          Preview
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 )}
-              </section>
+              </Section>
+
+              {/* Checklists */}
+              <Section
+                id="card-checklists-heading"
+                title="Checklists"
+                icon={<ListChecks size={14} aria-hidden="true" />}
+              >
+                <ChecklistsSection
+                  board={board}
+                  card={card}
+                  displayName={displayName}
+                  onChange={onChange}
+                />
+              </Section>
+
+              {/* Attachments */}
+              <Section
+                id="card-attachments-heading"
+                title="Attachments"
+                icon={<Paperclip size={14} aria-hidden="true" />}
+              >
+                <AttachmentsSection
+                  board={board}
+                  card={card}
+                  displayName={displayName}
+                  onChange={onChange}
+                />
+              </Section>
+
+              {/* Comments */}
+              <Section
+                id="card-comments-heading"
+                title={`Comments (${card.comments.length})`}
+                icon={<MessageSquare size={14} aria-hidden="true" />}
+              >
+                <CommentsSection
+                  board={board}
+                  card={card}
+                  displayName={displayName}
+                  now={now}
+                  onChange={onChange}
+                />
+              </Section>
             </div>
+
+            {/* Side column */}
+            <aside className="min-w-0 space-y-6">
+              <Section id="card-cover-heading" title="Cover" icon={<ImagePlus size={14} aria-hidden="true" />}>
+                <CoverSection boardId={board.id} card={card} onChange={onChange} />
+              </Section>
+
+              <Section id="card-activity-heading" title="Activity" icon={<Activity size={14} aria-hidden="true" />}>
+                <ol className="space-y-3" aria-label="Card activity">
+                  {activityNewestFirst.map((entry) => (
+                    <li key={entry.id} className="flex gap-2.5">
+                      <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-ember-strong/70" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <p className="text-[12px] leading-snug text-ink-soft">
+                          <span className="font-bold text-ink">{entry.author}</span> {entry.message}
+                        </p>
+                        <time
+                          dateTime={entry.createdAt}
+                          title={formatFullTimestamp(entry.createdAt)}
+                          className="mt-0.5 block text-[10.5px] font-semibold text-muted"
+                        >
+                          {formatTimestamp(entry.createdAt, now)}
+                        </time>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </Section>
+            </aside>
           </div>
         </div>
       </div>

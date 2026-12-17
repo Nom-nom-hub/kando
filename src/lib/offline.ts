@@ -1,4 +1,4 @@
-export const SHELL_CACHE = 'kando-shell-v2';
+export const SHELL_CACHE = 'kando-shell-v3';
 
 /**
  * Registers the offline shell in production builds and caches every asset that
@@ -22,7 +22,15 @@ async function primeOfflineShell(): Promise<void> {
     if (document.fonts?.ready) await document.fonts.ready;
 
     const cache = await caches.open(SHELL_CACHE);
-    const urls = new Set<string>(['/', '/index.html', '/favicon.svg']);
+    const urls = new Set<string>([
+      '/',
+      '/index.html',
+      '/favicon.svg',
+      '/manifest.webmanifest',
+      '/icons/icon-192.png',
+      '/icons/icon-512.png',
+      '/icons/icon-maskable-512.png',
+    ]);
     for (const entry of performance.getEntriesByType('resource')) {
       try {
         const url = new URL(entry.name);
