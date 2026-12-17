@@ -1,11 +1,10 @@
-name: Publish Kando card drag fix
+name: Publish Kando pricing update
 
 on:
   push:
     branches: [main]
     paths:
       - 'source.ready'
-  workflow_dispatch:
 
 permissions:
   contents: write
@@ -16,26 +15,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unpack fix bundle
+      - name: Unpack source archive
         run: |
-          curl -fsSL -m 180 "https://tmpfiles.org/dl/1797521754.1c45402fe5a1def5/wYAQGDbWBZGe/kando-fix-bundle.enc" -o /tmp/fix.enc
-          echo "6b75a7b592c2d7999faa09d0154d7a1d732d6df923325b8b46398b3115c3776f  /tmp/fix.enc" | sha256sum -c -
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass pass:cc1feb1dfe3acb4cfb89b27b82a58c6a -in /tmp/fix.enc -out /tmp/fix.tar.xz
-          echo "764dcb46ddfb849e5e13cf946a7dc2a42455dec829027376585e7a692085245c  /tmp/fix.tar.xz" | sha256sum -c -
-          mkdir -p /tmp/fix
-          tar -xJf /tmp/fix.tar.xz -C /tmp/fix
-          cp /tmp/fix/src/components/BoardView.tsx src/components/BoardView.tsx
-          cp /tmp/fix/e2e/kando.spec.ts e2e/kando.spec.ts
-          rm -rf dist server/web
-          cp -r /tmp/fix/dist dist
-          cp -r /tmp/fix/server/web server/web
-          cp /tmp/fix/screenshots/drag-card-1440.png screenshots/drag-card-1440.png
-          rm -f source.ready
-      - name: Commit and push
+          curl -fsSL "https://tmpfiles.org/dl/1797524420.1e2c249d3ead6894/wMAgG0a3iGBY/kando-pricing-source.tar.xz" -o /tmp/source.tar.xz
+          echo "57d1018970ada2768b9dd860bf618503f3ac6983b44bc9d7c658c96e879a9feb  /tmp/source.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/source.tar.xz -C .
+          rm -f source.ready .github/workflows/build.yml
+      - name: Commit source, docs and screenshots
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git status --short
-          git commit -m "Fix card drag drop position and persist it"
+          git commit -m "Adopt simplified pricing: Free, Pro and flat Team"
           git push
