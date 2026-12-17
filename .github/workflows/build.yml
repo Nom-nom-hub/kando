@@ -21,8 +21,10 @@ jobs:
       - name: Unpack source archive
         run: |
           cat source.b64.part* | base64 -d > /tmp/source.tar.xz
-          echo "fc77fd6c1e4dbb6ef5b54c27dadddbad657194575c902c2137c68865c83b9929  /tmp/source.tar.xz" | sha256sum -c -
-          tar -xJf /tmp/source.tar.xz -C .
+          echo "60f7e12a583256bfde7be9c8221a163c2f6323235c95701e6f9a08844932ee70  /tmp/source.tar.xz" | sha256sum -c -
+          mkdir -p /tmp/stage3
+          tar -xJf /tmp/source.tar.xz -C /tmp/stage3
+          git apply --whitespace=nowarn /tmp/stage3/stage3.patch
           rm -f source.b64.part* source.ready
       - name: Install dependencies and browser
         run: |
@@ -46,5 +48,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Publish Kando local-pro stage 2: automation, dashboards, timeline, reports, card history and activity"
+          git commit -m "Publish Kando Trello import: preview, options, progress, undo, link attachments and marker"
           git push
