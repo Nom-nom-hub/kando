@@ -2,6 +2,20 @@
 
 Kando is a calm, local-first kanban workspace that runs entirely in your browser. It is a single-user board app with no accounts, no login, no AI, no paid APIs, and no cloud service. Your boards live in IndexedDB on this device.
 
+## Screenshots
+
+![Kando workspace home](screenshots/home-1440.png)
+
+![Kando board view](screenshots/board-1440.png)
+
+![Kando list view](screenshots/list-view-1440.png)
+
+![Kando calendar view](screenshots/calendar-view-1440.png)
+
+![Kando card detail](screenshots/card-detail-1440.png)
+
+<img src="screenshots/board-390.png" alt="Kando on a phone" width="320" />
+
 ## Quick start
 
 ```bash
