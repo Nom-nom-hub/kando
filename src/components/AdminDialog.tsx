@@ -29,14 +29,26 @@ import { Modal } from './Modal';
 import { AccessPanel } from './AccessPanel';
 import { BillingPanel } from './BillingPanel';
 import { GetTeamInPanel } from './GetTeamInPanel';
+import { UpdatesPanel } from './UpdatesPanel';
+import type { AdminUpdatesController } from './UpdateNotice';
 
 interface AdminDialogProps {
   session: TeamSession;
+  updates: AdminUpdatesController;
   onClose: () => void;
+  onOpenWhatsNew: () => void;
   initialTab?: AdminTab;
 }
 
-export type AdminTab = 'members' | 'team' | 'access' | 'invites' | 'billing' | 'server' | 'backups';
+export type AdminTab =
+  | 'members'
+  | 'team'
+  | 'access'
+  | 'invites'
+  | 'billing'
+  | 'server'
+  | 'updates'
+  | 'backups';
 
 const ROLES: WorkspaceRole[] = ['Admin', 'Member', 'Observer', 'Guest'];
 const TABS: Array<{ id: AdminTab; label: string }> = [
@@ -46,6 +58,7 @@ const TABS: Array<{ id: AdminTab; label: string }> = [
   { id: 'invites', label: 'Invites' },
   { id: 'billing', label: 'Plan & billing' },
   { id: 'server', label: 'Server' },
+  { id: 'updates', label: 'Updates' },
   { id: 'backups', label: 'Backups' },
 ];
 const FIELD =
@@ -104,7 +117,13 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function AdminDialog({ session, onClose, initialTab = 'members' }: AdminDialogProps) {
+export function AdminDialog({
+  session,
+  updates,
+  onClose,
+  onOpenWhatsNew,
+  initialTab = 'members',
+}: AdminDialogProps) {
   const [overview, setOverview] = useState<TeamAdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -421,7 +440,13 @@ export function AdminDialog({ session, onClose, initialTab = 'members' }: AdminD
           className="kando-scroll mt-3 flex flex-none gap-1 overflow-x-auto border-b border-line px-5 sm:px-7"
         >
           {(overview?.hosted
-            ? TABS.filter((item) => item.id !== 'server' && item.id !== 'team' && item.id !== 'access')
+            ? TABS.filter(
+                (item) =>
+                  item.id !== 'server' &&
+                  item.id !== 'team' &&
+                  item.id !== 'access' &&
+                  item.id !== 'updates',
+              )
             : TABS.filter((item) => item.id !== 'invites')
           ).map((item) => {
             const selected = tab === item.id;
@@ -1111,6 +1136,15 @@ export function AdminDialog({ session, onClose, initialTab = 'members' }: AdminD
                     </p>
                   </div>
                 </div>
+              ) : null}
+
+              {/* ------------------------------ Updates ------------------------------ */}
+              {tab === 'updates' && !overview.hosted ? (
+                <UpdatesPanel
+                  updates={updates}
+                  currentVersion={overview.server.version}
+                  onOpenWhatsNew={onOpenWhatsNew}
+                />
               ) : null}
 
               {/* ------------------------------ Plan & billing ------------------------------ */}

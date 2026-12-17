@@ -580,6 +580,55 @@ func (s *Store) WriteDailyBackup(ctx context.Context, now time.Time) (string, er
 	return writeBackupFile(s.BackupDir(), b, now)
 }
 
+// WriteLabeledBackup writes a fresh safety backup with a label and timestamp,
+// for example backups/backup-pre-update-2026-12-17-150405.json. Unlike the
+// daily backup it always takes a new snapshot, so an update never relies on an
+// older backup from earlier the same day.
+func (s *Store) WriteLabeledBackup(ctx context.Context, label string, now time.Time) (string, error) {
+	safe := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			return r
+		}
+		return -1
+	}, strings.TrimSpace(label))
+	safe = strings.Trim(safe, "-_")
+	if safe == "" {
+		safe = "safety"
+	}
+	if len(safe) > 40 {
+		safe = safe[:40]
+	}
+	b, err := s.ExportBackup(ctx, now)
+	if err != nil {
+		return "", err
+	}
+	dir := s.BackupDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	base := "backup-" + safe + "-" + now.UTC().Format("2006-01-02-150405")
+	path := filepath.Join(dir, base+".json")
+	for suffix := 2; ; suffix++ {
+		if _, statErr := os.Stat(path); os.IsNotExist(statErr) {
+			break
+		}
+		path = filepath.Join(dir, fmt.Sprintf("%s-%d.json", base, suffix))
+	}
+	data, err := json.MarshalIndent(b, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	return path, nil
+}
+
 // WriteWorkspaceDailyBackup writes backups/<workspaceID>/backup-YYYY-MM-DD.json
 // with only that workspace's data. A backup for the same day is kept as-is.
 // The newest 7 files are kept.

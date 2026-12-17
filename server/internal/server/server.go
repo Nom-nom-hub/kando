@@ -28,6 +28,7 @@ import (
 	"kando/internal/email"
 	"kando/internal/licensing"
 	"kando/internal/store"
+	"kando/internal/updater"
 )
 
 const (
@@ -70,6 +71,21 @@ type Config struct {
 	LANIPs []string
 	// TailscaleProbe overrides Tailscale detection (tests only).
 	TailscaleProbe func(context.Context) access.TailscaleInfo
+	// UpdateFeedURL overrides KANDO_UPDATE_FEED when set.
+	UpdateFeedURL string
+	// UpdateHTTPClient overrides the HTTP client used for update checks and downloads (tests).
+	UpdateHTTPClient *http.Client
+	// UpdateCheckInterval overrides the 6-hour background feed check (tests).
+	UpdateCheckInterval time.Duration
+	// UpdatePlatform overrides the current platform key (tests).
+	UpdatePlatform string
+	// UpdateBinaryPath overrides the running binary path next to which updates are staged (tests).
+	UpdateBinaryPath string
+	// UpdateBackup overrides the safety backup command (tests).
+	UpdateBackup func(context.Context) (string, error)
+	// UpdateRestart is called after a staged update is ready; the worker uses
+	// it to hand the plan to the supervisor and shut down cleanly.
+	UpdateRestart func(updater.Plan)
 }
 
 // Server is the HTTP server and its dependencies.
@@ -95,6 +111,19 @@ type Server struct {
 	listenPort     int
 	lanIPs         []string
 	tailscaleProbe func(context.Context) access.TailscaleInfo
+
+	updateFeedURL         string
+	updateFeedHTTP        *http.Client
+	updateDownloadHTTP    *http.Client
+	updateInterval        time.Duration
+	updatePlatform        string
+	updateBinaryPath      string
+	updateBackup          func(context.Context) (string, error)
+	updateRestart         func(updater.Plan)
+	updateCheckMu         sync.Mutex
+	updateMu              sync.Mutex
+	updateApplying        bool
+	updateApplyingVersion string
 }
 
 func envTrue(key string) bool {
@@ -198,25 +227,62 @@ func New(cfg Config) (*Server, error) {
 	if version == "" {
 		version = "1.0.0"
 	}
+	updateFeedURL := strings.TrimSpace(cfg.UpdateFeedURL)
+	if updateFeedURL == "" {
+		updateFeedURL = strings.TrimSpace(os.Getenv("KANDO_UPDATE_FEED"))
+	}
+	if updateFeedURL == "" {
+		updateFeedURL = updater.DefaultFeedURL
+	}
+	updateFeedHTTP := cfg.UpdateHTTPClient
+	if updateFeedHTTP == nil {
+		updateFeedHTTP = &http.Client{Timeout: updateCheckTimeout}
+	}
+	updateDownloadHTTP := cfg.UpdateHTTPClient
+	if updateDownloadHTTP == nil {
+		updateDownloadHTTP = &http.Client{Timeout: 10 * time.Minute}
+	}
+	updateInterval := cfg.UpdateCheckInterval
+	if updateInterval <= 0 {
+		updateInterval = updater.DefaultCheckInterval
+	}
+	updatePlatform := strings.TrimSpace(cfg.UpdatePlatform)
+	if updatePlatform == "" {
+		updatePlatform = updater.CurrentPlatform()
+	}
+	updateBinaryPath := strings.TrimSpace(cfg.UpdateBinaryPath)
+	if updateBinaryPath == "" {
+		if exe, exeErr := os.Executable(); exeErr == nil {
+			updateBinaryPath = exe
+		}
+	}
 	s := &Server{
-		store:          st,
-		hub:            NewHub(),
-		dataDir:        st.DataDir,
-		webFS:          cfg.WebFS,
-		webDir:         cfg.WebDir,
-		version:        version,
-		now:            nowFn,
-		mode:           mode,
-		production:     production,
-		operators:      operators,
-		billing:        provider,
-		billingNote:    note,
-		mailer:         mailer,
-		baseURL:        baseURL,
-		listenHost:     cfg.ListenHost,
-		listenPort:     cfg.ListenPort,
-		lanIPs:         cfg.LANIPs,
-		tailscaleProbe: cfg.TailscaleProbe,
+		store:              st,
+		hub:                NewHub(),
+		dataDir:            st.DataDir,
+		webFS:              cfg.WebFS,
+		webDir:             cfg.WebDir,
+		version:            version,
+		now:                nowFn,
+		mode:               mode,
+		production:         production,
+		operators:          operators,
+		billing:            provider,
+		billingNote:        note,
+		mailer:             mailer,
+		baseURL:            baseURL,
+		listenHost:         cfg.ListenHost,
+		listenPort:         cfg.ListenPort,
+		lanIPs:             cfg.LANIPs,
+		tailscaleProbe:     cfg.TailscaleProbe,
+		updateFeedURL:      updateFeedURL,
+		updateFeedHTTP:     updateFeedHTTP,
+		updateDownloadHTTP: updateDownloadHTTP,
+		updateInterval:     updateInterval,
+		updatePlatform:     updatePlatform,
+		updateBinaryPath:   updateBinaryPath,
+		updateBackup:       cfg.UpdateBackup,
+		updateRestart:      cfg.UpdateRestart,
 	}
 	if tp, ok := provider.(*billing.TestProvider); ok {
 		tp.ListInvoicesFn = func(ctx context.Context, customerID string) ([]billing.Invoice, error) {
@@ -305,6 +371,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/backup", s.handleAdminBackup)
 	mux.HandleFunc("POST /api/admin/restore", s.handleAdminRestore)
 	mux.HandleFunc("POST /api/admin/backups/run", s.handleAdminRunBackup)
+	mux.HandleFunc("GET /api/admin/updates", s.handleAdminUpdates)
+	mux.HandleFunc("POST /api/admin/updates/check", s.handleAdminUpdatesCheck)
+	mux.HandleFunc("POST /api/admin/updates/later", s.handleAdminUpdatesLater)
+	mux.HandleFunc("POST /api/admin/updates/apply", s.handleAdminUpdatesApply)
 
 	// Billing (hosted plans).
 	mux.HandleFunc("GET /api/billing", s.handleBillingOverview)
@@ -1447,6 +1517,9 @@ func (s *Server) RunDailyBackup(ctx context.Context) (string, error) {
 // StartBackground runs daily backups and presence cleanup until ctx is done.
 func (s *Server) StartBackground(ctx context.Context) {
 	_, _ = s.RunDailyBackup(ctx)
+	if !s.IsHosted() {
+		go s.runUpdateLoop(ctx)
+	}
 	go func() {
 		backupTicker := time.NewTicker(6 * time.Hour)
 		presenceTicker := time.NewTicker(10 * time.Second)

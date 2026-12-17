@@ -15,10 +15,12 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -26,6 +28,7 @@ import (
 	"kando/internal/licensing"
 	"kando/internal/server"
 	"kando/internal/store"
+	"kando/internal/updater"
 )
 
 // Version is printed by "kando version" and sent by /api/health. Release
@@ -51,8 +54,9 @@ func usage() {
 
 Usage:
   kando serve [--port 8080] [--bind 0.0.0.0] [--data-dir ./kando-data]
-  kando backup [--data-dir ./kando-data]
+  kando backup [--data-dir ./kando-data] [--label pre-update]
   kando restore [--data-dir ./kando-data] <backup-file.json>
+  kando migrate [--data-dir ./kando-data]
   kando seed
   kando version
 
@@ -62,6 +66,7 @@ Environment (self-hosted default):
   DATA_DIR      Data folder for kando.db and backups (default ./kando-data)
   KANDO_WEB_DIR Optional folder with a built web app to serve instead of the embedded one
   KANDO_SECURE_COOKIES Set to 1 to force Secure cookies when TLS ends at a proxy that does not set X-Forwarded-Proto
+  KANDO_UPDATE_FEED    Update feed URL (default https://nom-nom-hub.github.io/kando-landing/updates.json)
   KANDO_LICENSE_SEED   Signing seed for license keys (required in hosted mode or with KANDO_PRODUCTION=1)
 
 Hosted mode (KANDO_MODE=hosted):
@@ -88,6 +93,8 @@ func run(args []string) int {
 		return runBackup(args[1:])
 	case "restore":
 		return runRestore(args[1:])
+	case "migrate":
+		return runMigrate(args[1:])
 	case "seed":
 		return runSeed()
 	case "version", "--version", "-v":
@@ -116,7 +123,213 @@ func runSeed() int {
 	return 0
 }
 
+const updateWorkerEnv = "KANDO_UPDATE_WORKER"
+
 func runServe(args []string) int {
+	if os.Getenv(updateWorkerEnv) == "1" {
+		return runWorker(args)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Could not find the Kando binary:", err)
+		return 1
+	}
+	exe, err = filepath.Abs(exe)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Could not find the Kando binary:", err)
+		return 1
+	}
+	return runSupervisor(exe, append([]string{"serve"}, args...))
+}
+
+type workerProcess struct {
+	cmd    *exec.Cmd
+	wait   chan error
+	exited bool
+}
+
+func startWorker(exe string, workerArgs []string) (*workerProcess, error) {
+	cmd := exec.Command(exe, workerArgs...)
+	cmd.Env = append(os.Environ(), updateWorkerEnv+"=1")
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	proc := &workerProcess{cmd: cmd, wait: make(chan error, 1)}
+	go func() { proc.wait <- cmd.Wait() }()
+	return proc, nil
+}
+
+func (p *workerProcess) stop() {
+	if p == nil || p.exited {
+		return
+	}
+	_ = p.cmd.Process.Kill()
+	<-p.wait
+	p.exited = true
+}
+
+func workerExitCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return exitErr.ExitCode()
+	}
+	return 1
+}
+
+// waitForWorkerVersion polls /api/health until the worker reports wantVersion.
+// It forwards termination signals to the worker and says whether the worker
+// exited early (consuming its wait result).
+func waitForWorkerVersion(proc *workerProcess, plan updater.Plan, wantVersion string, sigCh <-chan os.Signal) (err error, gotSignal bool, exitedEarly bool) {
+	deadline := time.Now().Add(25 * time.Second)
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	client := &http.Client{Timeout: 1500 * time.Millisecond}
+	for {
+		select {
+		case sig := <-sigCh:
+			if proc != nil && !proc.exited {
+				_ = proc.cmd.Process.Signal(sig)
+				<-proc.wait
+				proc.exited = true
+			}
+			return nil, true, false
+		case <-proc.wait:
+			proc.exited = true
+			return errors.New("Kando stopped before it was ready"), false, true
+		case <-ticker.C:
+			probeCtx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+			version, probeErr := updater.ProbeHealth(probeCtx, client, plan.HealthURL)
+			cancel()
+			if probeErr == nil && version == wantVersion {
+				return nil, false, false
+			}
+			if time.Now().After(deadline) {
+				if probeErr != nil {
+					return errors.New("Kando did not answer on the same port with the expected version"), false, false
+				}
+				return fmt.Errorf("Kando reported version %s instead of %s", version, wantVersion), false, false
+			}
+		}
+	}
+}
+
+// runSupervisor keeps one worker running and applies staged updates after the
+// worker shuts down cleanly. It swaps the binary, checks the new version over
+// /api/health, and rolls back to the old binary and worker on any failure.
+func runSupervisor(exe string, workerArgs []string) int {
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
+	proc, err := startWorker(exe, workerArgs)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Could not start Kando:", err)
+		return 1
+	}
+	for {
+		select {
+		case sig := <-sigCh:
+			if !proc.exited {
+				_ = proc.cmd.Process.Signal(sig)
+				<-proc.wait
+				proc.exited = true
+			}
+			return 0
+		case waitErr := <-proc.wait:
+			proc.exited = true
+			code := workerExitCode(waitErr)
+			if code != updater.ExitRestartRequested {
+				return code
+			}
+		}
+
+		planPath := updater.PlanPath(exe)
+		plan, planErr := updater.ReadPlan(planPath)
+		_ = os.Remove(planPath)
+		if planErr != nil {
+			log.Printf("Kando update: could not read the restart plan: %v", planErr)
+			proc, err = startWorker(exe, workerArgs)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "Could not start Kando after the update:", err)
+				return 1
+			}
+			continue
+		}
+		// The supervisor owns the real binary path and rollback path.
+		plan.BinaryPath = exe
+		plan.RollbackPath = exe + ".rollback"
+		failReason := ""
+		swapErr := updater.SwapBinary(plan.BinaryPath, plan.StagedBinary, plan.RollbackPath)
+		if swapErr != nil {
+			// SwapBinary already put the old binary back if needed.
+			failReason = swapErr.Error()
+		} else {
+			next, startErr := startWorker(exe, workerArgs)
+			if startErr != nil {
+				failReason = "the new Kando could not start"
+				if rollbackErr := updater.RollbackBinary(plan.BinaryPath, plan.RollbackPath); rollbackErr != nil {
+					failReason += "; " + rollbackErr.Error()
+				}
+			} else {
+				readyErr, gotSignal, exitedEarly := waitForWorkerVersion(next, plan, plan.Version, sigCh)
+				if gotSignal {
+					return 0
+				}
+				if readyErr == nil {
+					entry := updater.SuccessEntry(plan, time.Now())
+					if err := server.RecordUpdateResult(plan.DataDir, entry); err != nil {
+						log.Printf("Kando update: could not save update history: %v", err)
+					}
+					updater.CleanupStaging(plan.StagedBinary)
+					log.Printf("Kando update: %s", entry.Message)
+					proc = next
+					continue
+				}
+				failReason = readyErr.Error()
+				if !exitedEarly {
+					next.stop()
+				}
+				if rollbackErr := updater.RollbackBinary(plan.BinaryPath, plan.RollbackPath); rollbackErr != nil {
+					failReason += "; " + rollbackErr.Error()
+				}
+			}
+		}
+
+		// Bring the old version back up on the same port and data folder.
+		oldProc, oldStartErr := startWorker(exe, workerArgs)
+		if oldStartErr != nil {
+			failReason += "; the old Kando could not start"
+			entry := updater.FailureEntry(plan, failReason, time.Now())
+			if err := server.RecordUpdateResult(plan.DataDir, entry); err != nil {
+				log.Printf("Kando update: could not save update history: %v", err)
+			}
+			log.Printf("Kando update: %s", entry.Message)
+			fmt.Fprintln(os.Stderr, "Start Kando again to bring the old version back.")
+			return 1
+		}
+		oldReadyErr, gotSignal, _ := waitForWorkerVersion(oldProc, plan, plan.OldVersion, sigCh)
+		if gotSignal {
+			return 0
+		}
+		if oldReadyErr != nil {
+			failReason += "; the old Kando did not answer on the same port"
+		}
+		updater.CleanupStaging(plan.StagedBinary)
+		entry := updater.FailureEntry(plan, failReason, time.Now())
+		if err := server.RecordUpdateResult(plan.DataDir, entry); err != nil {
+			log.Printf("Kando update: could not save update history: %v", err)
+		}
+		log.Printf("Kando update: %s", entry.Message)
+		proc = oldProc
+	}
+}
+
+func runWorker(args []string) int {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	port := flags.String("port", envOr("PORT", "8080"), "port to listen on")
 	bind := flags.String("bind", "", "address to listen on (default all network interfaces; use 127.0.0.1 for this computer only)")
@@ -145,13 +358,25 @@ func runServe(args []string) int {
 	if tcpAddr, ok := listener.Addr().(*net.TCPAddr); ok {
 		actualPort = tcpAddr.Port
 	}
+	exePath, _ := os.Executable()
+	if exePath != "" {
+		exePath, _ = filepath.Abs(exePath)
+	}
+	restartCh := make(chan updater.Plan, 1)
 	srv, err := server.New(server.Config{
-		DataDir:    *dataDir,
-		WebFS:      webFS,
-		WebDir:     webDir,
-		Version:    Version,
-		ListenHost: listenHost,
-		ListenPort: actualPort,
+		DataDir:          *dataDir,
+		WebFS:            webFS,
+		WebDir:           webDir,
+		Version:          Version,
+		ListenHost:       listenHost,
+		ListenPort:       actualPort,
+		UpdateBinaryPath: exePath,
+		UpdateRestart: func(plan updater.Plan) {
+			select {
+			case restartCh <- plan:
+			default:
+			}
+		},
 	})
 	if err != nil {
 		_ = listener.Close()
@@ -221,8 +446,13 @@ func runServe(args []string) int {
 		log.Printf("  Note:    %s", note)
 	}
 
+	var pendingRestart atomic.Bool
 	go func() {
-		<-ctx.Done()
+		select {
+		case <-ctx.Done():
+		case <-restartCh:
+			pendingRestart.Store(true)
+		}
 		shutdownCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
 		_ = httpServer.Shutdown(shutdownCtx)
@@ -232,6 +462,10 @@ func runServe(args []string) int {
 		fmt.Fprintln(os.Stderr, "Server stopped with an error:", err)
 		return 1
 	}
+	if pendingRestart.Load() {
+		log.Println("Kando is restarting to apply the update.")
+		return updater.ExitRestartRequested
+	}
 	log.Println("Kando team server stopped.")
 	return 0
 }
@@ -239,6 +473,7 @@ func runServe(args []string) int {
 func runBackup(args []string) int {
 	flags := flag.NewFlagSet("backup", flag.ContinueOnError)
 	dataDir := flags.String("data-dir", envOr("DATA_DIR", "./kando-data"), "data folder")
+	label := flags.String("label", "", "optional label for a fresh safety backup")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -265,12 +500,36 @@ func runBackup(args []string) int {
 		}
 		return 0
 	}
-	path, err := st.WriteDailyBackup(context.Background(), now)
+	var path string
+	if strings.TrimSpace(*label) != "" {
+		path, err = st.WriteLabeledBackup(context.Background(), *label, now)
+	} else {
+		path, err = st.WriteDailyBackup(context.Background(), now)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Backup failed:", err)
 		return 1
 	}
 	fmt.Println("Backup is ready: " + path)
+	return 0
+}
+
+// runMigrate opens the data folder so the store applies its schema migrations.
+// Release manifests can list "migrate" so the staged binary runs this before
+// the swap. Running it again later is safe.
+func runMigrate(args []string) int {
+	flags := flag.NewFlagSet("migrate", flag.ContinueOnError)
+	dataDir := flags.String("data-dir", envOr("DATA_DIR", "./kando-data"), "data folder")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	st, err := store.Open(*dataDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Migration failed:", err)
+		return 1
+	}
+	defer st.Close()
+	fmt.Println("Data folder is up to date.")
 	return 0
 }
 

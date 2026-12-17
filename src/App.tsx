@@ -141,6 +141,11 @@ import { TrelloImportDialog } from './components/TrelloImportDialog';
 import { WorkspaceActivityView } from './components/WorkspaceActivityView';
 import { WorkspaceDialog } from './components/WorkspaceDialog';
 import { AdminDialog, type AdminTab } from './components/AdminDialog';
+import {
+  UpdateBanner,
+  WhatsNewDialog,
+  useAdminUpdates,
+} from './components/UpdateNotice';
 import { ConnectServerDialog } from './components/TeamDialog';
 import { NotificationsDialog } from './components/NotificationsDialog';
 import { SetupWizard } from './components/SetupWizard';
@@ -264,6 +269,11 @@ export default function App() {
   const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyDismissed, setVerifyDismissed] = useState(false);
+  const [whatsNewMode, setWhatsNewMode] = useState<'info' | 'confirm' | null>(null);
+  const adminSelfHosted = Boolean(
+    teamServed && teamSnap?.role === 'Admin' && teamSnap.server.mode !== 'hosted',
+  );
+  const adminUpdates = useAdminUpdates(adminSelfHosted);
 
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   const [storageError, setStorageError] = useState(false);
@@ -634,6 +644,7 @@ export default function App() {
         setConnectOpen(false);
         setNotificationsOpen(false);
         setAdminOpen(false);
+        setWhatsNewMode(null);
         setSettingsOpen(false);
         setCreateOpen(false);
         setTemplatesOpen(false);
@@ -1739,6 +1750,14 @@ export default function App() {
         />
       ) : null}
 
+      {adminSelfHosted ? (
+        <UpdateBanner
+          updates={adminUpdates}
+          hidden={whatsNewMode !== null}
+          onOpenWhatsNew={(mode) => setWhatsNewMode(mode)}
+        />
+      ) : null}
+
       {teamServed &&
       teamSnap &&
       teamSnap.server.mode === 'hosted' &&
@@ -2185,8 +2204,23 @@ export default function App() {
         <AdminDialog
           key={adminInitialTab}
           session={teamRef.current}
+          updates={adminUpdates}
           initialTab={adminInitialTab}
           onClose={() => setAdminOpen(false)}
+          onOpenWhatsNew={() => {
+            setAdminOpen(false);
+            setAdminInitialTab('updates');
+            setWhatsNewMode('info');
+          }}
+        />
+      ) : null}
+
+      {adminSelfHosted && whatsNewMode && adminUpdates.status?.latest ? (
+        <WhatsNewDialog
+          key={whatsNewMode}
+          updates={adminUpdates}
+          startConfirm={whatsNewMode === 'confirm'}
+          onClose={() => setWhatsNewMode(null)}
         />
       ) : null}
 

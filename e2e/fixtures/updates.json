@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "releases": [
+    {
+      "version": "1.2.0",
+      "date": "2026-12-17",
+      "title": "In-app updates for your team server",
+      "summary": "Kando can now tell Admins about new versions and install them safely from inside the app.",
+      "changes": [
+        {
+          "heading": "Updates",
+          "items": [
+            "Admins see a friendly update notice inside Kando when a new version is available, with a What's new list before choosing Update now or Later.",
+            "Update now takes a fresh safety backup, downloads and checks the release, then restarts Kando on the same port and data folder.",
+            "If an update fails, Kando rolls back to the previous version and keeps your data untouched.",
+            "Admin → Updates shows the current version, last checked time, feed URL, Check for updates and the update history."
+          ]
+        }
+      ],
+      "downloads": {
+        "windows-amd64": {
+          "url": "http://127.0.0.1:18888/kando-1.2.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "size": 0
+        },
+        "linux-amd64": {
+          "url": "http://127.0.0.1:18888/kando-1.2.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "size": 0
+        },
+        "darwin-arm64": {
+          "url": "http://127.0.0.1:18888/kando-1.2.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "size": 0
+        },
+        "darwin-amd64": {
+          "url": "http://127.0.0.1:18888/kando-1.2.0-darwin-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "size": 0
+        }
+      }
+    }
+  ]
+}

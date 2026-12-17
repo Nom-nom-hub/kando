@@ -28,9 +28,16 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
+      // Local test update feed for the admin update notice tests.
+      command: 'node scripts/serve-update-feed.mjs e2e/fixtures/updates.json 18888',
+      url: 'http://127.0.0.1:18888/updates.json',
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    {
       // Team tests run against the real Go server with the built web app.
       command:
-        'npm run build && npm run sync:web && (cd server && go build -o kando .) && rm -rf /tmp/kando-e2e-data && KANDO_WEB_DIR=dist ./server/kando serve --port 8080 --data-dir /tmp/kando-e2e-data',
+        'npm run build && npm run sync:web && (cd server && go build -o kando .) && rm -rf /tmp/kando-e2e-data && KANDO_WEB_DIR=dist KANDO_UPDATE_FEED=http://127.0.0.1:18888/updates.json ./server/kando serve --port 8080 --data-dir /tmp/kando-e2e-data',
       url: 'http://127.0.0.1:8080/api/health',
       reuseExistingServer: false,
       timeout: 180_000,

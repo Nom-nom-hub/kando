@@ -163,6 +163,47 @@ export interface TeamAdminBackup {
   modifiedAt: string;
 }
 
+export interface TeamUpdateChangeSection {
+  heading?: string;
+  items: string[];
+}
+
+export interface TeamUpdateRelease {
+  version: string;
+  date: string;
+  title: string;
+  summary: string;
+  changes: TeamUpdateChangeSection[];
+  migrations?: string[];
+}
+
+export interface TeamUpdateHistoryEntry {
+  version: string;
+  title?: string;
+  at: string;
+  status: 'success' | 'failed';
+  message: string;
+  reason?: string;
+  backup?: string;
+}
+
+export interface TeamUpdateStatus {
+  hosted: boolean;
+  supported: boolean;
+  currentVersion: string;
+  platform?: string;
+  feedUrl: string;
+  lastCheckedAt: string;
+  available: boolean;
+  dismissed: boolean;
+  latest: TeamUpdateRelease | null;
+  applying: boolean;
+  applyingVersion?: string;
+  lastResult: TeamUpdateHistoryEntry | null;
+  history: TeamUpdateHistoryEntry[];
+  checkMessage?: string;
+}
+
 export interface TeamLicenseInfo {
   valid: boolean;
   reason?: string;
@@ -545,6 +586,13 @@ export const teamApi = {
       '/api/admin/restore',
       { method: 'POST', body: backup },
     ),
+  adminUpdates: () => request<TeamUpdateStatus>('/api/admin/updates'),
+  adminUpdatesCheck: () =>
+    request<TeamUpdateStatus>('/api/admin/updates/check', { method: 'POST' }),
+  adminUpdatesLater: (version: string) =>
+    request<TeamUpdateStatus>('/api/admin/updates/later', { method: 'POST', body: { version } }),
+  adminUpdatesApply: (version: string) =>
+    request<TeamUpdateStatus>('/api/admin/updates/apply', { method: 'POST', body: { version } }),
   plans: () =>
     request<{ plans: TeamPlan[]; provider: string; testMode: boolean; note?: string; hosted: boolean }>(
       '/api/plans',

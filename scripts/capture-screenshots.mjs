@@ -1,5 +1,6 @@
 import { chromium, request } from '@playwright/test';
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -848,10 +849,29 @@ async function openBoard(page, boardId = 'board-product-launch') {
   const TEAM_PORT = 18080;
   const TEAM_BASE = `http://127.0.0.1:${TEAM_PORT}`;
   const teamData = await mkdtemp(join(tmpdir(), 'kando-team-shots-'));
+  // Local test update feed so the admin update banner and What's new screenshots
+  // show the real flow without touching a published feed.
+  const updateFeedBody = readFileSync('e2e/fixtures/updates.json');
+  const updateFeedServer = createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/updates.json') {
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(updateFeedBody);
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'text/plain' });
+    res.end('Not found.');
+  });
+  await new Promise((resolve) => updateFeedServer.listen(0, '127.0.0.1', resolve));
+  const updateFeedAddress = updateFeedServer.address();
+  const updateFeedPort = typeof updateFeedAddress === 'object' && updateFeedAddress ? updateFeedAddress.port : 0;
+  const updateFeedUrl = `http://127.0.0.1:${updateFeedPort}/updates.json`;
   const teamServer = spawn(
     'server/kando',
     ['serve', '--port', String(TEAM_PORT), '--data-dir', teamData],
-    { env: { ...process.env, KANDO_WEB_DIR: 'dist' }, stdio: 'ignore' },
+    {
+      env: { ...process.env, KANDO_WEB_DIR: 'dist', KANDO_UPDATE_FEED: updateFeedUrl },
+      stdio: 'ignore',
+    },
   );
   let teamServerError = null;
   teamServer.on('error', (error) => {
@@ -1152,6 +1172,31 @@ async function openBoard(page, boardId = 'board-product-launch') {
     await settle(adaPage, 500);
     await shot(adaPage, 'team-notifications-390.png');
     await adaPage.setViewportSize({ width: 1440, height: 900 });
+    await adaPage.keyboard.press('Escape');
+    await inbox.waitFor({ state: 'hidden' });
+
+    // Admin update notice: banner, What's new with change list, and Admin → Updates.
+    const updateBanner = adaPage.getByTestId('update-banner');
+    await updateBanner.waitFor({ state: 'visible', timeout: 15000 });
+    await settle(adaPage, 450);
+    await shot(adaPage, 'updates-banner-1440.png');
+    await updateBanner.getByRole('button', { name: "What's new" }).click();
+    const whatsNewDialog = adaPage.getByRole('dialog', { name: "What's new in Kando 1.2.0" });
+    await whatsNewDialog.waitFor({ state: 'visible' });
+    await settle(adaPage, 450);
+    await shot(adaPage, 'updates-whats-new-1440.png');
+    await whatsNewDialog.getByRole('button', { name: "Close what's new" }).click();
+    await whatsNewDialog.waitFor({ state: 'hidden' });
+    await adaPage.getByRole('button', { name: 'Admin', exact: true }).click();
+    const updatesAdminDialog = adaPage.getByRole('dialog');
+    await updatesAdminDialog.getByTestId('entitlements-card').waitFor();
+    await updatesAdminDialog.getByRole('tab', { name: 'Updates', exact: true }).click();
+    await updatesAdminDialog.getByTestId('updates-panel').waitFor();
+    await updatesAdminDialog.getByTestId('updates-current-version').waitFor();
+    await settle(adaPage, 500);
+    await shot(adaPage, 'admin-updates-1440.png');
+    await updatesAdminDialog.getByRole('button', { name: 'Close admin' }).click();
+    await updatesAdminDialog.waitFor({ state: 'hidden' });
   } finally {
     for (const context of teamContexts) {
       await context.close().catch(() => {});
@@ -1164,6 +1209,7 @@ async function openBoard(page, boardId = 'board-product-launch') {
         resolve();
       });
     });
+    await new Promise((resolve) => updateFeedServer.close(resolve));
     await rm(teamData, { recursive: true, force: true }).catch(() => {});
   }
 }

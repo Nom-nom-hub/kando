@@ -7,6 +7,15 @@ needed.
 This release adds prebuilt apps for Windows, Linux and macOS, a first-run setup wizard, a
 **Get your team in** panel, a self-hosting guide, and easy access from other devices. You no longer need to build Kando from source to use it with your team.
 
+## New: in-app updates for Admins
+
+- **Update notice:** the workspace Admin sees a small banner, **Kando 1.2.0 is available**, when the public update feed lists a newer release. Non-admin members never see update controls. **What's new** shows the version, release date, title, summary and change list before the Admin chooses **Update now** or **Later**. **Later** hides that version for that Admin until a newer version appears.
+- **Admin → Updates:** shows the current Kando version, last checked time, **Check for updates**, the feed URL for transparency, the available release, and the history of applied updates with times and results.
+- **Safe self-update:** only after **Update now** and a confirmation, Kando takes a fresh safety backup (`kando backup --label pre-update`), downloads the archive for the current platform, verifies its sha256 against the feed, extracts the new binary into a staging folder next to the running binary, runs the new binary's `version` check and any migration steps listed in the release, keeps the old binary as a rollback file, restarts on the same port and data folder, and confirms the new version is serving. If anything fails, Kando rolls back to the old binary, brings the old version back up, leaves the data untouched, and reports **Update failed, Kando is still on <old version>** with a short reason.
+- **Feed:** the server reads `KANDO_UPDATE_FEED` (default `https://nom-nom-hub.github.io/kando-landing/updates.json`) shortly after start and every 6 hours with a plain GET and no telemetry. A sample 1.2.0 feed is in `docs/updates.json`. Network failures are silent in the background; a failed manual check only says **Could not check right now.**
+- **Hosted mode:** hosted servers keep working and hide the self-hosted update controls; updates stay with the Kando operator.
+- **Permissions:** the updater needs write access to the folder that holds the `kando`/`kando.exe` binary (staging folder, swap and `.rollback` file) and to the data folder for the safety backup. README and SELF-HOSTING.md explain the feed, backup, rollback and permissions.
+
 ## New: a richer, smoother board
 
 - **Board look:** boards have 15 background themes (12 gradients and 3 textures, including

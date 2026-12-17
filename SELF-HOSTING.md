@@ -425,6 +425,48 @@ already exists.
 - To move Kando to a new computer: stop the server, copy the whole data folder, install Kando on
   the new computer with the same version or newer, and start it with that data folder.
 
+## Updates
+
+Self-hosted Kando can tell the workspace Admin when a new version is available and install it from inside the app. Only an Admin sees the update controls; non-admin members do not. In hosted mode (`KANDO_MODE=hosted`) these controls are hidden and updates stay with the Kando operator.
+
+### The update feed
+
+Kando reads a small public JSON feed. The default is `https://nom-nom-hub.github.io/kando-landing/updates.json`; set `KANDO_UPDATE_FEED` to use a mirror or your own feed. The document has a top-level `schemaVersion` (`1`) and `releases` newest first. Each release has `version` (semver), `date` (ISO date), `title`, `summary`, `changes` (plain sentences or grouped `{ "heading", "items" }` sections), optional `migrations`, and `downloads` for `windows-amd64`, `linux-amd64`, `darwin-arm64` and `darwin-amd64`, each with `url`, `sha256` and `size`. See the sample [`docs/updates.json`](docs/updates.json) for 1.2.0; replace its placeholder checksums and download URLs with the public links when the feed is published.
+
+Kando checks the feed shortly after start and every 6 hours, plus when an Admin presses **Check for updates** in **Admin → Updates**. Each check is a plain `GET` of the feed URL only: no account, email, installation ID, usage or telemetry is sent. A failed background check is silent. If a manual check fails, the Updates panel says **Could not check right now.** and nothing else changes.
+
+### What the Admin sees
+
+- A small banner at the top of the app says **Kando 1.2.0 is available** (the version comes from the feed). **What's new** opens a panel with the version, date, title, summary and the full change list. **Later** hides the notice for that version for that Admin until a newer version appears. Nothing is installed until the Admin clicks **Update now** and confirms.
+- **Admin → Updates** shows the current version, last checked time, **Check for updates**, the feed URL for transparency, the available release, and a history of applied updates with times and results.
+
+### What Update now does
+
+1. Takes a fresh safety backup with `kando backup --data-dir DATA_DIR --label pre-update`, saved as `DATA_DIR/backups/backup-pre-update-YYYY-MM-DD-HHMMSS.json`. This always takes a new snapshot, even if today's automatic backup already exists.
+2. Downloads the archive for the current platform from the feed URL and checks its `size` and `sha256` against the feed. A mismatch stops the update.
+3. Extracts `kando` (or `kando.exe`) into a staging folder next to the running binary (`.kando-update-<version>`).
+4. Runs the staged binary's `version` check and confirms it reports the target version.
+5. If the release lists migrations, runs them with the staged binary (for example `kando migrate --data-dir DATA_DIR`, which opens the store and applies its schema migrations). Otherwise the new binary's normal startup migration handles the data folder.
+6. Swaps the binary, keeping the old one as `kando.rollback` (or `kando.exe.rollback`), restarts Kando on the same port with the same data folder, and confirms the new version is answering `/api/health`.
+7. On success the update history records **Updated to Kando <version>.** and the app reloads to pick up any new web files.
+
+### Failure and rollback
+
+If anything fails — the download, checksum, extraction, version check, migration, binary swap or the new server not answering — Kando stops the new worker, restores the old binary from the rollback file, starts the old version again on the same port, and keeps the data folder untouched. **Admin → Updates** shows **Update failed, Kando is still on <old version>: <short reason>**. The safety backup from step 1 stays in `DATA_DIR/backups/` so you can restore it if you want.
+
+The updater never deletes or rewrites the data folder beyond what the new version's own migration would do. The backup exists for safety.
+
+### Permissions Kando needs
+
+- **Write access to its own folder:** the server process must be able to create `.kando-update-<version>` next to the `kando`/`kando.exe` binary, rename the binary to `kando.rollback`, and move the staged binary into place. If the install folder is read-only, the update fails safely with a plain message and Kando keeps running the old version.
+- **Write access to the data folder:** for the database, uploads, and the safety backup in `DATA_DIR/backups/`.
+- **Start a child process and listen on the same port:** `kando serve` runs a small supervisor process that starts a worker, and after an update stops the worker and starts the new binary on the same port. Keep running `kando serve` under your service manager (for example systemd); the supervisor stays alive and brings Kando back on failure. If a reverse proxy sits in front, it keeps pointing at the same port.
+- **Windows:** install where the account running Kando can write (for example `%LOCALAPPDATA%\Kando`), and allow `kando.exe` in antivirus if it blocks replacing a running executable. Run the server from a normal console or a service account with write access to the install folder, not from a read-only Program Files folder.
+
+### Updating by hand or moving to a new computer
+
+You can still update by hand or use the install script; the in-app updater is optional. Both paths keep the same data folder.
+
 ## Upgrade Kando
 
 1. Download a backup first: **Admin → Backups → Download backup** (or `./kando backup`).
@@ -471,8 +513,9 @@ or newer and Node.js 22 or newer.
 | --- | --- |
 | `kando serve` | Start the server. Flags: `--port 8080`, `--bind 0.0.0.0`, `--data-dir ./kando-data` |
 | `kando version` | Print the server version |
-| `kando backup` | Write today's backup into the data folder |
+| `kando backup` | Write today's backup into the data folder. `--label pre-update` writes a fresh safety snapshot with a timestamp |
 | `kando restore <backup.json>` | Restore a backup file (stop the server first) |
+| `kando migrate` | Open the data folder and apply schema migrations (safe to run again; used by release migration steps) |
 | `kando seed` | Generate a `KANDO_LICENSE_SEED` for hosted mode |
 | `kando help` | Show usage |
 
@@ -483,7 +526,8 @@ or newer and Node.js 22 or newer.
 | `DATA_DIR` | `./kando-data` | Folder for the database, uploads and backups |
 | `KANDO_BASE_URL` | unset | Public address used in links, for example `https://kando.example.com` |
 | `KANDO_SECURE_COOKIES` | unset | Set to `1` to force Secure cookies behind a TLS proxy |
-| `KANDO_MODE` | `selfhosted` | Leave unset for a self-hosted team server; `hosted` runs many workspaces |
+| `KANDO_UPDATE_FEED` | `https://nom-nom-hub.github.io/kando-landing/updates.json` | Public JSON update feed used by Admin → Updates; plain GET only |
+| `KANDO_MODE` | `selfhosted` | Leave unset for a self-hosted team server; `hosted` runs many workspaces and hides update controls |
 | `KANDO_PRODUCTION` | unset | Set to `1` to require a real `KANDO_LICENSE_SEED` at start |
 
 ## Troubleshooting
