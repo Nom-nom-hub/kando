@@ -28,9 +28,11 @@ import {
   renameBoard,
   renameLabel,
   renameMember,
+  setBoardBackground,
   setBoardDescription,
   setBoardVisibility,
 } from '../lib/boardState';
+import { BACKGROUNDS, getBackground } from '../lib/backgrounds';
 import { CUSTOM_FIELD_TYPE_LABELS } from '../lib/customFields';
 import { LABEL_COLORS, nextMemberColor } from '../lib/labels';
 import {
@@ -212,6 +214,66 @@ export function BoardSettingsDialog({
                 Imported from Trello
               </p>
             ) : null}
+          </section>
+
+          {/* Background */}
+          <section aria-labelledby="board-background-heading">
+            <h3
+              id="board-background-heading"
+              className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted"
+            >
+              Background
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Pick a gradient or textured theme for this board. Lists and cards keep readable
+              contrast on every background.
+            </p>
+            <div
+              className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3"
+              role="group"
+              aria-label="Board backgrounds"
+            >
+              {BACKGROUNDS.map((bg) => {
+                const selected = board.background === bg.id;
+                return (
+                  <button
+                    key={bg.id}
+                    type="button"
+                    aria-label={`Background: ${bg.name}`}
+                    aria-pressed={selected}
+                    onClick={() =>
+                      onChange(
+                        (state) => setBoardBackground(state, board.id, bg.id),
+                        `Change board background to ${bg.name}`,
+                      )
+                    }
+                    className={`group overflow-hidden rounded-2xl border text-left transition hover:-translate-y-0.5 hover:shadow-card ${
+                      selected
+                        ? 'border-ink ring-2 ring-ink/15'
+                        : 'border-line hover:border-line-strong'
+                    }`}
+                  >
+                    <span
+                      className="relative block h-16 w-full"
+                      style={{ background: getBackground(bg.id).css }}
+                    >
+                      <span className="absolute bottom-1.5 left-1.5 flex gap-1">
+                        <span className="h-4 w-9 rounded-md bg-white/75 shadow-sm backdrop-blur" />
+                        <span className="h-4 w-9 rounded-md bg-white/45 shadow-sm backdrop-blur" />
+                      </span>
+                    </span>
+                    <span className="flex items-center justify-between gap-2 bg-surface px-2.5 py-2">
+                      <span className="truncate text-[12px] font-bold text-ink">{bg.name}</span>
+                      {selected ? (
+                        <span className="rounded-full bg-ink px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.06em] text-paper">
+                          Current
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </section>
 
           {/* Visibility */}

@@ -19,14 +19,16 @@ import type {
   Density,
   KandoState,
   LabelDef,
+  LinkPreview,
   Member,
   Priority,
+  VideoProvider,
   ThemeMode,
   Workspace,
   WorkspaceMember,
   WorkspaceRole,
 } from '../types';
-import { BACKGROUND_BY_ID } from './backgrounds';
+import { BACKGROUND_BY_ID, normalizeListColor } from './backgrounds';
 import { isValidISODate } from './date';
 import { makeId, nextIso, normalizeTitle } from './ids';
 import {
@@ -235,6 +237,7 @@ function defaultCardFields(): Pick<
   | 'votes'
   | 'watchers'
   | 'time'
+  | 'linkPreviews'
 > {
   return {
     priority: 'none',
@@ -247,15 +250,18 @@ function defaultCardFields(): Pick<
     votes: [],
     watchers: [],
     time: { estimateMinutes: null, trackedMinutes: 0, timerStartedAt: null },
+    linkPreviews: {},
   };
 }
 
 function defaultListFields(): Pick<
   BoardList,
-  'description' | 'wipLimit' | 'collapsed' | 'isDoneList' | 'sort'
+  'description' | 'wipLimit' | 'collapsed' | 'isDoneList' | 'sort' | 'color'
 > {
-  return { description: '', wipLimit: null, collapsed: false, isDoneList: false, sort: null };
+  return { description: '', wipLimit: null, collapsed: false, isDoneList: false, sort: null, color: null };
 }
+
+const VIDEO_PROVIDERS: VideoProvider[] = ['youtube', 'vimeo', 'loom', 'direct'];
 
 /** Finds a card in a board and returns its list and position. */
 export function locateCard(board: Board, cardId: string): CardLocation | null {
@@ -609,6 +615,11 @@ export function cloneCard(
     })),
     attachments: card.attachments.map((file) => ({ ...file, id: makeId('attachment') })),
     cover: card.cover ? { ...card.cover } : null,
+    linkPreviews: card.linkPreviews
+      ? Object.fromEntries(
+          Object.entries(card.linkPreviews).map(([url, preview]) => [url, { ...preview }]),
+        )
+      : {},
     activity: [
       {
         id: makeId('activity'),
@@ -634,6 +645,7 @@ function cloneList(list: BoardList, options: { title?: string; now?: Date; autho
     title: options.title ?? list.title,
     description: list.description,
     wipLimit: list.wipLimit,
+    color: list.color ?? null,
     isDoneList: list.isDoneList,
     cards: list.cards.map((card) =>
       cloneCard(card, {
@@ -986,6 +998,26 @@ export function deleteMember(
 /* Lists                                                                       */
 /* -------------------------------------------------------------------------- */
 
+export function setListColor(
+  state: KandoState,
+  boardId: string,
+  listId: string,
+  color: string | null,
+): KandoState {
+  const next = color === null ? null : normalizeListColor(color);
+  if (color !== null && next === null) return state;
+  return updateBoard(state, boardId, (board) => {
+    let changed = false;
+    const lists = board.lists.map((list) => {
+      if (list.id !== listId) return list;
+      if ((list.color ?? null) === next) return list;
+      changed = true;
+      return { ...list, color: next };
+    });
+    return changed ? { ...board, lists } : board;
+  });
+}
+
 export function addList(
   state: KandoState,
   boardId: string,
@@ -1299,7 +1331,26 @@ export function updateCard(
       const incoming = patch.cover;
       let nextCover: CardCover | null = null;
       if (incoming !== null) {
-        if (
+        if (incoming && incoming.type === 'video') {
+          const videoUrl = typeof incoming.url === 'string' ? incoming.url.trim() : '';
+          if (/^https?:\/\//i.test(videoUrl)) {
+            const provider =
+              incoming.provider && VIDEO_PROVIDERS.includes(incoming.provider)
+                ? incoming.provider
+                : 'direct';
+            nextCover = {
+              type: 'video',
+              value: typeof incoming.value === 'string' ? incoming.value : '',
+              url: videoUrl,
+              provider,
+              ...(typeof incoming.title === 'string' && incoming.title.trim()
+                ? { title: incoming.title.trim() }
+                : {}),
+            };
+          } else {
+            nextCover = next.cover;
+          }
+        } else if (
           incoming &&
           (incoming.type === 'color' || incoming.type === 'gradient' || incoming.type === 'image') &&
           typeof incoming.value === 'string' &&
@@ -1315,12 +1366,37 @@ export function updateCard(
         (nextCover !== null &&
           next.cover !== null &&
           nextCover.type === next.cover.type &&
-          nextCover.value === next.cover.value);
+          nextCover.value === next.cover.value &&
+          nextCover.url === next.cover.url);
       if (!sameCover) {
         next.cover = nextCover;
         changed = true;
         logs.push(['cover', nextCover ? 'changed the cover' : 'removed the cover']);
       }
+    }
+
+    if (patch.linkPreviews !== undefined) {
+      const cleaned: Record<string, LinkPreview> = {};
+      for (const [url, preview] of Object.entries(patch.linkPreviews)) {
+        if (!preview || !/^https?:\/\//i.test(url) || !/^https?:\/\//i.test(preview.embedUrl)) {
+          continue;
+        }
+        cleaned[url] = { ...preview, url };
+      }
+      if (JSON.stringify(cleaned) !== JSON.stringify(next.linkPreviews ?? {})) {
+        next.linkPreviews = cleaned;
+        changed = true;
+        logs.push(['link-preview', 'updated a video preview']);
+      }
+    }
+
+    if (patch.subtaskDone !== undefined && patch.subtaskDone !== next.subtaskDone) {
+      next.subtaskDone = patch.subtaskDone;
+      changed = true;
+      logs.push([
+        'completion',
+        patch.subtaskDone ? 'marked this card complete' : 'reopened this card',
+      ]);
     }
 
     if (patch.priority !== undefined && patch.priority !== next.priority) {
@@ -1912,6 +1988,152 @@ export function moveCardToBoard(
   return { ...state, boards, updatedAt: nextIso(state.updatedAt) };
 }
 
+/** Copies a card to another board or list without removing the source card. */
+export function copyCardToBoard(
+  state: KandoState,
+  sourceBoardId: string,
+  cardId: string,
+  targetBoardId: string,
+  targetListId: string,
+  author: string = 'You',
+  now: Date = new Date(),
+): KandoState {
+  const sourceBoard = state.boards.find((board) => board.id === sourceBoardId);
+  const targetBoard = state.boards.find((board) => board.id === targetBoardId);
+  if (!sourceBoard || !targetBoard) return state;
+  const sourceLocation = locateCard(sourceBoard, cardId);
+  if (!sourceLocation || sourceLocation.card.archived) return state;
+  const targetList = targetBoard.lists.find(
+    (list) => list.id === targetListId && !list.archived,
+  );
+  if (!targetList) return state;
+
+  const mapLabels = (ids: string[]): string[] => {
+    const mapped: string[] = [];
+    for (const id of ids) {
+      const sourceLabel = sourceBoard.labels.find((label) => label.id === id);
+      if (!sourceLabel) continue;
+      const targetLabel =
+        targetBoard.labels.find((label) => label.id === id) ??
+        targetBoard.labels.find(
+          (label) => label.name.toLowerCase() === sourceLabel.name.toLowerCase(),
+        );
+      if (targetLabel && !mapped.includes(targetLabel.id)) mapped.push(targetLabel.id);
+    }
+    return mapped;
+  };
+  const mapMembers = (ids: string[]): string[] => {
+    const mapped: string[] = [];
+    for (const id of ids) {
+      const sourceMember = sourceBoard.members.find((member) => member.id === id);
+      if (!sourceMember) continue;
+      const targetMember =
+        targetBoard.members.find((member) => member.id === id) ??
+        targetBoard.members.find(
+          (member) => member.name.toLowerCase() === sourceMember.name.toLowerCase(),
+        );
+      if (targetMember && !mapped.includes(targetMember.id)) mapped.push(targetMember.id);
+    }
+    return mapped;
+  };
+  const mappedFields: Record<string, CustomFieldValue> = {};
+  for (const targetField of targetBoard.customFields) {
+    const sourceField =
+      sourceBoard.customFields.find((field) => field.id === targetField.id) ??
+      sourceBoard.customFields.find(
+        (field) => field.name.toLowerCase() === targetField.name.toLowerCase(),
+      );
+    if (!sourceField) continue;
+    const value = sourceLocation.card.customFields[sourceField.id];
+    if (value !== undefined && value !== null && value !== '') {
+      mappedFields[targetField.id] = value;
+    }
+  }
+
+  const copy = cloneCard(sourceLocation.card, {
+    now,
+    author,
+    activityMessage:
+      sourceBoardId === targetBoardId
+        ? `copied from “${sourceLocation.list.title}”`
+        : `copied from board “${sourceBoard.title}”`,
+  });
+  copy.labels = mapLabels(sourceLocation.card.labels);
+  copy.members = mapMembers(sourceLocation.card.members);
+  copy.customFields = mappedFields;
+
+  const boards = state.boards.map((board) => {
+    if (board.id !== targetBoardId) return board;
+    const lists = board.lists.map((list) => {
+      if (list.id !== targetListId) return list;
+      return {
+        ...list,
+        cards: [
+          ...list.cards.filter((card) => !card.archived),
+          copy,
+          ...list.cards.filter((card) => card.archived),
+        ],
+        sort: null,
+      };
+    });
+    return logBoardActivity(
+      { ...board, lists, updatedAt: nextIso(board.updatedAt) },
+      'card-copied',
+      `copied “${sourceLocation.card.title}” from board “${sourceBoard.title}”`,
+      author,
+      now,
+    );
+  });
+  return { ...state, boards, updatedAt: nextIso(state.updatedAt) };
+}
+
+/** Marks a card complete by moving it to a Done list, or toggles its flag. */
+export function toggleCardComplete(
+  state: KandoState,
+  boardId: string,
+  cardId: string,
+  author: string = 'You',
+  now: Date = new Date(),
+): KandoState {
+  const board = state.boards.find((item) => item.id === boardId);
+  if (!board) return state;
+  const location = locateCard(board, cardId);
+  if (!location || location.card.archived) return state;
+  const doneList = board.lists.find((list) => !list.archived && list.isDoneList);
+  if (!doneList) {
+    return updateCard(
+      state,
+      boardId,
+      cardId,
+      { subtaskDone: !location.card.subtaskDone },
+      author,
+      now,
+    );
+  }
+  if (location.list.id === doneList.id) {
+    const target = board.lists.find((list) => !list.archived && !list.isDoneList);
+    if (!target) return state;
+    return moveCard(
+      state,
+      boardId,
+      cardId,
+      target.id,
+      target.cards.filter((card) => !card.archived).length,
+      author,
+      now,
+    );
+  }
+  return moveCard(
+    state,
+    boardId,
+    cardId,
+    doneList.id,
+    doneList.cards.filter((card) => !card.archived).length,
+    author,
+    now,
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /* Checklists                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -2297,6 +2519,43 @@ export function toggleCommentReaction(
       name,
       now,
     );
+  });
+}
+
+export function addLinkAttachment(
+  state: KandoState,
+  boardId: string,
+  cardId: string,
+  input: { name: string; url: string },
+  author: string = 'You',
+  now: Date = new Date(),
+): KandoState {
+  const url = input.url.trim();
+  if (!/^https?:\/\//i.test(url)) return state;
+  let fallbackName = url;
+  try {
+    const parsed = new URL(url);
+    fallbackName = parsed.hostname.replace(/^www\./, '') + parsed.pathname;
+  } catch {
+    // Use the URL text as the name.
+  }
+  const name = input.name.trim() || fallbackName || 'Link';
+  return mutateCard(state, boardId, cardId, (card) => {
+    const attachment: Attachment = {
+      id: makeId('attachment'),
+      name,
+      mime: 'text/uri-list',
+      size: 0,
+      dataUrl: url,
+      url,
+      createdAt: now.toISOString(),
+    };
+    const next: Card = {
+      ...card,
+      attachments: [...card.attachments, attachment],
+      updatedAt: nextIso(card.updatedAt),
+    };
+    return logCard(next, 'attachment', `attached link “${name}”`, author, now);
   });
 }
 

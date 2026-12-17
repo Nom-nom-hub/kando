@@ -27,24 +27,39 @@ import {
   ListChecks,
   ListTree,
   MessageSquare,
+  Mic,
   Paperclip,
   Pencil,
+  Play,
   Plus,
   Repeat,
   Save,
   SlidersHorizontal,
+  Square,
   Tag,
   ThumbsUp,
   Timer,
   Trash2,
   Upload,
   Users,
+  Video,
   X,
 } from 'lucide-react';
-import type { Board, BoardList, Card, KandoState, LabelDef, Member } from '../types';
+import type {
+  Attachment,
+  Board,
+  BoardList,
+  Card,
+  CardPatch,
+  KandoState,
+  LabelDef,
+  LinkPreview,
+  Member,
+} from '../types';
 import {
   REACTION_EMOJIS,
   addAttachment,
+  addLinkAttachment,
   addChecklist,
   addChecklistItem,
   addComment,
@@ -56,6 +71,7 @@ import {
   deleteComment,
   editChecklistItem,
   editComment,
+  findCard,
   getBoardChecklists,
   getChecklistProgressFor,
   makeId,
@@ -73,6 +89,12 @@ import {
   validateAttachmentFile,
 } from '../lib/attachments';
 import { CARD_COVER_PRESETS } from '../lib/backgrounds';
+import {
+  collectCardVideoLinks,
+  fetchVideoPreview,
+  parseVideoLink,
+  previewForUrl,
+} from '../lib/linkPreviews';
 import {
   describeDueDate,
   formatDueDate,
@@ -154,6 +176,63 @@ function dueBadgeClasses(state: ReturnType<typeof getDueBadgeState>): string {
   return 'bg-canvas text-ink-soft';
 }
 
+function providerLabel(provider: LinkPreview['provider']): string {
+  if (provider === 'youtube') return 'YouTube';
+  if (provider === 'vimeo') return 'Vimeo';
+  if (provider === 'loom') return 'Loom';
+  return 'Video file';
+}
+
+function applyPreviewToCard(
+  state: KandoState,
+  boardId: string,
+  cardId: string,
+  preview: LinkPreview,
+  displayName: string,
+  coverMode: 'auto' | 'force' | 'none',
+): KandoState {
+  const current = findCard(state, boardId, cardId);
+  if (!current) return state;
+  const linkPreviews = { ...(current.linkPreviews ?? {}), [preview.url]: preview };
+  const patch: CardPatch = { linkPreviews };
+  if (coverMode === 'force' || (coverMode === 'auto' && !current.cover)) {
+    patch.cover = {
+      type: 'video',
+      value: preview.thumbnailUrl,
+      url: preview.url,
+      provider: preview.provider,
+      title: preview.title,
+    };
+  }
+  return updateCard(state, boardId, cardId, patch, displayName);
+}
+
+function AttachmentMedia({ file }: { file: Attachment }) {
+  if (file.mime.startsWith('audio/')) {
+    return (
+      <audio
+        controls
+        preload="metadata"
+        src={file.dataUrl}
+        aria-label={`Audio player for ${file.name}`}
+        className="mt-2 h-9 w-full max-w-[420px]"
+      />
+    );
+  }
+  if (file.mime.startsWith('video/')) {
+    return (
+      <video
+        controls
+        preload="metadata"
+        src={file.dataUrl}
+        aria-label={`Video player for ${file.name}`}
+        className="mt-2 max-h-64 w-full max-w-[460px] rounded-xl bg-black"
+      />
+    );
+  }
+  return null;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Cover                                                                       */
 /* -------------------------------------------------------------------------- */
@@ -161,17 +240,51 @@ function dueBadgeClasses(state: ReturnType<typeof getDueBadgeState>): string {
 function CoverSection({
   boardId,
   card,
+  displayName,
   onChange,
 }: {
   boardId: string;
   card: Card;
+  displayName: string;
   onChange: CardModalProps['onChange'];
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [videoUrl, setVideoUrl] = useState('');
+  const [videoBusy, setVideoBusy] = useState(false);
+  const [videoError, setVideoError] = useState<string | null>(null);
 
   const setCover = (cover: Card['cover'], label: string) => {
-    onChange((state) => updateCard(state, boardId, card.id, { cover }), label);
+    onChange((state) => updateCard(state, boardId, card.id, { cover }, displayName), label);
+  };
+
+  const submitVideoCover = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const raw = videoUrl.trim();
+    if (!parseVideoLink(raw)) {
+      setVideoError('Paste a Loom, YouTube, Vimeo, or direct video file link.');
+      return;
+    }
+    setVideoError(null);
+    setVideoBusy(true);
+    try {
+      const preview = await fetchVideoPreview(raw);
+      if (!preview) {
+        setVideoError(
+          'Could not load a preview for that link. Check the URL or your connection. The link can still be added as a plain link attachment.',
+        );
+        return;
+      }
+      onChange(
+        (state) => applyPreviewToCard(state, boardId, card.id, preview, displayName, 'force'),
+        'Set video cover',
+      );
+      setVideoUrl('');
+    } catch {
+      setVideoError('Could not load a preview right now. The link was not changed.');
+    } finally {
+      setVideoBusy(false);
+    }
   };
 
   const handleFile = async (file: File | undefined) => {
@@ -200,6 +313,28 @@ function CoverSection({
         {card.cover ? (
           card.cover.type === 'image' ? (
             <img src={card.cover.value} alt="Current card cover" className="h-20 w-full object-cover" />
+          ) : card.cover.type === 'video' ? (
+            <div className="relative h-24 w-full overflow-hidden bg-[#1f2a25]">
+              {card.cover.value ? (
+                <img
+                  src={card.cover.value}
+                  alt="Current card cover"
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="h-full w-full bg-[linear-gradient(135deg,#2F6B55_0%,#1F2937_100%)]" />
+              )}
+              <span className="absolute inset-0 grid place-items-center">
+                <span className="grid h-9 w-9 place-items-center rounded-full bg-ember-strong text-white shadow-lift ring-4 ring-white/30">
+                  <Play size={15} fill="currentColor" aria-hidden="true" />
+                </span>
+              </span>
+              {card.cover.title ? (
+                <span className="absolute inset-x-2 bottom-1.5 truncate text-[10.5px] font-bold text-white/90 drop-shadow">
+                  {card.cover.title}
+                </span>
+              ) : null}
+            </div>
           ) : (
             <div className="h-12 w-full" style={{ background: card.cover.value }} aria-hidden="true" />
           )
@@ -283,6 +418,42 @@ function CoverSection({
           {error}
         </p>
       ) : null}
+
+      <form onSubmit={submitVideoCover} className="mt-3 rounded-2xl border border-line bg-paper p-2.5">
+        <label htmlFor="cover-video-link" className="text-[11.5px] font-bold text-ink-soft">
+          Video link cover
+        </label>
+        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <input
+            id="cover-video-link"
+            type="url"
+            value={videoUrl}
+            onChange={(event) => {
+              setVideoUrl(event.target.value);
+              setVideoError(null);
+            }}
+            placeholder="Loom, YouTube, Vimeo, or .mp4 link…"
+            autoComplete="off"
+            className="h-9 min-w-0 flex-1 rounded-full border border-line bg-surface px-3 text-[12px] font-semibold text-ink transition placeholder:font-medium placeholder:text-muted focus:border-ember-strong"
+          />
+          <button
+            type="submit"
+            disabled={videoBusy || !videoUrl.trim()}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-ink px-3.5 text-[12px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
+          >
+            <Video size={13} aria-hidden="true" />
+            {videoBusy ? 'Fetching…' : 'Set video cover'}
+          </button>
+        </div>
+        <p className="mt-1.5 text-[10.5px] leading-relaxed text-muted">
+          Fetches a preview only when you add the link. Offline, the link stays a plain link.
+        </p>
+        {videoError ? (
+          <p role="alert" className="mt-1.5 text-[11.5px] font-semibold text-[#9F2C16]">
+            {videoError}
+          </p>
+        ) : null}
+      </form>
     </div>
   );
 }
@@ -305,6 +476,146 @@ function AttachmentsSection({
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkNotice, setLinkNotice] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<number | null>(null);
+
+  const stopStream = () => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+  };
+
+  useEffect(
+    () => () => {
+      if (recordTimerRef.current !== null) window.clearInterval(recordTimerRef.current);
+      const recorder = recorderRef.current;
+      if (recorder && recorder.state !== 'inactive') {
+        try {
+          recorder.stop();
+        } catch {
+          // Ignore cleanup errors.
+        }
+      }
+      stopStream();
+    },
+    [],
+  );
+
+  const submitLink = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const url = linkUrl.trim();
+    if (!/^https?:\/\//i.test(url)) {
+      setError('Enter a full link starting with http:// or https://.');
+      return;
+    }
+    setError(null);
+    setLinkNotice(null);
+    onChange(
+      (state) => addLinkAttachment(state, board.id, card.id, { name: '', url }, displayName),
+      'Add link attachment',
+    );
+    setLinkUrl('');
+    setLinkBusy(true);
+    try {
+      const preview = await fetchVideoPreview(url);
+      if (preview) {
+        onChange(
+          (state) => applyPreviewToCard(state, board.id, card.id, preview, displayName, 'auto'),
+          'Update link preview',
+        );
+        setLinkNotice('Link saved with a video preview.');
+      } else if (parseVideoLink(url)) {
+        setLinkNotice('Link saved. Preview is not available right now, so it stays a plain link.');
+      } else {
+        setLinkNotice('Link saved.');
+      }
+    } catch {
+      setLinkNotice('Link saved. Preview is not available right now, so it stays a plain link.');
+    } finally {
+      setLinkBusy(false);
+    }
+  };
+
+  const startRecording = async () => {
+    setError(null);
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setError('Voice recording is not available in this browser. Add an audio file instead.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const recorder = new MediaRecorder(stream);
+      recorderRef.current = recorder;
+      chunksRef.current = [];
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunksRef.current.push(event.data);
+      };
+      recorder.onstop = async () => {
+        if (recordTimerRef.current !== null) {
+          window.clearInterval(recordTimerRef.current);
+          recordTimerRef.current = null;
+        }
+        stopStream();
+        setRecording(false);
+        setRecordSeconds(0);
+        const blob = new Blob(chunksRef.current, {
+          type: recorder.mimeType || 'audio/webm',
+        });
+        chunksRef.current = [];
+        if (blob.size === 0) return;
+        try {
+          const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+          const name = `Voice note ${stamp}.webm`;
+          const file = new File([blob], name, { type: blob.type || 'audio/webm' });
+          const dataUrl = await readFileAsDataUrl(file);
+          onChange(
+            (state) =>
+              addAttachment(
+                state,
+                board.id,
+                card.id,
+                { name, mime: file.type, size: blob.size, dataUrl },
+                displayName,
+              ),
+            'Add voice note',
+          );
+        } catch {
+          setError('Could not save that voice note. Try again or add an audio file.');
+        }
+      };
+      recorder.start();
+      setRecording(true);
+      setRecordSeconds(0);
+      recordTimerRef.current = window.setInterval(() => {
+        setRecordSeconds((seconds) => seconds + 1);
+      }, 1000);
+    } catch {
+      stopStream();
+      setRecording(false);
+      setError('Microphone access was blocked. Allow the microphone or add an audio file instead.');
+    }
+  };
+
+  const stopRecording = () => {
+    const recorder = recorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.stop();
+    } else {
+      stopStream();
+      setRecording(false);
+    }
+  };
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -362,10 +673,60 @@ function AttachmentsSection({
           <Paperclip size={14} aria-hidden="true" />
           {busy ? 'Reading files…' : 'Add attachment'}
         </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            if (recording) stopRecording();
+            else void startRecording();
+          }}
+          className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-4 text-[12.5px] font-bold transition disabled:opacity-50 ${
+            recording
+              ? 'border-ember-strong bg-ember-strong text-white'
+              : 'border-line-strong bg-surface text-ink hover:bg-canvas'
+          }`}
+        >
+          {recording ? (
+            <Square size={13} fill="currentColor" aria-hidden="true" />
+          ) : (
+            <Mic size={14} aria-hidden="true" />
+          )}
+          {recording ? `Stop recording (${recordSeconds}s)` : 'Record voice note'}
+        </button>
         <span className="text-[11.5px] font-semibold text-muted">
           Up to {formatSize(MAX_FILE_BYTES)} per file. Stored only in this browser.
         </span>
       </div>
+      <form onSubmit={submitLink} className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <label htmlFor="card-link-url" className="sr-only">
+          Video or link URL
+        </label>
+        <input
+          id="card-link-url"
+          type="url"
+          value={linkUrl}
+          onChange={(event) => {
+            setLinkUrl(event.target.value);
+            setLinkNotice(null);
+          }}
+          placeholder="Paste a Loom, YouTube, Vimeo, or video link…"
+          autoComplete="off"
+          className="h-10 min-w-0 flex-1 rounded-full border border-line bg-surface px-3.5 text-[12.5px] font-semibold text-ink transition placeholder:font-medium placeholder:text-muted focus:border-ember-strong"
+        />
+        <button
+          type="submit"
+          disabled={linkBusy || !linkUrl.trim()}
+          className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-4 text-[12.5px] font-bold text-ink transition hover:bg-canvas disabled:opacity-40"
+        >
+          <Link2 size={14} aria-hidden="true" />
+          {linkBusy ? 'Checking link…' : 'Add link'}
+        </button>
+      </form>
+      {linkNotice ? (
+        <p role="status" className="mt-1.5 text-[11.5px] font-semibold text-ink-soft">
+          {linkNotice}
+        </p>
+      ) : null}
       {error ? (
         <p role="alert" className="mt-2 rounded-xl bg-[#FCE8E2] px-3 py-2 text-xs font-semibold text-[#9F2C16]">
           {error}
@@ -431,6 +792,7 @@ function AttachmentsSection({
                       Download
                     </a>
                   )}
+                  <AttachmentMedia file={file} />
                 </div>
                 <button
                   type="button"
@@ -1012,6 +1374,175 @@ function CommentsSection({
 /* CardModal                                                                   */
 /* -------------------------------------------------------------------------- */
 
+function VideoLinksSection({
+  board,
+  card,
+  displayName,
+  onChange,
+}: {
+  board: Board;
+  card: Card;
+  displayName: string;
+  onChange: CardModalProps['onChange'];
+}) {
+  const links = useMemo(() => collectCardVideoLinks(card), [card]);
+  const [playingUrl, setPlayingUrl] = useState<string | null>(null);
+
+  if (links.length === 0) return null;
+
+  return (
+    <Section id="card-video-links-heading" title="Video links" icon={<Video size={14} aria-hidden="true" />}>
+      <div className="space-y-2.5">
+        {links.map((link) => {
+          const preview = previewForUrl(card, link.url);
+          const playing = playingUrl === link.url && preview !== null;
+          const isCover =
+            card.cover?.type === 'video' && card.cover.url === preview?.url;
+          return (
+            <div key={link.url} className="overflow-hidden rounded-2xl border border-line bg-paper">
+              {playing && preview ? (
+                <div>
+                  {preview.provider === 'direct' ? (
+                    <video
+                      controls
+                      autoPlay
+                      src={preview.embedUrl}
+                      aria-label={`Video player for ${link.name}`}
+                      className="max-h-[360px] w-full bg-black"
+                    />
+                  ) : (
+                    <iframe
+                      src={preview.embedUrl}
+                      title={preview.title || link.name}
+                      allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+                      allowFullScreen
+                      className="aspect-video w-full border-0 bg-black"
+                    />
+                  )}
+                  <div className="flex items-center justify-between gap-2 px-3 py-2">
+                    <span className="truncate text-[12px] font-bold text-ink">
+                      {preview.title || link.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPlayingUrl(null)}
+                      className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-line-strong bg-surface px-3 text-[11.5px] font-bold text-ink transition hover:bg-canvas"
+                    >
+                      <X size={12} aria-hidden="true" />
+                      Close video
+                    </button>
+                  </div>
+                </div>
+              ) : preview ? (
+                <div className="flex flex-col gap-3 p-2.5 sm:flex-row sm:items-center">
+                  <button
+                    type="button"
+                    onClick={() => setPlayingUrl(link.url)}
+                    aria-label={`Play video: ${preview.title || link.name}`}
+                    className="relative h-28 w-full shrink-0 overflow-hidden rounded-xl bg-[#1f2a25] sm:w-44"
+                  >
+                    {preview.thumbnailUrl ? (
+                      <img
+                        src={preview.thumbnailUrl}
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <span className="block h-full w-full bg-[linear-gradient(135deg,#2F6B55_0%,#1F2937_100%)]" />
+                    )}
+                    <span className="absolute inset-0 grid place-items-center">
+                      <span className="grid h-10 w-10 place-items-center rounded-full bg-ember-strong text-white shadow-lift ring-4 ring-white/30">
+                        <Play size={16} fill="currentColor" aria-hidden="true" />
+                      </span>
+                    </span>
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-bold text-ink">
+                      {preview.title || link.name}
+                    </p>
+                    <p className="mt-0.5 text-[11.5px] font-semibold text-muted">
+                      {providerLabel(preview.provider)} ·{' '}
+                      {link.name === 'Description link' ? 'From description' : 'Link attachment'}
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPlayingUrl(link.url)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink px-3 text-[11.5px] font-bold text-paper transition hover:bg-[#2b352f]"
+                      >
+                        <Play size={12} fill="currentColor" aria-hidden="true" />
+                        Play here
+                      </button>
+                      {!isCover ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChange(
+                              (state) =>
+                                applyPreviewToCard(
+                                  state,
+                                  board.id,
+                                  card.id,
+                                  preview,
+                                  displayName,
+                                  'force',
+                                ),
+                              'Use video as cover',
+                            )
+                          }
+                          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3 text-[11.5px] font-bold text-ink transition hover:bg-canvas"
+                        >
+                          <ImagePlus size={12} aria-hidden="true" />
+                          Use as cover
+                        </button>
+                      ) : (
+                        <span className="inline-flex h-8 items-center rounded-full bg-fern-soft px-3 text-[11.5px] font-bold text-fern">
+                          Card cover
+                        </span>
+                      )}
+                      <a
+                        href={link.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[11.5px] font-bold text-ember-strong underline-offset-2 hover:underline"
+                      >
+                        <ExternalLink size={12} aria-hidden="true" />
+                        Open link
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-canvas text-ink-soft">
+                    <Link2 size={15} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12.5px] font-bold text-ink">{link.name}</p>
+                    <p className="text-[11px] font-semibold text-muted">
+                      Preview not available. The link is saved as a plain link.
+                    </p>
+                  </div>
+                  <a
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Open video link ${link.name}`}
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-line-strong bg-surface px-3 text-[11.5px] font-bold text-ember-strong"
+                  >
+                    <ExternalLink size={12} aria-hidden="true" />
+                    Open link
+                  </a>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
+
 export function CardModal({
   board,
   list,
@@ -1059,12 +1590,34 @@ export function CardModal({
     }
   };
 
+  const refreshPreviewsForDescription = async (nextDescription: string) => {
+    const links = collectCardVideoLinks({
+      description: nextDescription,
+      attachments: card.attachments,
+    });
+    for (const link of links) {
+      if (previewForUrl(card, link.url)) continue;
+      try {
+        const preview = await fetchVideoPreview(link.url);
+        if (!preview) continue;
+        onChange(
+          (state) => applyPreviewToCard(state, board.id, card.id, preview, displayName, 'auto'),
+          'Update link preview',
+        );
+      } catch {
+        // A failed preview fetch never blocks saving the description.
+      }
+    }
+  };
+
   const saveDescription = () => {
     if (description !== card.description) {
+      const nextDescription = description;
       onChange(
-        (state) => updateCard(state, board.id, card.id, { description }, displayName),
+        (state) => updateCard(state, board.id, card.id, { description: nextDescription }, displayName),
         'Edit description',
       );
+      void refreshPreviewsForDescription(nextDescription);
     }
   };
 
@@ -1687,6 +2240,7 @@ export function CardModal({
                               <p className="mt-0.5 text-[11.5px] font-semibold text-muted">
                                 {linkUrl ? 'Link attachment' : formatSize(file.size)}
                               </p>
+                              <AttachmentMedia file={file} />
                             </div>
                             {linkUrl ? (
                               <a
@@ -1724,6 +2278,13 @@ export function CardModal({
                 />
                 )}
               </Section>
+
+              <VideoLinksSection
+                board={board}
+                card={card}
+                displayName={displayName}
+                onChange={onChange}
+              />
 
               {/* Comments */}
               <Section
@@ -1795,6 +2356,23 @@ export function CardModal({
                     {card.cover ? (
                       card.cover.type === 'image' ? (
                         <img src={card.cover.value} alt="Current card cover" className="h-20 w-full object-cover" />
+                      ) : card.cover.type === 'video' ? (
+                        <div className="relative h-24 w-full overflow-hidden bg-[#1f2a25]">
+                          {card.cover.value ? (
+                            <img
+                              src={card.cover.value}
+                              alt="Current card cover"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="h-full w-full bg-[linear-gradient(135deg,#2F6B55_0%,#1F2937_100%)]" />
+                          )}
+                          <span className="absolute inset-0 grid place-items-center">
+                            <span className="grid h-9 w-9 place-items-center rounded-full bg-ember-strong text-white shadow-lift ring-4 ring-white/30">
+                              <Play size={15} fill="currentColor" aria-hidden="true" />
+                            </span>
+                          </span>
+                        </div>
                       ) : (
                         <div className="h-12 w-full" style={{ background: card.cover.value }} aria-hidden="true" />
                       )
@@ -1805,7 +2383,12 @@ export function CardModal({
                     )}
                   </div>
                 ) : (
-                  <CoverSection boardId={board.id} card={card} onChange={onChange} />
+                  <CoverSection
+                    boardId={board.id}
+                    card={card}
+                    displayName={displayName}
+                    onChange={onChange}
+                  />
                 )}
               </Section>
 

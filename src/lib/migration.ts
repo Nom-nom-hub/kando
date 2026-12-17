@@ -33,6 +33,7 @@ import type {
   Density,
   KandoState,
   LabelDef,
+  LinkPreview,
   ListSortKey,
   Member,
   Priority,
@@ -43,7 +44,7 @@ import type {
   WorkspaceMember,
   WorkspaceRole,
 } from '../types';
-import { BACKGROUND_BY_ID } from './backgrounds';
+import { BACKGROUND_BY_ID, normalizeListColor } from './backgrounds';
 import { isValidISODate } from './date';
 import { makeId, normalizeTitle } from './ids';
 import { defaultLabels, isValidHexColor, makeInitials } from './labels';
@@ -204,7 +205,49 @@ function normalizeCover(raw: unknown): CardCover | null {
   if ((type === 'color' || type === 'gradient' || type === 'image') && value) {
     return { type, value };
   }
+  if (type === 'video') {
+    const url = text(raw.url).trim();
+    if (!/^https?:\/\//i.test(url)) return null;
+    const provider =
+      raw.provider === 'youtube' ||
+      raw.provider === 'vimeo' ||
+      raw.provider === 'loom' ||
+      raw.provider === 'direct'
+        ? raw.provider
+        : 'direct';
+    const cover: CardCover = { type: 'video', value, url, provider };
+    const title = text(raw.title).trim();
+    if (title) cover.title = title;
+    return cover;
+  }
   return null;
+}
+
+function normalizeLinkPreviews(raw: unknown): Record<string, LinkPreview> {
+  const result: Record<string, LinkPreview> = {};
+  if (!isRecord(raw)) return result;
+  for (const [url, item] of Object.entries(raw)) {
+    if (!isRecord(item) || !/^https?:\/\//i.test(url)) continue;
+    const provider =
+      item.provider === 'youtube' ||
+      item.provider === 'vimeo' ||
+      item.provider === 'loom' ||
+      item.provider === 'direct'
+        ? item.provider
+        : null;
+    const embedUrl = text(item.embedUrl).trim();
+    if (!provider || !/^https?:\/\//i.test(embedUrl)) continue;
+    const thumbnailUrl = text(item.thumbnailUrl).trim();
+    result[url] = {
+      url,
+      provider,
+      embedUrl,
+      thumbnailUrl: /^https?:\/\//i.test(thumbnailUrl) ? thumbnailUrl : '',
+      title: text(item.title).trim() || 'Video',
+      addedAt: isoOr(item.addedAt, new Date().toISOString()),
+    };
+  }
+  return result;
 }
 
 function normalizeActivity(raw: unknown, index: number, fallbackDate: string): ActivityEntry | null {
@@ -485,6 +528,7 @@ function normalizeCard(raw: unknown, now: string, fields: CustomField[]): Card |
     comments,
     attachments,
     cover: normalizeCover(raw.cover),
+    linkPreviews: normalizeLinkPreviews(raw.linkPreviews),
     activity,
     history: normalizeHistory(raw.history, updatedAt),
     archived: Boolean(raw.archived),
@@ -513,6 +557,7 @@ function normalizeList(raw: unknown, now: string, fields: CustomField[]): BoardL
     title,
     description: text(raw.description),
     wipLimit,
+    color: normalizeListColor(raw.color),
     collapsed: Boolean(raw.collapsed),
     isDoneList: Boolean(raw.isDoneList),
     sort: SORT_KEYS.includes(raw.sort as ListSortKey) ? (raw.sort as ListSortKey) : null,

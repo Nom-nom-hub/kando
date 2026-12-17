@@ -8,6 +8,7 @@ interface MoveCardDialogProps {
   workspace: KandoState;
   sourceBoardId: string;
   cardId: string;
+  mode?: 'move' | 'copy';
   onClose: () => void;
   onMove: (targetBoardId: string, targetListId: string) => void;
 }
@@ -16,6 +17,7 @@ export function MoveCardDialog({
   workspace,
   sourceBoardId,
   cardId,
+  mode = 'move',
   onClose,
   onMove,
 }: MoveCardDialogProps) {
@@ -66,20 +68,24 @@ export function MoveCardDialog({
             </span>
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-ember-strong">
-                Move card
+                {mode === 'copy' ? 'Copy card' : 'Move card'}
               </p>
               <h2
                 id="move-card-title"
                 className="font-display text-[24px] font-semibold leading-tight tracking-[-0.02em] text-ink"
               >
-                {card ? `Move “${card.title}”` : 'Move card'}
+                {card
+                  ? `${mode === 'copy' ? 'Copy' : 'Move'} “${card.title}”`
+                  : mode === 'copy'
+                    ? 'Copy card'
+                    : 'Move card'}
               </h2>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close move card dialog"
+                            aria-label={mode === 'copy' ? 'Close copy card dialog' : 'Close move card dialog'}
             className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted transition hover:bg-canvas hover:text-ink"
           >
             <X size={18} aria-hidden="true" />
@@ -88,7 +94,8 @@ export function MoveCardDialog({
 
         <div className="kando-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-2 pt-4 sm:px-7">
           <p className="text-xs leading-relaxed text-muted">
-            Pick another board and list. Labels and members with matching names move with the card.
+            Pick a board and list. Labels and members with matching names travel with the card.
+            {mode === 'copy' ? ' The original card stays where it is.' : ''}
           </p>
           <label className="mt-4 block">
             <span className="text-[11.5px] font-bold uppercase tracking-[0.12em] text-ink-soft">
@@ -148,7 +155,7 @@ export function MoveCardDialog({
             disabled={!canMove}
             className="inline-flex h-11 items-center gap-1.5 rounded-full bg-ink px-5 text-sm font-semibold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
           >
-            Move card
+            {mode === 'copy' ? 'Copy card' : 'Move card'}
           </button>
         </div>
       </form>

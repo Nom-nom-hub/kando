@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import type { BackgroundId } from '../types';
 
 export type CoverArt = 'sun' | 'peaks' | 'orbit' | 'arch' | 'tide' | 'bloom' | 'grid' | 'dunes';
@@ -86,6 +87,24 @@ export const BACKGROUNDS: readonly BoardBackground[] = [
     art: 'grid',
     css: LINEN_TEXTURE,
   },
+  {
+    id: 'aurora',
+    name: 'Aurora Mesh',
+    art: 'orbit',
+    css: 'radial-gradient(90% 80% at 8% 12%, rgba(255,214,177,0.85) 0%, rgba(255,214,177,0) 55%), radial-gradient(80% 80% at 92% 8%, rgba(150,196,255,0.78) 0%, rgba(150,196,255,0) 58%), radial-gradient(90% 90% at 65% 100%, rgba(202,154,238,0.8) 0%, rgba(202,154,238,0) 62%), linear-gradient(135deg, #1D3658 0%, #4A4A8F 50%, #8B4F87 100%)',
+  },
+  {
+    id: 'terrazzo',
+    name: 'Terrazzo Texture',
+    art: 'bloom',
+    css: 'radial-gradient(circle at 14% 22%, rgba(255,214,170,0.55) 0 2.2%, transparent 2.6%), radial-gradient(circle at 34% 72%, rgba(255,255,255,0.34) 0 1.8%, transparent 2.2%), radial-gradient(circle at 58% 18%, rgba(160,224,214,0.45) 0 2.4%, transparent 2.8%), radial-gradient(circle at 76% 64%, rgba(255,206,196,0.48) 0 1.6%, transparent 2%), radial-gradient(circle at 92% 30%, rgba(255,236,180,0.45) 0 2%, transparent 2.4%), linear-gradient(140deg, #3B6D70 0%, #507F7A 45%, #2D4A5C 100%)',
+  },
+  {
+    id: 'mesh',
+    name: 'Paper Weave',
+    art: 'grid',
+    css: 'repeating-linear-gradient(45deg, rgba(255,255,255,0.10) 0 2px, transparent 2px 9px), repeating-linear-gradient(-45deg, rgba(28,35,31,0.08) 0 2px, transparent 2px 9px), linear-gradient(130deg, #D9BFA2 0%, #AE8A6A 48%, #6E5544 100%)',
+  },
 ] as const;
 
 export const BACKGROUND_BY_ID: Record<BackgroundId, BoardBackground> = Object.fromEntries(
@@ -94,6 +113,42 @@ export const BACKGROUND_BY_ID: Record<BackgroundId, BoardBackground> = Object.fr
 
 export function getBackground(id: BackgroundId): BoardBackground {
   return BACKGROUND_BY_ID[id] ?? BACKGROUNDS[0];
+}
+
+export interface ListColorOption {
+  id: string;
+  name: string;
+  value: string;
+}
+
+/** Small list panel palette. `null` keeps the default clean panel. */
+export const LIST_COLORS: readonly ListColorOption[] = [
+  { id: 'ember', name: 'Coral', value: '#D4522D' },
+  { id: 'amber', name: 'Amber', value: '#D99A1C' },
+  { id: 'lime', name: 'Lime', value: '#86A33A' },
+  { id: 'fern', name: 'Fern', value: '#2F8061' },
+  { id: 'teal', name: 'Teal', value: '#1F8D97' },
+  { id: 'sky', name: 'Sky', value: '#4A86C2' },
+  { id: 'iris', name: 'Iris', value: '#7462C9' },
+  { id: 'rose', name: 'Rose', value: '#C55A83' },
+] as const;
+
+export function normalizeListColor(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim().toUpperCase();
+  return LIST_COLORS.some((option) => option.value.toUpperCase() === normalized)
+    ? LIST_COLORS.find((option) => option.value.toUpperCase() === normalized)!.value
+    : null;
+}
+
+/** Readable tinted panel style for a list colour. */
+export function listPanelStyle(color?: string | null): CSSProperties | undefined {
+  const value = normalizeListColor(color);
+  if (!value) return undefined;
+  return {
+    background: `color-mix(in srgb, ${value} 23%, color-mix(in srgb, var(--color-paper) 86%, transparent))`,
+    borderColor: `color-mix(in srgb, ${value} 34%, transparent)`,
+  };
 }
 
 export interface CardCoverPreset {

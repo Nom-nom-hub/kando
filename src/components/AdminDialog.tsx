@@ -33,9 +33,10 @@ import { GetTeamInPanel } from './GetTeamInPanel';
 interface AdminDialogProps {
   session: TeamSession;
   onClose: () => void;
+  initialTab?: AdminTab;
 }
 
-type AdminTab = 'members' | 'team' | 'access' | 'invites' | 'billing' | 'server' | 'backups';
+export type AdminTab = 'members' | 'team' | 'access' | 'invites' | 'billing' | 'server' | 'backups';
 
 const ROLES: WorkspaceRole[] = ['Admin', 'Member', 'Observer', 'Guest'];
 const TABS: Array<{ id: AdminTab; label: string }> = [
@@ -103,11 +104,11 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-export function AdminDialog({ session, onClose }: AdminDialogProps) {
+export function AdminDialog({ session, onClose, initialTab = 'members' }: AdminDialogProps) {
   const [overview, setOverview] = useState<TeamAdminOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [tab, setTab] = useState<AdminTab>('members');
+  const [tab, setTab] = useState<AdminTab>(initialTab);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);

@@ -6,11 +6,12 @@ interface ShortcutsDialogProps {
 }
 
 const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
-  { keys: ['Ctrl', 'K'], label: 'Open the command palette (Cmd+K on Mac)' },
+  { keys: ['Ctrl', 'K'], label: 'Open quick search: find cards and commands (Cmd+K on Mac)' },
   { keys: ['?'], label: 'Open this shortcut sheet' },
   { keys: ['Q'], label: 'Quick capture a card to any board and list' },
   { keys: ['N'], label: 'New card in the focused list' },
   { keys: ['L'], label: 'New list on the current board' },
+  { keys: ['F'], label: 'Focus the board filters' },
   { keys: ['/'], label: 'Focus the card search box' },
   { keys: ['1'], label: 'Switch to Board view' },
   { keys: ['2'], label: 'Switch to List view' },
@@ -21,7 +22,7 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ['Ctrl', 'Z'], label: 'Undo the last change (Cmd+Z on Mac)' },
   { keys: ['Ctrl', 'Shift', 'Z'], label: 'Redo the last undone change (or Ctrl+Y)' },
   { keys: ['Esc'], label: 'Close a modal, menu, or cancel an edit' },
-  { keys: ['Enter'], label: 'Save a title, or open the focused card' },
+  { keys: ['Enter'], label: 'Save a title, add a card from the composer, or open the focused card' },
   { keys: ['Space'], label: 'Pick up or drop a card or list with the keyboard' },
 ];
 

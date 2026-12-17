@@ -162,6 +162,17 @@ html[data-theme="dark"] {
   }
 }
 
+@keyframes kando-cover-in {
+  from {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @keyframes kando-float {
   0%,
   100% {
@@ -227,17 +238,54 @@ html[data-theme="dark"] {
 
 .kando-card {
   transition:
-    box-shadow 0.2s ease,
-    border-color 0.2s ease,
-    transform 0.2s ease;
+    box-shadow 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 0.22s ease,
+    transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.card-cover-img {
+  animation: kando-cover-in 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.card-quick-actions {
+  display: flex;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(2px);
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .kando-card:hover .card-quick-actions,
+  .kando-card:focus-within .card-quick-actions {
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .card-quick-actions {
+    display: none;
+  }
 }
 
 @media (hover: hover) {
   .kando-card:hover {
-    transform: translateY(-1px);
+    transform: translateY(-2px);
     border-color: rgba(28, 35, 31, 0.14);
     box-shadow: var(--shadow-lift);
   }
+}
+
+.kando-card-list {
+  transition: background-color 0.18s ease;
+}
+
+.kando-list-header {
+  border-radius: 22px 22px 0 0;
 }
 
 html[data-theme="dark"] .kando-card:hover {

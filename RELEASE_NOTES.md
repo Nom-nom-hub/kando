@@ -5,8 +5,57 @@ computer or small server. No cloud account, no external database, and no interne
 needed.
 
 This release adds prebuilt apps for Windows, Linux and macOS, a first-run setup wizard, a
-**Get your team in** panel, a self-hosting guide, and easy access from other devices. You no
-longer need to build Kando from source to use it with your team.
+**Get your team in** panel, a self-hosting guide, and easy access from other devices. You no longer need to build Kando from source to use it with your team.
+
+## New: a richer, smoother board
+
+- **Board look:** boards have 15 background themes (12 gradients and 3 textures, including
+  **Aurora Mesh** and **Terrazzo Texture**), set in **Board settings → Background**. Lists sit on
+  the board as colored, slightly translucent panels with rounded corners and depth.
+- **List color:** each list has an accent color from an 8-color palette (Coral, Amber, Lime, Fern,
+  Teal, Sky, Iris, Rose) or stays clean by default. The color shows on the list panel and header
+  dot, and the list menu marks the current color.
+- **Card covers:** a card can show an uploaded image, a color or gradient, or a video link preview
+  at the top of the card front. Image covers are full-bleed; video covers have a centered round
+  play button. A small button on the cover removes it.
+- **Card front:** labels appear as colored pills, due dates change color when due soon, overdue or
+  done, member avatars show on the card, and small badges show counts for comments, attachments,
+  checklist progress (for example `2/4`) and a description icon. Set items show; unset items hide.
+- **Cleaner board tools:** the toolbar keeps the workspace switcher fix and adds member avatars,
+  **Share** (opens the existing invite/share flow), a single prominent **Create** button, star,
+  filter, visibility, info/settings and board menu, with no clipping. The compact two-row header
+  stays on narrow screens.
+- **Sidebar:** a dark navigation sidebar holds **Inbox**, **Planner**, **Boards**, **My cards**, the
+  board list, a small local-first card ("Your boards live on your server, not ours") and the private
+  user footer.
+- **Smooth board habits:** every list has an inline **Add a card** composer (Enter adds and stays
+  open, Esc closes) plus a card count, quick-add **+**, persisted collapse, and a menu for color,
+  sort, move, duplicate, Done list and archive. The board ends with **Add another list**.
+- **Inbox page:** a private Inbox groups cards assigned to you, cards you watch or where you are
+  mentioned, overdue cards, cards due in the next 3 days, and recent activity on your cards. It has
+  empty states and its own **Add a card** quick capture into any list in the workspace.
+- **Planner:** a week view of cards with due dates across active workspace boards, with previous /
+  next week, **This week**, jump-to-card and a guiding empty state.
+- **Phones:** a fixed bottom bar holds **Inbox**, **Planner**, **Board** and **Switch boards**. The
+  board adds bottom padding so the last list's **Add a card** stays clear of the bar.
+- **Quick actions and Undo:** hover a card on desktop for edit title, mark complete, move and copy
+  link (off on touch). Moving a card, reordering or moving a list, archiving or deleting shows a
+  toast with **Undo** that restores the previous state; team-board actions restore through the
+  server too.
+- **Filters, search and shortcuts:** filter by member, label, priority and due state (overdue, due
+  soon, due this week, no date) with a clear button and visible active state. Press `/` or
+  `Ctrl/Cmd+K` to search cards in the workspace and jump to them. Copy or move a card to another
+  board or list. Shortcuts include `N`, `L`, `F`, `/`, `Esc` and `?`, listed in the shortcut sheet.
+- **Guiding empty states:** clear next steps on empty board, empty Inbox, empty Planner and empty
+  search results.
+- **Audio and video:** audio and video attachments play inline in card detail — audio with
+  play/pause and a scrubber, video in an HTML5 player. A card with audio shows a speaker/play
+  button on the board that plays one clip at a time. Loom, YouTube, Vimeo and direct video links
+  get a preview cover and inline player; the preview is fetched only when the link is added and
+  saved, and a failed or offline fetch leaves a plain link without blocking the card save. A
+  simple **Record voice note** button uses the browser's own recorder and saves the clip as an
+  attachment. Everything stays local-first: files live in the browser or on your own server,
+  with no third-party uploads or trackers.
 
 ## New: access from other devices
 

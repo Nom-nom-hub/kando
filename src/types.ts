@@ -10,7 +10,10 @@ export type BackgroundId =
   | 'dusk'
   | 'lagoon'
   | 'sand'
-  | 'linen';
+  | 'linen'
+  | 'aurora'
+  | 'terrazzo'
+  | 'mesh';
 
 export type LabelId = string;
 
@@ -111,9 +114,27 @@ export interface Attachment {
   createdAt: string;
 }
 
+export type VideoProvider = 'youtube' | 'vimeo' | 'loom' | 'direct';
+
+export interface LinkPreview {
+  /** Original link URL used as the lookup key. */
+  url: string;
+  provider: VideoProvider;
+  /** URL for the iframe or native video player. */
+  embedUrl: string;
+  /** Thumbnail image URL, or empty for a direct video file. */
+  thumbnailUrl: string;
+  title: string;
+  addedAt: string;
+}
+
 export interface CardCover {
-  type: 'color' | 'gradient' | 'image';
+  type: 'color' | 'gradient' | 'image' | 'video';
   value: string;
+  /** Video page or file URL when the cover is a link preview. */
+  url?: string;
+  provider?: VideoProvider;
+  title?: string;
 }
 
 export interface ActivityEntry {
@@ -339,6 +360,8 @@ export interface Card {
   comments: CardComment[];
   attachments: Attachment[];
   cover: CardCover | null;
+  /** Preview metadata stored when a video link is added. */
+  linkPreviews?: Record<string, LinkPreview>;
   activity: ActivityEntry[];
   /** Older versions of the title and description, newest last. */
   history: CardVersion[];
@@ -353,6 +376,8 @@ export interface BoardList {
   title: string;
   description: string;
   wipLimit: number | null;
+  /** Optional accent colour from the list palette, or null for the default look. */
+  color?: string | null;
   collapsed: boolean;
   /** Cards moved here count as done and trigger recurring cards. */
   isDoneList: boolean;
@@ -440,6 +465,8 @@ export type CardPatch = Partial<
     | 'dueDate'
     | 'dueDone'
     | 'cover'
+    | 'linkPreviews'
+    | 'subtaskDone'
     | 'priority'
     | 'customFields'
     | 'recurrence'

@@ -34,6 +34,28 @@ async function settle(page, ms = 350) {
   await page.waitForTimeout(ms);
 }
 
+function makeWav(seconds = 0.4, sampleRate = 8000) {
+  const samples = Math.floor(seconds * sampleRate);
+  const buffer = Buffer.alloc(44 + samples * 2);
+  buffer.write('RIFF', 0);
+  buffer.writeUInt32LE(36 + samples * 2, 4);
+  buffer.write('WAVE', 8);
+  buffer.write('fmt ', 12);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(samples * 2, 40);
+  for (let i = 0; i < samples; i += 1) {
+    buffer.writeInt16LE(Math.round(Math.sin((i / sampleRate) * 2 * Math.PI * 440) * 9000), 44 + i * 2);
+  }
+  return buffer;
+}
+
 async function shot(page, name, options = {}) {
   await page.screenshot({ path: `${OUT}/${name}`, ...options });
   console.log(`saved ${name}`);
@@ -692,6 +714,131 @@ async function openBoard(page, boardId = 'board-product-launch') {
   await page.getByRole('button', { name: 'Edit board title' }).waitFor();
   await settle(page, 500);
   await shot(page, 'trello-imported-board-390.png');
+  await context.close();
+}
+
+// 19b. Board UX and visual upgrade: backgrounds, list colors, covers, badges, media, Inbox, Planner and mobile nav.
+{
+  const { context, page } = await openPage({ width: 1440, height: 1000 });
+  await openBoard(page);
+
+  // Board settings background themes.
+  await page.getByRole('button', { name: 'Board settings' }).click();
+  const boardSettings = page.getByRole('dialog', { name: 'Board settings' });
+  await boardSettings.waitFor();
+  await boardSettings.getByRole('button', { name: 'Background: Aurora Mesh' }).scrollIntoViewIfNeeded();
+  await settle(page, 400);
+  await shot(page, 'board-backgrounds-1440.png');
+  await page.keyboard.press('Escape');
+  await boardSettings.waitFor({ state: 'hidden' });
+
+  // Image cover and audio/video attachments on Press kit illustrations.
+  await page.getByRole('button', { name: 'Open card: Press kit illustrations' }).click();
+  const mediaDialog = page.getByRole('dialog', { name: 'Card: Press kit illustrations' });
+  await mediaDialog.waitFor();
+  await mediaDialog
+    .locator('input[aria-label="Upload cover image"]')
+    .setInputFiles('public/icons/icon-192.png');
+  await mediaDialog.getByRole('img', { name: 'Current card cover' }).waitFor();
+  await mediaDialog.locator('input[aria-label="Add attachment file"]').setInputFiles([
+    { name: 'voice-note-clip.wav', mimeType: 'audio/wav', buffer: makeWav() },
+    {
+      name: 'launch-clip.webm',
+      mimeType: 'video/webm',
+      buffer: readFileSync('public/sample-video.webm'),
+    },
+  ]);
+  await mediaDialog
+    .getByRole('list', { name: 'Attachments' })
+    .getByText('voice-note-clip.wav')
+    .waitFor();
+  await mediaDialog.getByRole('heading', { name: 'Attachments' }).evaluate((heading) => {
+    const scroller = heading.closest('.kando-scroll');
+    if (!scroller) return;
+    const offset = heading.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    scroller.scrollTo({ top: scroller.scrollTop + offset - 82 });
+  });
+  await settle(page, 450);
+  await shot(page, 'audio-player-1440.png');
+  await page.keyboard.press('Escape');
+  await mediaDialog.waitFor({ state: 'hidden' });
+
+  // Color cover on Draft customer interview guide.
+  await page.getByRole('button', { name: 'Open card: Draft customer interview guide' }).click();
+  const colorDialog = page.getByRole('dialog', { name: 'Card: Draft customer interview guide' });
+  await colorDialog.waitFor();
+  await colorDialog.getByRole('button', { name: 'Cover: Fern' }).click();
+  await page.keyboard.press('Escape');
+  await colorDialog.waitFor({ state: 'hidden' });
+
+  // Video cover and direct video link preview on Beta feedback round-up.
+  await page.getByRole('button', { name: 'Open card: Beta feedback round-up' }).click();
+  const videoDialog = page.getByRole('dialog', { name: 'Card: Beta feedback round-up' });
+  await videoDialog.waitFor();
+  await videoDialog.locator('#cover-video-link').fill(`${BASE}/sample-video.webm`);
+  await videoDialog.getByRole('button', { name: 'Set video cover' }).click();
+  await videoDialog.locator('#cover-video-link').waitFor();
+  await page.waitForFunction(
+    () => (document.querySelector('#cover-video-link'))?.value === '',
+    null,
+    { timeout: 8000 },
+  );
+  await videoDialog.locator('#card-link-url').fill(`${BASE}/sample-video.webm`);
+  await videoDialog.getByRole('button', { name: 'Add link', exact: true }).click();
+  await videoDialog.getByText('Link saved with a video preview.').waitFor();
+  await videoDialog.getByRole('heading', { name: 'Video links' }).scrollIntoViewIfNeeded();
+  await settle(page, 450);
+  await shot(page, 'video-card-1440.png');
+  await page.keyboard.press('Escape');
+  await videoDialog.waitFor({ state: 'hidden' });
+
+  await cardByTitle(page, 'Beta feedback round-up').scrollIntoViewIfNeeded();
+  await settle(page, 400);
+  await shot(page, 'board-covers-colors-1440.png');
+
+  // Real Inbox page from the sidebar.
+  const sidebar = page.getByRole('complementary', { name: 'Primary navigation' });
+  await sidebar.getByRole('button', { name: /^Inbox/ }).click();
+  await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
+  await settle(page, 450);
+  await shot(page, 'inbox-page-1440.png');
+
+  // Planner week view.
+  await sidebar.getByRole('button', { name: 'Planner', exact: true }).click();
+  await page.getByRole('heading', { name: 'Planner', exact: true }).waitFor();
+  await settle(page, 450);
+  await shot(page, 'planner-1440.png');
+  await context.close();
+}
+
+// Mobile board with colored covers and the fixed bottom navigation bar.
+{
+  const { context, page } = await openPage({ width: 390, height: 844 }, { mobile: true, dpr: 2 });
+  await openBoard(page);
+
+  await page.getByRole('button', { name: 'Open card: Press kit illustrations' }).click();
+  const mobileCover = page.getByRole('dialog', { name: 'Card: Press kit illustrations' });
+  await mobileCover.waitFor();
+  await mobileCover.getByRole('button', { name: 'Cover: Iris' }).click();
+  await page.keyboard.press('Escape');
+  await mobileCover.waitFor({ state: 'hidden' });
+
+  await page.getByRole('button', { name: 'Open card: Beta feedback round-up' }).click();
+  const mobileVideo = page.getByRole('dialog', { name: 'Card: Beta feedback round-up' });
+  await mobileVideo.waitFor();
+  await mobileVideo.locator('#cover-video-link').fill(`${BASE}/sample-video.webm`);
+  await mobileVideo.getByRole('button', { name: 'Set video cover' }).click();
+  await page.waitForFunction(
+    () => (document.querySelector('#cover-video-link'))?.value === '',
+    null,
+    { timeout: 8000 },
+  );
+  await page.keyboard.press('Escape');
+  await mobileVideo.waitFor({ state: 'hidden' });
+
+  await cardByTitle(page, 'Press kit illustrations').scrollIntoViewIfNeeded();
+  await settle(page, 450);
+  await shot(page, 'mobile-bottom-nav-390.png');
   await context.close();
 }
 

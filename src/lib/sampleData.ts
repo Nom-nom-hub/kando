@@ -164,13 +164,19 @@ function makeList(
   id: string,
   title: string,
   cards: Card[],
-  options: { description?: string; wipLimit?: number | null; isDoneList?: boolean } = {},
+  options: {
+    description?: string;
+    wipLimit?: number | null;
+    isDoneList?: boolean;
+    color?: string | null;
+  } = {},
 ): BoardList {
   return {
     id,
     title,
     description: options.description ?? '',
     wipLimit: options.wipLimit ?? null,
+    color: options.color ?? null,
     collapsed: false,
     isDoneList: options.isDoneList ?? false,
     sort: null,
@@ -440,7 +446,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
     collectionId: 'collection-product',
     title: 'Product launch',
     description: 'Everything we need for the autumn release, from first draft to launch day.',
-    background: 'sunset',
+    background: 'aurora',
     starred: true,
     labels: defaultLabels(),
     members: [you, mira, riley],
@@ -500,7 +506,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
           },
           12,
         ),
-      ], { description: 'Ideas and next-up work for the launch.' }),
+      ], { description: 'Ideas and next-up work for the launch.', color: '#D99A1C' }),
       makeList('list-launch-progress', 'In progress', [
         makeCard(
           now,
@@ -617,7 +623,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
           },
           3,
         ),
-      ], { description: 'Work that is actively moving this week.', wipLimit: 4 }),
+      ], { description: 'Work that is actively moving this week.', wipLimit: 4, color: '#4A86C2' }),
       makeList('list-launch-ready', 'Ready to ship', [
         makeCard(
           now,
@@ -655,8 +661,8 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
           },
           9,
         ),
-      ]),
-      makeList('list-launch-done', 'Done', launchDoneCards, { isDoneList: true }),
+      ], { color: '#2F8061' }),
+      makeList('list-launch-done', 'Done', launchDoneCards, { isDoneList: true, color: '#7462C9' }),
     ],
   });
 

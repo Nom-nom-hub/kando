@@ -109,7 +109,7 @@ function HeaderIconButton({
 interface AppHeaderProps {
   workspace: KandoState;
   board: Board | null;
-  activeView: 'home' | 'board' | 'my-cards' | 'reports' | 'activity';
+  activeView: 'home' | 'board' | 'inbox' | 'planner' | 'my-cards' | 'reports' | 'activity';
   readOnly: boolean;
   canUndo: boolean;
   canRedo: boolean;

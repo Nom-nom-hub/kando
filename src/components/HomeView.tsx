@@ -401,7 +401,7 @@ export function HomeView({
   );
 
   return (
-    <div className="flex min-h-dvh flex-col overflow-x-clip">
+    <div className="flex min-h-0 flex-1 flex-col overflow-x-clip pb-24 md:pb-0">
       {/* Hero */}
       <section className="relative overflow-hidden">
         <div className="pointer-events-none absolute inset-0" aria-hidden="true">
@@ -781,7 +781,7 @@ export function HomeView({
 
       {/* Footer */}
       <footer className="px-4 pb-7 sm:px-6 lg:px-8">
-        <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-3 border-t border-ink/10 pt-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
+                  <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-3 border-t border-ink/10 pt-6 pb-4 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
           <p className="inline-flex items-center gap-2">
             <Lock size={14} aria-hidden="true" />
             Local-first. Your boards stay in this browser.

@@ -756,6 +756,77 @@ func TestSyncLastWriteWinsAndServerAuthor(t *testing.T) {
 	}
 }
 
+func TestSyncPreservesBoardMediaFields(t *testing.T) {
+	env := newTestEnv(t, nil)
+	adminClient := env.client()
+	adminClient.signup("alice@example.com", "Alice Admin")
+
+	board := boardFixture("board-media", "Media board", "workspace")
+	board["background"] = "aurora"
+	list := board["lists"].([]any)[0].(map[string]any)
+	list["color"] = "#7462C9"
+	card := firstCard(t, board)
+	card["cover"] = map[string]any{
+		"type":     "video",
+		"value":    "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+		"url":      "https://www.loom.com/share/launch-walkthrough",
+		"provider": "loom",
+		"title":    "Launch walkthrough",
+	}
+	card["linkPreviews"] = map[string]any{
+		"https://www.loom.com/share/launch-walkthrough": map[string]any{
+			"url":          "https://www.loom.com/share/launch-walkthrough",
+			"provider":     "loom",
+			"embedUrl":     "https://www.loom.com/embed/launch-walkthrough",
+			"thumbnailUrl": "",
+			"title":        "Launch walkthrough",
+			"addedAt":      "2026-12-17T00:00:00.000Z",
+		},
+	}
+	card["attachments"] = []any{
+		map[string]any{
+			"id":        "att-1",
+			"name":      "launch-clip.webm",
+			"mime":      "video/webm",
+			"size":      1234,
+			"dataUrl":   "data:video/webm;base64,AAAA",
+			"createdAt": "2026-12-16T00:00:00.000Z",
+		},
+	}
+	adminClient.must("POST", "/api/boards", map[string]any{"board": board}, http.StatusCreated)
+
+	sync := adminClient.sync()
+	saved := boardFromRaw(t, sync.State.Boards[0])
+	if saved["background"] != "aurora" {
+		t.Errorf("background = %v, want aurora", saved["background"])
+	}
+	savedList := saved["lists"].([]any)[0].(map[string]any)
+	if savedList["color"] != "#7462C9" {
+		t.Errorf("list color = %v, want #7462C9", savedList["color"])
+	}
+	savedCard := firstCard(t, saved)
+	cover, ok := savedCard["cover"].(map[string]any)
+	if !ok || cover["type"] != "video" || cover["provider"] != "loom" || cover["url"] != "https://www.loom.com/share/launch-walkthrough" {
+		t.Errorf("video cover not preserved: %+v", savedCard["cover"])
+	}
+	previews, ok := savedCard["linkPreviews"].(map[string]any)
+	if !ok {
+		t.Fatalf("linkPreviews missing: %+v", savedCard)
+	}
+	preview, ok := previews["https://www.loom.com/share/launch-walkthrough"].(map[string]any)
+	if !ok || preview["embedUrl"] != "https://www.loom.com/embed/launch-walkthrough" {
+		t.Errorf("link preview not preserved: %+v", previews)
+	}
+	attachments, ok := savedCard["attachments"].([]any)
+	if !ok || len(attachments) != 1 {
+		t.Fatalf("attachments not preserved: %+v", savedCard["attachments"])
+	}
+	attachment := attachments[0].(map[string]any)
+	if attachment["name"] != "launch-clip.webm" || attachment["mime"] != "video/webm" || attachment["dataUrl"] != "data:video/webm;base64,AAAA" {
+		t.Errorf("video attachment not preserved: %+v", attachment)
+	}
+}
+
 func TestMentionRules(t *testing.T) {
 	env := newTestEnv(t, nil)
 	adminClient := env.client()

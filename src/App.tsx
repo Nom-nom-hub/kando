@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Archive,
+  CalendarDays,
   Columns3,
   Download,
   FileBarChart,
@@ -40,6 +41,7 @@ import {
   addBoard,
   addCard,
   archiveBoard,
+  copyCardToBoard,
   createBoard,
   deleteBoard,
   duplicateBoard,
@@ -65,6 +67,7 @@ import { boardToCsv } from './lib/csv';
 import { toISODate } from './lib/date';
 import { buildDigest, digestBadgeCount } from './lib/digest';
 import { EMPTY_FILTERS } from './lib/filters';
+import { buildInbox } from './lib/inbox';
 import {
   emptyHistory,
   recordHistory,
@@ -86,6 +89,7 @@ import {
   getActiveWorkspace,
   getViewAsMember,
   getViewerKey,
+  getWorkspaceBoards,
   isReadOnlyForViewer,
 } from './lib/roles';
 import { createSampleWorkspace } from './lib/sampleData';
@@ -108,6 +112,7 @@ import {
   type TrelloImportOptions,
 } from './lib/trelloImport';
 import { AppHeader } from './components/AppHeader';
+import { AppSidebar, type AppView } from './components/AppSidebar';
 import { ArchiveDialog } from './components/ArchiveDialog';
 import { BoardSettingsDialog } from './components/BoardSettingsDialog';
 import { BoardView } from './components/BoardView';
@@ -120,6 +125,9 @@ import { LogoMark } from './components/Brand';
 import { CommandPalette, type CommandAction } from './components/CommandPalette';
 import { HomeView } from './components/HomeView';
 import { InboxDialog } from './components/InboxDialog';
+import { InboxView } from './components/InboxView';
+import { MobileNav } from './components/MobileNav';
+import { PlannerView } from './components/PlannerView';
 import { ConfirmDialog } from './components/Modal';
 import { MoveCardDialog } from './components/MoveCardDialog';
 import { MyCardsView } from './components/MyCardsView';
@@ -132,7 +140,7 @@ import { Toast, type ToastData } from './components/Toast';
 import { TrelloImportDialog } from './components/TrelloImportDialog';
 import { WorkspaceActivityView } from './components/WorkspaceActivityView';
 import { WorkspaceDialog } from './components/WorkspaceDialog';
-import { AdminDialog } from './components/AdminDialog';
+import { AdminDialog, type AdminTab } from './components/AdminDialog';
 import { ConnectServerDialog } from './components/TeamDialog';
 import { NotificationsDialog } from './components/NotificationsDialog';
 import { SetupWizard } from './components/SetupWizard';
@@ -146,7 +154,9 @@ import { VerifyPage } from './components/VerifyPage';
 
 type Route =
   | { name: 'home' }
-  | { name: 'board'; boardId: string }
+  | { name: 'board'; boardId: string; cardId?: string }
+  | { name: 'inbox' }
+  | { name: 'planner' }
   | { name: 'my-cards' }
   | { name: 'reports' }
   | { name: 'activity' };
@@ -155,10 +165,18 @@ function parseHash(hash: string): Route {
   if (/^#\/my-cards\/?$/.test(hash)) return { name: 'my-cards' };
   if (/^#\/reports\/?$/.test(hash)) return { name: 'reports' };
   if (/^#\/activity\/?$/.test(hash)) return { name: 'activity' };
-  const match = /^#\/board\/([^/?#]+)/.exec(hash);
+  if (/^#\/inbox\/?$/.test(hash)) return { name: 'inbox' };
+  if (/^#\/planner\/?$/.test(hash)) return { name: 'planner' };
+  const match = /^#\/board\/([^/?#]+)(?:\?([^#]*))?/.exec(hash);
   if (match) {
     try {
-      return { name: 'board', boardId: decodeURIComponent(match[1]) };
+      const params = new URLSearchParams(match[2] ?? '');
+      const cardId = params.get('card') || undefined;
+      return {
+        name: 'board',
+        boardId: decodeURIComponent(match[1]),
+        ...(cardId ? { cardId } : {}),
+      };
     } catch {
       return { name: 'home' };
     }
@@ -242,6 +260,7 @@ export default function App() {
   const [connectOpen, setConnectOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [adminInitialTab, setAdminInitialTab] = useState<AdminTab>('members');
   const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyDismissed, setVerifyDismissed] = useState(false);
@@ -267,7 +286,11 @@ export default function App() {
   } | null>(null);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
-  const [moveCard, setMoveCard] = useState<{ boardId: string; cardId: string } | null>(null);
+  const [moveCard, setMoveCard] = useState<{
+    boardId: string;
+    cardId: string;
+    mode: 'move' | 'copy';
+  } | null>(null);
   const [workspaceDialogOpen, setWorkspaceDialogOpen] = useState(false);
   const [workspaceDialogNew, setWorkspaceDialogNew] = useState(false);
 
@@ -282,6 +305,9 @@ export default function App() {
   const composerCounterRef = useRef(0);
   const [addListRequest, setAddListRequest] = useState<{ nonce: number } | null>(null);
   const addListCounterRef = useRef(0);
+  const [filterFocusRequest, setFilterFocusRequest] = useState<{ nonce: number } | null>(null);
+  const filterFocusCounterRef = useRef(0);
+  const lastDeepLinkRef = useRef<string | null>(null);
   const searchFocusRef = useRef<HTMLInputElement | null>(null);
 
   const [toast, setToast] = useState<ToastData | null>(null);
@@ -307,6 +333,22 @@ export default function App() {
     const nextHash = `#/board/${encodeURIComponent(boardId)}`;
     if (window.location.hash !== nextHash) {
       window.location.hash = `/board/${encodeURIComponent(boardId)}`;
+    }
+  }, []);
+
+  const navigateInbox = useCallback(() => {
+    setFocusRequest(null);
+    setRoute({ name: 'inbox' });
+    if (window.location.hash !== '#/inbox') {
+      window.location.hash = '/inbox';
+    }
+  }, []);
+
+  const navigatePlanner = useCallback(() => {
+    setFocusRequest(null);
+    setRoute({ name: 'planner' });
+    if (window.location.hash !== '#/planner') {
+      window.location.hash = '/planner';
     }
   }, []);
 
@@ -480,13 +522,17 @@ export default function App() {
   useEffect(() => {
     document.title = currentBoard
       ? `${currentBoard.title} · Kando`
-      : route.name === 'my-cards'
-        ? 'My cards · Kando'
-        : route.name === 'reports'
-          ? 'Reports · Kando'
-          : route.name === 'activity'
-            ? 'Activity · Kando'
-            : 'Kando — Make room for the work that matters';
+      : route.name === 'inbox'
+        ? 'Inbox · Kando'
+        : route.name === 'planner'
+          ? 'Planner · Kando'
+          : route.name === 'my-cards'
+            ? 'My cards · Kando'
+            : route.name === 'reports'
+              ? 'Reports · Kando'
+              : route.name === 'activity'
+                ? 'Activity · Kando'
+                : 'Kando — Make room for the work that matters';
   }, [currentBoard, route.name]);
 
   // Remember recently viewed boards without adding an undo step.
@@ -511,6 +557,22 @@ export default function App() {
       navigateHome();
     }
   }, [currentBoard, navigateHome, route.name, workspace]);
+
+  // Deep card links (#/board/<id>?card=<cardId>) open the card once per link.
+  useEffect(() => {
+    if (route.name !== 'board' || !route.cardId) {
+      lastDeepLinkRef.current = null;
+      return;
+    }
+    if (!currentBoard || currentBoard.id !== route.boardId) return;
+    const key = `${route.boardId}:${route.cardId}`;
+    if (lastDeepLinkRef.current === key) return;
+    lastDeepLinkRef.current = key;
+    focusCounterRef.current += 1;
+    setFocusRequest({ cardId: route.cardId, nonce: focusCounterRef.current });
+    openCardCounterRef.current += 1;
+    setOpenCardRequest({ cardId: route.cardId, nonce: openCardCounterRef.current });
+  }, [route, currentBoard]);
 
   useEffect(
     () => () => {
@@ -710,7 +772,7 @@ export default function App() {
       workspaceRef.current = next;
       setWorkspace(next);
       broadcastLocal(next);
-      if (/^(Delete|Archive|Remove|Clear|Unassign|Reset)/i.test(actionLabel)) {
+      if (/^(Delete|Archive|Remove|Clear|Unassign|Reset|Move|Reorder)/i.test(actionLabel)) {
         showToast(`${actionLabel}.`, { label: 'Undo', onAction: undo }, 8000);
       }
     },
@@ -820,6 +882,12 @@ export default function App() {
     }
   };
 
+  const handleOpenSearchCard = (result: CardSearchResult) => {
+    handleSelectSearchResult(result);
+    openCardCounterRef.current += 1;
+    setOpenCardRequest({ cardId: result.cardId, nonce: openCardCounterRef.current });
+  };
+
   const handleDigestJump = (boardId: string, cardId: string) => {
     setInboxOpen(false);
     focusCounterRef.current += 1;
@@ -902,6 +970,43 @@ export default function App() {
   const handleFiltersChange = (filters: BoardFilters) => {
     if (!currentBoard) return;
     setFiltersByBoard((previous) => ({ ...previous, [currentBoard.id]: filters }));
+  };
+
+  const handleInboxCapture = (title: string, boardId: string, listId: string) => {
+    const displayName = workspaceRef.current?.settings.displayName ?? 'You';
+    commit(
+      (state) => addCard(state, boardId, listId, title, undefined, displayName),
+      `Capture “${truncate(title, 40)}”`,
+    );
+    showToast(`Added “${truncate(title, 36)}” to the board.`, undefined, 3000);
+  };
+
+  const handleShareBoard = () => {
+    if (teamServed && teamSnap?.role === 'Admin') {
+      setAdminInitialTab('invites');
+      setAdminOpen(true);
+      return;
+    }
+    if (teamServed) {
+      showToast(
+        'Ask a workspace admin to invite teammates. Only admins can create invite links.',
+        undefined,
+        4200,
+      );
+      return;
+    }
+    setWorkspaceDialogNew(false);
+    setWorkspaceDialogOpen(true);
+  };
+
+  const handleCopyCardLink = async (boardId: string, cardId: string) => {
+    const url = `${window.location.origin}${window.location.pathname}#/board/${encodeURIComponent(boardId)}?card=${encodeURIComponent(cardId)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('Card link copied.', undefined, 3000);
+    } catch {
+      showToast('Could not copy the link. Copy it from the address bar instead.', undefined, 4000);
+    }
   };
 
   const handleConfirmDeleteBoard = () => {
@@ -1094,6 +1199,14 @@ export default function App() {
       if (event.key === '?') {
         event.preventDefault();
         setShortcutsOpen(true);
+      } else if (lower === 'f') {
+        if (!currentBoard) return;
+        event.preventDefault();
+        if (currentBoard.view !== 'board') {
+          commit((state) => setBoardView(state, currentBoard.id, 'board'), 'Switch to Board view');
+        }
+        filterFocusCounterRef.current += 1;
+        setFilterFocusRequest({ nonce: filterFocusCounterRef.current });
       } else if (lower === 'q') {
         event.preventDefault();
         openQuickCapture();
@@ -1130,6 +1243,44 @@ export default function App() {
     [workspace, now],
   );
   const digestCount = digestBadgeCount(digest);
+  const inboxSummary = useMemo(
+    () =>
+      workspace
+        ? buildInbox(workspace, now, {
+            displayName: workspace.settings.displayName,
+            viewerKey,
+            userId: teamSnap?.user.id ?? null,
+            workspaceId: activeWorkspace?.id,
+          })
+        : null,
+    [workspace, now, viewerKey, teamSnap?.user.id, activeWorkspace?.id],
+  );
+  const inboxCount = inboxSummary
+    ? new Set(
+        [
+          ...inboxSummary.assigned,
+          ...inboxSummary.watching,
+          ...inboxSummary.overdue,
+          ...inboxSummary.dueSoon,
+        ].map((item) => `${item.boardId}:${item.cardId}`),
+      ).size
+    : 0;
+  const sidebarBoards = workspace
+    ? getWorkspaceBoards(workspace, activeWorkspace?.id ?? '').filter((board) => !board.archived)
+    : [];
+  const activeView: AppView = currentBoard
+    ? 'board'
+    : route.name === 'inbox'
+      ? 'inbox'
+      : route.name === 'planner'
+        ? 'planner'
+        : route.name === 'my-cards'
+          ? 'my-cards'
+          : route.name === 'reports'
+            ? 'reports'
+            : route.name === 'activity'
+              ? 'activity'
+              : 'home';
 
   if (teamServed && pathPage === 'pricing') return <PricingPage />;
   if (teamServed && pathPage === 'billing') return <BillingPage />;
@@ -1437,6 +1588,22 @@ export default function App() {
       run: () => setInboxOpen(true),
     },
     {
+      id: 'inbox-page',
+      label: 'Open Inbox',
+      hint: 'Assigned, watching, due soon, activity',
+      keywords: 'inbox assigned watching mentions overdue due soon activity private',
+      icon: <Inbox size={15} />,
+      run: navigateInbox,
+    },
+    {
+      id: 'planner-page',
+      label: 'Open Planner',
+      hint: 'Week view',
+      keywords: 'planner calendar week due dates agenda schedule',
+      icon: <CalendarDays size={15} />,
+      run: navigatePlanner,
+    },
+    {
       id: 'archive',
       label: 'Open workspace archive',
       keywords: 'archived boards restore delete forever',
@@ -1508,6 +1675,16 @@ export default function App() {
     run: handleExportJson,
   });
 
+  const openMobileBoard = () => {
+    if (currentBoard) return;
+    const recent = workspace.recentBoardIds.find((id) =>
+      sidebarBoards.some((board) => board.id === id),
+    );
+    const target = recent ?? sidebarBoards[0]?.id;
+    if (target) navigateBoard(target);
+    else showToast('Create a board first.', undefined, 3500);
+  };
+
   return (
     <div
       className={
@@ -1519,17 +1696,7 @@ export default function App() {
       <AppHeader
         workspace={workspace}
         board={currentBoard}
-        activeView={
-          currentBoard
-            ? 'board'
-            : route.name === 'my-cards'
-              ? 'my-cards'
-              : route.name === 'reports'
-                ? 'reports'
-                : route.name === 'activity'
-                  ? 'activity'
-                  : 'home'
-        }
+        activeView={activeView}
         readOnly={readOnly}
         canUndo={canUndo}
         canRedo={canRedo}
@@ -1563,7 +1730,10 @@ export default function App() {
           snapshot={teamSnap}
           boardId={currentBoardId}
           onOpenNotifications={() => setNotificationsOpen(true)}
-          onOpenAdmin={() => setAdminOpen(true)}
+          onOpenAdmin={() => {
+            setAdminInitialTab('members');
+            setAdminOpen(true);
+          }}
           onOpenBilling={() => window.location.assign('/billing')}
           onSignOut={handleTeamSignOut}
         />
@@ -1612,73 +1782,133 @@ export default function App() {
         </div>
       ) : null}
 
-      {currentBoard ? (
-        <BoardView
-          key={currentBoard.id}
-          board={currentBoard}
-          displayName={workspace.settings.displayName}
-          now={now}
-          filters={currentFilters}
-          onFiltersChange={handleFiltersChange}
-          onChange={commit}
-          focusRequest={focusRequest}
-          onOpenBoardSettings={() => setBoardSettingsBoardId(currentBoard.id)}
-          onOpenTrelloImport={() => setTrelloImportOpen(true)}
-          onOpenMoveCard={(cardId) => setMoveCard({ boardId: currentBoard.id, cardId })}
-          composerRequest={composerRequest}
-          addListRequest={addListRequest}
-          onComposerRequestConsumed={() => setComposerRequest(null)}
-          onAddListRequestConsumed={() => setAddListRequest(null)}
-          onFocusList={setFocusedListId}
-          openCardRequest={openCardRequest}
-          onOpenCardRequestConsumed={() => setOpenCardRequest(null)}
-          automationRequest={automationRequest}
-          onAutomationRequestConsumed={() => setAutomationRequest(null)}
-          readOnly={readOnly}
-          readOnlyName={readOnlyName}
-          viewerKey={viewerKey}
-          teamMode={teamServed}
-          canUseFeature={featureOn}
-        />
-      ) : route.name === 'reports' ? (
-        <ReportsView
+      <div className="flex min-h-0 flex-1">
+        <AppSidebar
           workspace={workspace}
-          now={now}
-          canUseTimeTracking={featureOn('time-tracking')}
-          canUseWorkload={featureOn('workload')}
-          canExportCsv={featureOn('advanced-export')}
-          onOpenCard={handleDigestJump}
-        />
-      ) : route.name === 'activity' ? (
-        <WorkspaceActivityView workspace={workspace} now={now} onJump={handleDigestJump} />
-      ) : route.name === 'my-cards' ? (
-        <MyCardsView
-          workspace={workspace}
-          now={now}
-          onJump={handleDigestJump}
-          onSetViewAs={(memberId) =>
-            commit((state) => setViewAsMember(state, memberId), 'Change view as member')
-          }
-        />
-      ) : (
-        <HomeView
-          workspace={workspace}
-          onOpenBoard={handleOpenBoard}
-          onNewBoard={() => setCreateOpen(true)}
-          onNewFromTemplate={() => setTemplatesOpen(true)}
-          onUpdate={commit}
-          onChangeCover={(board) => setCoverBoardId(board.id)}
-          onRequestDeleteBoard={(board) => setDeleteBoardId(board.id)}
-          onRequestReset={() => setResetOpen(true)}
-          onOpenArchive={() => setArchiveDialogOpen(true)}
-          onExportCsv={exportBoardCsv}
-          onOpenWorkspaceSettings={openWorkspaceSettings}
+          boards={sidebarBoards}
+          activeView={activeView}
+          currentBoardId={currentBoardId}
+          inboxCount={inboxCount}
+          teamServed={teamServed}
+          onGoHome={goHome}
+          onOpenInbox={navigateInbox}
+          onOpenPlanner={navigatePlanner}
           onOpenMyCards={navigateMyCards}
-          onOpenTrelloImport={() => setTrelloImportOpen(true)}
-          canUsePortfolios={featureOn('portfolios')}
-          canExportCsv={featureOn('advanced-export')}
+          onOpenBoard={handleOpenBoard}
         />
-      )}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {currentBoard ? (
+            <BoardView
+              key={currentBoard.id}
+              board={currentBoard}
+              displayName={workspace.settings.displayName}
+              now={now}
+              filters={currentFilters}
+              onFiltersChange={handleFiltersChange}
+              onChange={commit}
+              focusRequest={focusRequest}
+              onOpenBoardSettings={() => setBoardSettingsBoardId(currentBoard.id)}
+              onOpenTrelloImport={() => setTrelloImportOpen(true)}
+              onOpenMoveCard={(cardId) =>
+                setMoveCard({ boardId: currentBoard.id, cardId, mode: 'move' })
+              }
+              onOpenCopyCard={(cardId) =>
+                setMoveCard({ boardId: currentBoard.id, cardId, mode: 'copy' })
+              }
+              onCopyCardLink={(cardId) => void handleCopyCardLink(currentBoard.id, cardId)}
+              onShareBoard={handleShareBoard}
+              onOpenQuickCapture={openQuickCapture}
+              filterFocusRequest={filterFocusRequest}
+              onFilterFocusRequestConsumed={() => setFilterFocusRequest(null)}
+              composerRequest={composerRequest}
+              addListRequest={addListRequest}
+              onComposerRequestConsumed={() => setComposerRequest(null)}
+              onAddListRequestConsumed={() => setAddListRequest(null)}
+              onFocusList={setFocusedListId}
+              openCardRequest={openCardRequest}
+              onOpenCardRequestConsumed={() => setOpenCardRequest(null)}
+              automationRequest={automationRequest}
+              onAutomationRequestConsumed={() => setAutomationRequest(null)}
+              readOnly={readOnly}
+              readOnlyName={readOnlyName}
+              viewerKey={viewerKey}
+              teamMode={teamServed}
+              canUseFeature={featureOn}
+            />
+          ) : route.name === 'inbox' ? (
+            <InboxView
+              workspace={workspace}
+              now={now}
+              displayName={workspace.settings.displayName}
+              viewerKey={viewerKey}
+              teamUserId={teamSnap?.user.id ?? null}
+              readOnly={
+                teamServed
+                  ? teamSnap?.role === 'Observer' || teamSnap?.role === 'Guest'
+                  : false
+              }
+              onJump={handleDigestJump}
+              onCapture={handleInboxCapture}
+              onOpenPlanner={navigatePlanner}
+            />
+          ) : route.name === 'planner' ? (
+            <PlannerView
+              workspace={workspace}
+              now={now}
+              onJump={handleDigestJump}
+              onGoHome={goHome}
+              onNewBoard={() => setCreateOpen(true)}
+            />
+          ) : route.name === 'reports' ? (
+            <ReportsView
+              workspace={workspace}
+              now={now}
+              canUseTimeTracking={featureOn('time-tracking')}
+              canUseWorkload={featureOn('workload')}
+              canExportCsv={featureOn('advanced-export')}
+              onOpenCard={handleDigestJump}
+            />
+          ) : route.name === 'activity' ? (
+            <WorkspaceActivityView workspace={workspace} now={now} onJump={handleDigestJump} />
+          ) : route.name === 'my-cards' ? (
+            <MyCardsView
+              workspace={workspace}
+              now={now}
+              onJump={handleDigestJump}
+              onSetViewAs={(memberId) =>
+                commit((state) => setViewAsMember(state, memberId), 'Change view as member')
+              }
+            />
+          ) : (
+            <HomeView
+              workspace={workspace}
+              onOpenBoard={handleOpenBoard}
+              onNewBoard={() => setCreateOpen(true)}
+              onNewFromTemplate={() => setTemplatesOpen(true)}
+              onUpdate={commit}
+              onChangeCover={(board) => setCoverBoardId(board.id)}
+              onRequestDeleteBoard={(board) => setDeleteBoardId(board.id)}
+              onRequestReset={() => setResetOpen(true)}
+              onOpenArchive={() => setArchiveDialogOpen(true)}
+              onExportCsv={exportBoardCsv}
+              onOpenWorkspaceSettings={openWorkspaceSettings}
+              onOpenMyCards={navigateMyCards}
+              onOpenTrelloImport={() => setTrelloImportOpen(true)}
+              canUsePortfolios={featureOn('portfolios')}
+              canExportCsv={featureOn('advanced-export')}
+            />
+          )}
+        </div>
+      </div>
+
+      <MobileNav
+        activeView={activeView}
+        inboxCount={inboxCount}
+        onOpenInbox={navigateInbox}
+        onOpenPlanner={navigatePlanner}
+        onOpenBoard={openMobileBoard}
+        onSwitchBoards={goHome}
+      />
 
       {createOpen ? (
         <CreateBoardDialog
@@ -1760,6 +1990,7 @@ export default function App() {
             teamServed && teamSnap?.role === 'Admin'
               ? () => {
                   setSettingsOpen(false);
+                  setAdminInitialTab('members');
                   setAdminOpen(true);
                 }
               : undefined
@@ -1796,7 +2027,13 @@ export default function App() {
       ) : null}
 
       {commandOpen ? (
-        <CommandPalette actions={commandActions} onClose={() => setCommandOpen(false)} />
+        <CommandPalette
+          actions={commandActions}
+          workspace={workspace}
+          currentBoardId={currentBoardId}
+          onSelectCard={handleOpenSearchCard}
+          onClose={() => setCommandOpen(false)}
+        />
       ) : null}
 
       {shortcutsOpen ? <ShortcutsDialog onClose={() => setShortcutsOpen(false)} /> : null}
@@ -1843,23 +2080,44 @@ export default function App() {
           workspace={workspace}
           sourceBoardId={moveCard.boardId}
           cardId={moveCard.cardId}
+          mode={moveCard.mode}
           onClose={() => setMoveCard(null)}
           onMove={(targetBoardId, targetListId) => {
             const card = findCard(workspace, moveCard.boardId, moveCard.cardId);
+            const mode = moveCard.mode;
             commit(
               (state) =>
-                moveCardToBoard(
-                  state,
-                  moveCard.boardId,
-                  moveCard.cardId,
-                  targetBoardId,
-                  targetListId,
-                  workspace.settings.displayName,
-                ),
-              'Move card',
+                mode === 'copy'
+                  ? copyCardToBoard(
+                      state,
+                      moveCard.boardId,
+                      moveCard.cardId,
+                      targetBoardId,
+                      targetListId,
+                      workspace.settings.displayName,
+                    )
+                  : moveCardToBoard(
+                      state,
+                      moveCard.boardId,
+                      moveCard.cardId,
+                      targetBoardId,
+                      targetListId,
+                      workspace.settings.displayName,
+                    ),
+              mode === 'copy' ? 'Copy card' : 'Move card',
             );
             setMoveCard(null);
-            if (card) showToast(`Moved “${truncate(card.title, 34)}”.`, undefined, 3500);
+            if (card) {
+              if (mode === 'copy') {
+                showToast(`Copied “${truncate(card.title, 34)}”.`, undefined, 3500);
+              } else {
+                showToast(
+                  `Moved “${truncate(card.title, 34)}”.`,
+                  { label: 'Undo', onAction: undo },
+                  8000,
+                );
+              }
+            }
           }}
         />
       ) : null}
@@ -1924,7 +2182,12 @@ export default function App() {
       ) : null}
 
       {teamServed && adminOpen && teamSnap?.role === 'Admin' && teamRef.current ? (
-        <AdminDialog session={teamRef.current} onClose={() => setAdminOpen(false)} />
+        <AdminDialog
+          key={adminInitialTab}
+          session={teamRef.current}
+          initialTab={adminInitialTab}
+          onClose={() => setAdminOpen(false)}
+        />
       ) : null}
 
       <Toast toast={toast} onDismiss={dismissToast} />

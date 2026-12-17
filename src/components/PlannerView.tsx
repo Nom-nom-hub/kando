@@ -1,0 +1,192 @@
+import { useMemo, useState } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import type { KandoState } from '../types';
+import {
+  buildPlannerWeek,
+  plannerTotalCards,
+  plannerWeekRangeLabel,
+  shiftPlannerWeek,
+} from '../lib/planner';
+import { getActiveWorkspace } from '../lib/roles';
+import { PRIORITY_LABELS } from '../lib/listSort';
+import { priorityBadgeClass } from './CardExtras';
+
+interface PlannerViewProps {
+  workspace: KandoState;
+  now: Date;
+  onJump: (boardId: string, cardId: string) => void;
+  onGoHome: () => void;
+  onNewBoard: () => void;
+}
+
+export function PlannerView({ workspace, now, onJump, onGoHome, onNewBoard }: PlannerViewProps) {
+  const activeWorkspace = getActiveWorkspace(workspace);
+  const [anchor, setAnchor] = useState(() => new Date(now));
+  const days = useMemo(
+    () => buildPlannerWeek(workspace, anchor, { workspaceId: activeWorkspace.id }),
+    [workspace, anchor, activeWorkspace.id],
+  );
+  const total = plannerTotalCards(days);
+  const rangeLabel = plannerWeekRangeLabel(anchor);
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+  return (
+    <main
+      data-testid="planner-view"
+      className="kando-scroll min-h-0 flex-1 overflow-y-auto pb-28 md:pb-12"
+    >
+      <div className="mx-auto w-full max-w-[1280px] px-4 pt-7 sm:px-6 lg:px-8">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft">
+              <span className="h-1.5 w-1.5 rounded-full bg-ember" aria-hidden="true" />
+              {activeWorkspace.name}
+              <span className="mx-1 h-1 w-1 rounded-full bg-ink/25" aria-hidden="true" />
+              <span className="text-muted">Week view</span>
+            </p>
+            <h1 className="mt-2 font-display text-[38px] font-semibold leading-none tracking-[-0.035em] text-ink sm:text-[46px]">
+              Planner
+            </h1>
+            <p className="mt-2 max-w-[580px] text-sm leading-relaxed text-ink-soft">
+              Every card with a due date across your boards, in one calm week.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Planner week">
+            <button
+              type="button"
+              aria-label="Previous week"
+              onClick={() => setAnchor((current) => shiftPlannerWeek(current, -1))}
+              className="grid h-10 w-10 place-items-center rounded-full border border-line bg-surface text-ink transition hover:bg-canvas"
+            >
+              <ChevronLeft size={17} aria-hidden="true" />
+            </button>
+            <span className="inline-flex h-10 items-center rounded-full border border-line bg-surface px-4 text-[12.5px] font-bold text-ink">
+              {rangeLabel}
+            </span>
+            <button
+              type="button"
+              aria-label="Next week"
+              onClick={() => setAnchor((current) => shiftPlannerWeek(current, 1))}
+              className="grid h-10 w-10 place-items-center rounded-full border border-line bg-surface text-ink transition hover:bg-canvas"
+            >
+              <ChevronRight size={17} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setAnchor(new Date(now))}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-bold text-paper transition hover:bg-[#2b352f]"
+            >
+              <CalendarDays size={14} aria-hidden="true" />
+              This week
+            </button>
+          </div>
+        </div>
+
+        {total === 0 ? (
+          <div className="mt-7 rounded-[28px] border border-dashed border-ink/15 bg-surface/70 px-6 py-12 text-center shadow-card">
+            <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-canvas text-ember-strong">
+              <CalendarDays size={24} aria-hidden="true" />
+            </div>
+            <h2 className="mt-4 font-display text-[26px] font-semibold tracking-[-0.02em] text-ink">
+              No due dates this week
+            </h2>
+            <p className="mx-auto mt-1.5 max-w-[440px] text-sm leading-relaxed text-muted">
+              Give a card a due date on any board and it will appear in this week view. You can
+              also move to the next week or create a new card.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={onGoHome}
+                className="inline-flex h-11 items-center gap-2 rounded-full bg-ink px-5 text-sm font-bold text-paper transition hover:bg-[#2b352f]"
+              >
+                Open a board
+              </button>
+              <button
+                type="button"
+                onClick={onNewBoard}
+                className="inline-flex h-11 items-center gap-2 rounded-full border border-line-strong bg-surface px-5 text-sm font-bold text-ink transition hover:bg-canvas"
+              >
+                <Plus size={16} aria-hidden="true" />
+                New board
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-7 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7">
+            {days.map((day) => (
+              <section
+                key={day.date}
+                aria-label={`${day.weekday}, ${day.date}`}
+                className={`min-h-[190px] rounded-[22px] border p-3 shadow-[0_1px_2px_rgba(28,35,31,0.04)] ${
+                  day.isToday
+                    ? 'border-ember-strong/45 bg-ember-soft/55'
+                    : 'border-line bg-surface/80'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <div>
+                    <p className="text-[10.5px] font-bold uppercase tracking-[0.13em] text-muted">
+                      {day.dayLabel}
+                    </p>
+                    <p className="font-display text-[22px] font-semibold leading-tight text-ink">
+                      {Number(day.date.slice(8, 10))}
+                    </p>
+                  </div>
+                  {day.isToday ? (
+                    <span className="rounded-full bg-ember-strong px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-white">
+                      Today
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-canvas px-2 py-0.5 text-[10px] font-bold text-muted">
+                      {day.cards.length}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-2 space-y-2">
+                  {day.cards.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-ink/10 px-2.5 py-3 text-center text-[11px] font-semibold text-muted">
+                      No cards due.
+                    </p>
+                  ) : (
+                    day.cards.map((card) => (
+                      <button
+                        key={`${card.boardId}-${card.cardId}`}
+                        type="button"
+                        onClick={() => onJump(card.boardId, card.cardId)}
+                        aria-label={`Open planner card: ${card.cardTitle}`}
+                        className={`group w-full rounded-xl border bg-paper px-2.5 py-2 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-line-strong hover:shadow-card ${
+                          card.dueDate === today && !card.dueDone
+                            ? 'border-ember-strong/35'
+                            : 'border-line'
+                        }`}
+                      >
+                        <span
+                          className={`block text-[12px] font-bold leading-snug ${
+                            card.dueDone ? 'text-muted line-through' : 'text-ink'
+                          }`}
+                        >
+                          {card.cardTitle}
+                        </span>
+                        <span className="mt-1 block truncate text-[10.5px] font-semibold text-muted">
+                          {card.boardTitle} · {card.listTitle}
+                        </span>
+                        {card.priority !== 'none' ? (
+                          <span
+                            className={`mt-1.5 inline-flex h-5 items-center rounded-md px-1.5 text-[9.5px] font-bold ${priorityBadgeClass(card.priority)}`}
+                          >
+                            {PRIORITY_LABELS[card.priority]}
+                          </span>
+                        ) : null}
+                      </button>
+                    ))
+                  )}
+                </div>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}

@@ -16,7 +16,7 @@ export function Toast({ toast, onDismiss }: ToastProps) {
   if (!toast) return null;
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-5 z-[90] flex justify-center px-4 sm:bottom-7"
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-[90] flex justify-center px-4 md:bottom-7"
       role="status"
       aria-label="Notification"
       aria-live="polite"

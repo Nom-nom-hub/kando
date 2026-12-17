@@ -12,21 +12,27 @@ import {
   Ban,
   CalendarDays,
   Check,
+  CheckCircle2,
   Copy,
   Eye,
   Flag,
   GripVertical,
   LayoutTemplate,
+  Link2,
   ListChecks,
   ListTree,
   Maximize2,
   MessageSquare,
   Paperclip,
+  Pause,
   PencilLine,
+  Play,
   Repeat,
   ThumbsUp,
   Timer,
   Trash2,
+  Volume2,
+  X,
 } from 'lucide-react';
 import type { Board, Card, LabelDef, Member } from '../types';
 import type { MoveDirection } from '../lib/boardState';
@@ -43,6 +49,11 @@ import { isCardBlocked, isCardBlocking } from '../lib/links';
 import { PRIORITY_LABELS } from '../lib/listSort';
 import { getCardSubtaskProgress } from '../lib/pro';
 import { isOvertime } from '../lib/time';
+import {
+  getAudioPlaybackState,
+  subscribeAudioPlayback,
+  toggleAudioPlayback,
+} from '../lib/audioPlayer';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { CardFieldChips, priorityBadgeClass } from './CardExtras';
 import { EditableTitle, type EditableTitleHandle } from './EditableTitle';
@@ -306,21 +317,120 @@ export function CardBadges({
   );
 }
 
-export function CardCoverStrip({ card }: { card: Card }) {
+export function CardCoverStrip({
+  card,
+  onRemoveCover,
+  onOpen,
+}: {
+  card: Card;
+  onRemoveCover?: (cardId: string) => void;
+  onOpen?: (cardId: string) => void;
+}) {
   if (!card.cover) return null;
-  if (card.cover.type === 'image') {
+  const cover = card.cover;
+  const hasVideo =
+    cover.type === 'video' ||
+    card.attachments.some((file) => file.mime.startsWith('video/')) ||
+    Object.keys(card.linkPreviews ?? {}).length > 0;
+  const removeButton = onRemoveCover ? (
+    <button
+      type="button"
+      data-card-control
+      aria-label={`Remove cover from ${card.title}`}
+      title="Remove cover"
+      onClick={(event) => {
+        event.stopPropagation();
+        onRemoveCover(card.id);
+      }}
+      onDoubleClick={(event) => event.stopPropagation()}
+      className="absolute right-2 top-2 z-10 grid h-6 w-6 place-items-center rounded-full bg-black/50 text-white shadow-sm backdrop-blur transition hover:bg-black/75"
+    >
+      <X size={12} aria-hidden="true" />
+    </button>
+  ) : null;
+
+  if (cover.type === 'image') {
     return (
-      <div className="h-24 w-full overflow-hidden bg-canvas">
-        <img src={card.cover.value} alt="" className="h-full w-full object-cover" />
+      <div className="relative h-28 w-full overflow-hidden bg-canvas">
+        <img
+          src={cover.value}
+          alt=""
+          loading="lazy"
+          className="card-cover-img h-full w-full object-cover"
+        />
+        {hasVideo && onOpen ? (
+          <button
+            type="button"
+            data-card-control
+            aria-label={`Play video on ${card.title}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpen(card.id);
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+            className="absolute inset-0 grid place-items-center"
+          >
+            <span className="grid h-11 w-11 place-items-center rounded-full bg-ember-strong text-white shadow-lift ring-4 ring-white/30 transition group-hover:scale-105">
+              <Play size={18} fill="currentColor" aria-hidden="true" />
+            </span>
+          </button>
+        ) : null}
+        {removeButton}
       </div>
     );
   }
+
+  if (cover.type === 'video') {
+    return (
+      <div className="relative h-32 w-full overflow-hidden bg-[#1f2a25]">
+        {cover.value ? (
+          <img
+            src={cover.value}
+            alt=""
+            loading="lazy"
+            className="card-cover-img h-full w-full object-cover"
+          />
+        ) : (
+          <div className="h-full w-full bg-[linear-gradient(135deg,#2F6B55_0%,#1F2937_100%)]" />
+        )}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
+        {onOpen ? (
+          <button
+            type="button"
+            data-card-control
+            aria-label={`Play video on ${card.title}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpen(card.id);
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+            className="absolute inset-0 grid place-items-center"
+          >
+            <span className="grid h-12 w-12 place-items-center rounded-full bg-ember-strong text-white shadow-lift ring-4 ring-white/30 transition group-hover:scale-105">
+              <Play size={20} fill="currentColor" aria-hidden="true" />
+            </span>
+          </button>
+        ) : (
+          <span className="absolute inset-0 grid place-items-center">
+            <span className="grid h-12 w-12 place-items-center rounded-full bg-ember-strong text-white shadow-lift ring-4 ring-white/30">
+              <Play size={20} fill="currentColor" aria-hidden="true" />
+            </span>
+          </span>
+        )}
+        {cover.title ? (
+          <span className="pointer-events-none absolute inset-x-2 bottom-2 truncate text-[10.5px] font-bold text-white/90 drop-shadow">
+            {cover.title}
+          </span>
+        ) : null}
+        {removeButton}
+      </div>
+    );
+  }
+
   return (
-    <div
-      className="h-9 w-full"
-      style={{ background: card.cover.value }}
-      aria-hidden="true"
-    />
+    <div className="relative h-10 w-full" style={{ background: cover.value }}>
+      {removeButton}
+    </div>
   );
 }
 
@@ -382,6 +492,10 @@ interface SortableCardProps {
   onDuplicate: (cardId: string) => void;
   onSaveAsTemplate: (cardId: string) => void;
   onMove: (cardId: string) => void;
+  onOpenCopyCard: (cardId: string) => void;
+  onCopyCardLink: (cardId: string) => void;
+  onToggleComplete: (cardId: string) => void;
+  onRemoveCover: (cardId: string) => void;
   onArchive: (cardId: string) => void;
   onShift: (cardId: string, direction: MoveDirection) => void;
 }
@@ -405,6 +519,10 @@ export function SortableCard({
   onDuplicate,
   onSaveAsTemplate,
   onMove,
+  onOpenCopyCard,
+  onCopyCardLink,
+  onToggleComplete,
+  onRemoveCover,
   onArchive,
   onShift,
 }: SortableCardProps) {
@@ -420,6 +538,18 @@ export function SortableCard({
   const titleRef = useRef<EditableTitleHandle>(null);
   const openTimerRef = useRef<number | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
+  const [audioState, setAudioState] = useState(getAudioPlaybackState);
+
+  useEffect(
+    () => subscribeAudioPlayback(() => setAudioState(getAudioPlaybackState())),
+    [],
+  );
+
+  const audioAttachment = card.attachments.find(
+    (file) => file.mime.startsWith('audio/') && file.dataUrl,
+  );
+  const audioKey = audioAttachment ? `${card.id}:${audioAttachment.id}` : '';
+  const audioPlaying = audioState.key === audioKey && audioState.playing;
 
   const clearOpenTimer = () => {
     if (openTimerRef.current !== null) {
@@ -484,9 +614,19 @@ export function SortableCard({
       onSelect: () => onSaveAsTemplate(card.id),
     },
     {
+      label: 'Copy link',
+      icon: <Link2 size={15} />,
+      onSelect: () => onCopyCardLink(card.id),
+    },
+    {
       label: 'Move to another board…',
       icon: <ArrowRightLeft size={15} />,
       onSelect: () => onMove(card.id),
+    },
+    {
+      label: 'Copy to another board…',
+      icon: <Copy size={15} />,
+      onSelect: () => onOpenCopyCard(card.id),
     },
     {
       label: 'Move up',
@@ -557,7 +697,7 @@ export function SortableCard({
           selected ? 'ring-2 ring-ember-strong ring-offset-2 ring-offset-canvas' : ''
         }`}
       >
-        <CardCoverStrip card={card} />
+        <CardCoverStrip card={card} onRemoveCover={onRemoveCover} onOpen={onOpen} />
         <div className="kando-card-body px-3.5 pb-3.5 pt-2.5">
           <div className="mb-0.5 flex min-h-[28px] items-start gap-1">
             {showSelect ? (
@@ -633,7 +773,98 @@ export function SortableCard({
           ) : null}
           <CardFieldChips board={board} card={card} />
           <CardBadges card={card} board={board} />
+          {audioAttachment ? (
+            <div className="mt-2.5 flex items-center gap-2">
+              <button
+                type="button"
+                data-card-control
+                aria-label={
+                  audioPlaying
+                    ? `Pause audio on ${card.title}`
+                    : `Play audio on ${card.title}`
+                }
+                aria-pressed={audioPlaying}
+                title={audioPlaying ? 'Pause audio' : 'Play audio attachment'}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  toggleAudioPlayback(audioKey, audioAttachment.dataUrl);
+                }}
+                onDoubleClick={(event) => event.stopPropagation()}
+                className={`grid h-7 w-7 place-items-center rounded-full border transition ${
+                  audioPlaying
+                    ? 'border-ember-strong bg-ember-strong text-white'
+                    : 'border-line bg-canvas text-ink-soft hover:border-line-strong hover:bg-surface hover:text-ink'
+                }`}
+              >
+                {audioPlaying ? (
+                  <Pause size={12} fill="currentColor" aria-hidden="true" />
+                ) : (
+                  <Volume2 size={13} aria-hidden="true" />
+                )}
+              </button>
+              <span className="text-[10.5px] font-bold text-muted">
+                {audioPlaying ? 'Playing audio…' : 'Audio clip'}
+              </span>
+            </div>
+          ) : null}
         </div>
+        {!readOnly ? (
+          <div
+            className="card-quick-actions absolute bottom-2 right-2 z-10 items-center gap-0.5 rounded-full border border-ink/10 bg-surface/95 p-1 shadow-card backdrop-blur"
+            data-card-control
+            onClick={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              aria-label={`Edit title of ${card.title}`}
+              title="Edit title"
+              onClick={(event) => {
+                event.stopPropagation();
+                titleRef.current?.startEditing();
+              }}
+              className="grid h-7 w-7 place-items-center rounded-full text-muted transition hover:bg-canvas hover:text-ink"
+            >
+              <PencilLine size={13} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Mark ${card.title} complete`}
+              title="Mark complete"
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleComplete(card.id);
+              }}
+              className="grid h-7 w-7 place-items-center rounded-full text-muted transition hover:bg-fern-soft hover:text-fern"
+            >
+              <CheckCircle2 size={14} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Move ${card.title}`}
+              title="Move card"
+              onClick={(event) => {
+                event.stopPropagation();
+                onMove(card.id);
+              }}
+              className="grid h-7 w-7 place-items-center rounded-full text-muted transition hover:bg-canvas hover:text-ink"
+            >
+              <ArrowRightLeft size={13} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label={`Copy link to ${card.title}`}
+              title="Copy link"
+              onClick={(event) => {
+                event.stopPropagation();
+                onCopyCardLink(card.id);
+              }}
+              className="grid h-7 w-7 place-items-center rounded-full text-muted transition hover:bg-canvas hover:text-ink"
+            >
+              <Link2 size={13} aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
       </article>
     </div>
   );

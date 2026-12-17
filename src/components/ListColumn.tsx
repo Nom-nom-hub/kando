@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { Board, BoardList, ListSortKey } from '../types';
 import type { MoveDirection } from '../lib/boardState';
+import { LIST_COLORS, listPanelStyle } from '../lib/backgrounds';
 import { LIST_SORT_LABELS } from '../lib/listSort';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { SortableCard } from './CardItem';
@@ -47,8 +48,13 @@ interface ListColumnProps {
   onDuplicateCard: (cardId: string) => void;
   onSaveCardAsTemplate: (cardId: string) => void;
   onMoveCard: (cardId: string) => void;
+  onOpenCopyCard: (cardId: string) => void;
+  onCopyCardLink: (cardId: string) => void;
+  onToggleComplete: (cardId: string) => void;
+  onRemoveCover: (cardId: string) => void;
   onArchiveCard: (cardId: string) => void;
   onShiftCard: (cardId: string, direction: MoveDirection) => void;
+  onSetListColor: (listId: string, color: string | null) => void;
   onSetListDescription: (listId: string, description: string) => void;
   onSetListWipLimit: (listId: string, limit: number | null) => void;
   onToggleCollapsed: (listId: string) => void;
@@ -74,6 +80,10 @@ interface CardListProps {
   onDuplicateCard: (cardId: string) => void;
   onSaveCardAsTemplate: (cardId: string) => void;
   onMoveCard: (cardId: string) => void;
+  onOpenCopyCard: (cardId: string) => void;
+  onCopyCardLink: (cardId: string) => void;
+  onToggleComplete: (cardId: string) => void;
+  onRemoveCover: (cardId: string) => void;
   onArchiveCard: (cardId: string) => void;
   onShiftCard: (cardId: string, direction: MoveDirection) => void;
 }
@@ -94,6 +104,10 @@ function CardList({
   onDuplicateCard,
   onSaveCardAsTemplate,
   onMoveCard,
+  onOpenCopyCard,
+  onCopyCardLink,
+  onToggleComplete,
+  onRemoveCover,
   onArchiveCard,
   onShiftCard,
 }: CardListProps) {
@@ -131,6 +145,10 @@ function CardList({
             onDuplicate={onDuplicateCard}
             onSaveAsTemplate={onSaveCardAsTemplate}
             onMove={onMoveCard}
+            onOpenCopyCard={onOpenCopyCard}
+            onCopyCardLink={onCopyCardLink}
+            onToggleComplete={onToggleComplete}
+            onRemoveCover={onRemoveCover}
             onArchive={onArchiveCard}
             onShift={onShiftCard}
           />
@@ -203,8 +221,13 @@ export function ListColumn({
   onDuplicateCard,
   onSaveCardAsTemplate,
   onMoveCard,
+  onOpenCopyCard,
+  onCopyCardLink,
+  onToggleComplete,
+  onRemoveCover,
   onArchiveCard,
   onShiftCard,
+  onSetListColor,
   onSetListDescription,
   onSetListWipLimit,
   onToggleCollapsed,
@@ -296,6 +319,24 @@ export function ListColumn({
         setEditingWip(true);
       },
     },
+    ...LIST_COLORS.map((color, index) => ({
+      label: `Color: ${color.name}`,
+      icon: (
+        <span
+          className="block h-3 w-3 rounded-full ring-1 ring-black/10"
+          style={{ backgroundColor: color.value }}
+        />
+      ),
+      hint: list.color === color.value ? 'Current' : undefined,
+      separatorBefore: index === 0,
+      onSelect: () => onSetListColor(list.id, color.value),
+    })),
+    {
+      label: 'No color',
+      icon: <X size={15} />,
+      disabled: !list.color,
+      onSelect: () => onSetListColor(list.id, null),
+    },
     {
       label: 'Sort by due date',
       separatorBefore: true,
@@ -368,6 +409,7 @@ export function ListColumn({
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
+    ...listPanelStyle(list.color),
   };
   const overWip = list.wipLimit !== null && list.cards.length > list.wipLimit;
 
@@ -380,7 +422,7 @@ export function ListColumn({
       aria-label={`List: ${list.title}`}
       onPointerDown={() => onFocusList?.(list.id)}
       onFocusCapture={() => onFocusList?.(list.id)}
-      className={`flex h-full max-h-full shrink-0 flex-col rounded-[22px] border border-ink/[0.06] bg-canvas/85 shadow-card backdrop-blur-sm ${
+      className={`flex h-full max-h-full shrink-0 flex-col rounded-[22px] border border-ink/[0.06] bg-canvas/85 shadow-card backdrop-blur-md transition-shadow ${
         list.collapsed ? 'w-[min(72vw,220px)] sm:w-[220px]' : 'w-[min(84vw,300px)] sm:w-[300px]'
       } ${isDragging ? 'opacity-40' : ''}`}
     >
@@ -410,7 +452,14 @@ export function ListColumn({
               <GripVertical size={15} aria-hidden="true" />
             </button>
           ) : null}
-          <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-1 items-start gap-1.5">
+            {list.color ? (
+              <span
+                className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white/70"
+                style={{ backgroundColor: list.color }}
+                aria-hidden="true"
+              />
+            ) : null}
             <EditableTitle
               ref={titleRef}
               as="h3"
@@ -418,13 +467,28 @@ export function ListColumn({
               onSave={(title) => onRenameList(list.id, title)}
               ariaLabel={`list title: ${list.title}`}
               maxLength={60}
-              className="font-display text-[20px] font-semibold leading-tight tracking-[-0.015em] text-ink"
+              className="min-w-0 font-display text-[18px] font-semibold leading-tight tracking-[-0.015em] text-ink"
               viewClassName="break-words"
             />
           </div>
           <span className="mt-1 inline-flex h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded-full bg-surface px-1.5 text-[11px] font-bold text-ink-soft shadow-sm">
             {list.cards.length}
           </span>
+          {!readOnly ? (
+            <button
+              type="button"
+              aria-label={`Quick add card to ${list.title}`}
+              title="Quick add card"
+              onClick={() => {
+                onFocusList?.(list.id);
+                if (list.collapsed) onToggleCollapsed(list.id);
+                setComposerOpen(true);
+              }}
+              className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-surface hover:text-ink"
+            >
+              <Plus size={15} aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
         {!readOnly ? (
           <ActionMenu
@@ -564,6 +628,10 @@ export function ListColumn({
             onDuplicateCard={onDuplicateCard}
             onSaveCardAsTemplate={onSaveCardAsTemplate}
             onMoveCard={onMoveCard}
+            onOpenCopyCard={onOpenCopyCard}
+            onCopyCardLink={onCopyCardLink}
+            onToggleComplete={onToggleComplete}
+            onRemoveCover={onRemoveCover}
             onArchiveCard={onArchiveCard}
             onShiftCard={onShiftCard}
           />

@@ -24,14 +24,18 @@ import {
   CheckSquare,
   Columns3,
   Eye,
+  Filter,
   GanttChart,
   Import,
   Info,
   LayoutDashboard,
   List as ListIcon,
+  Lock,
   MoreHorizontal,
   Plus,
   Settings2,
+  Share2,
+  Star,
   X,
   Zap,
 } from 'lucide-react';
@@ -53,7 +57,10 @@ import {
   restoreCard,
   restoreList,
   setBoardView,
+  setListColor,
   shiftCard,
+  toggleBoardStar,
+  toggleCardComplete,
   updateCard,
   type MoveDirection,
 } from '../lib/boardState';
@@ -91,6 +98,7 @@ import { CardModal } from './CardModal';
 import { CardOverlayPreview } from './CardItem';
 import { FilterBar } from './FilterBar';
 import { ListColumn, ListOverlayPreview } from './ListColumn';
+import { MemberAvatar } from './MemberAvatar';
 import { ConfirmDialog, Modal } from './Modal';
 
 type ActiveDrag =
@@ -108,6 +116,12 @@ interface BoardViewProps {
   onOpenBoardSettings: () => void;
   onOpenTrelloImport: () => void;
   onOpenMoveCard: (cardId: string) => void;
+  onOpenCopyCard: (cardId: string) => void;
+  onCopyCardLink: (cardId: string) => void;
+  onShareBoard: () => void;
+  onOpenQuickCapture: () => void;
+  filterFocusRequest: { nonce: number } | null;
+  onFilterFocusRequestConsumed: () => void;
   composerRequest: { listId: string; nonce: number } | null;
   addListRequest: { nonce: number } | null;
   onComposerRequestConsumed: () => void;
@@ -401,12 +415,13 @@ function AddListComposer({ onAddList, request }: AddListComposerProps) {
         <button
           type="button"
           onClick={() => setOpen(true)}
+          aria-label="Add a list"
           className="flex h-12 w-full items-center gap-2.5 rounded-[20px] border border-line bg-surface/85 px-4 text-[13.5px] font-bold text-ink shadow-card backdrop-blur-md transition hover:-translate-y-0.5 hover:bg-surface"
         >
           <span className="grid h-7 w-7 place-items-center rounded-full bg-ink text-paper" aria-hidden="true">
             <Plus size={15} />
           </span>
-          Add a list
+          Add another list
         </button>
       )}
     </div>
@@ -474,6 +489,12 @@ export function BoardView({
   onOpenBoardSettings,
   onOpenTrelloImport,
   onOpenMoveCard,
+  onOpenCopyCard,
+  onCopyCardLink,
+  onShareBoard,
+  onOpenQuickCapture,
+  filterFocusRequest,
+  onFilterFocusRequestConsumed,
   composerRequest,
   addListRequest,
   onComposerRequestConsumed,
@@ -591,6 +612,18 @@ export function BoardView({
     setAutomationOpen(true);
     onAutomationRequestConsumed();
   }, [automationRequest, onAutomationRequestConsumed]);
+
+  // Focus the filter text box from the F shortcut or the filter icon.
+  useEffect(() => {
+    if (!filterFocusRequest) return;
+    const input = document.getElementById('board-filter-text') as HTMLInputElement | null;
+    if (input) {
+      input.scrollIntoView({ block: 'nearest' });
+      input.focus();
+      input.select();
+    }
+    onFilterFocusRequestConsumed();
+  }, [filterFocusRequest, onFilterFocusRequestConsumed]);
 
   // One-shot composer requests are consumed after children have seen them, so
   // remounting the board canvas later does not reopen an old composer.
@@ -920,7 +953,7 @@ export function BoardView({
           ) : null}
           <div
             ref={scrollRef}
-            className="board-scroll relative flex h-full min-h-0 flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden px-4 pb-5 pt-5 sm:gap-5 sm:px-6"
+            className="board-scroll relative flex h-full min-h-0 flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden px-4 pb-24 pt-5 sm:gap-5 sm:px-6 md:pb-5"
           >
             <SortableContext
               items={displayLists.map((list) => list.id)}
@@ -972,6 +1005,26 @@ export function BoardView({
                     onChange(
                       (state) => saveCardAsTemplate(state, board.id, cardId, undefined, displayName),
                       'Save card as template',
+                    )
+                  }
+                  onOpenCopyCard={onOpenCopyCard}
+                  onCopyCardLink={onCopyCardLink}
+                  onToggleComplete={(cardId) =>
+                    onChange(
+                      (state) => toggleCardComplete(state, board.id, cardId, displayName),
+                      'Move card',
+                    )
+                  }
+                  onRemoveCover={(cardId) =>
+                    onChange(
+                      (state) => updateCard(state, board.id, cardId, { cover: null }, displayName),
+                      'Remove cover',
+                    )
+                  }
+                  onSetListColor={(listId, color) =>
+                    onChange(
+                      (state) => setListColor(state, board.id, listId, color),
+                      color ? 'Set list color' : 'Clear list color',
                     )
                   }
                   onMoveCard={(cardId) => {
@@ -1097,47 +1150,130 @@ export function BoardView({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {board.members.length > 0 ? (
+              <div
+                className="mr-1 hidden items-center -space-x-1.5 sm:flex"
+                aria-label={`Board members: ${board.members.map((member) => member.name).join(', ')}`}
+              >
+                {board.members.slice(0, 4).map((member) => (
+                  <MemberAvatar key={member.id} member={member} size="sm" />
+                ))}
+                {board.members.length > 4 ? (
+                  <span className="grid h-6 w-6 place-items-center rounded-full bg-ink/[0.08] text-[9.5px] font-bold text-ink-soft ring-2 ring-surface">
+                    +{board.members.length - 4}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+            <button
+              type="button"
+              onClick={onShareBoard}
+              aria-label="Share board"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-ink/[0.06] bg-surface/90 px-3.5 text-[12.5px] font-bold text-ink shadow-card backdrop-blur-md transition hover:bg-surface"
+            >
+              <Share2 size={15} aria-hidden="true" />
+              <span className="hidden sm:inline">Share</span>
+            </button>
+            {!readOnly ? (
+              <button
+                type="button"
+                onClick={onOpenQuickCapture}
+                aria-label="Create card"
+                className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ember-strong px-4 text-[12.5px] font-bold text-white shadow-[0_8px_20px_-8px_rgba(212,82,45,0.8)] transition hover:-translate-y-0.5 hover:bg-[#bf4826]"
+              >
+                <Plus size={16} aria-hidden="true" />
+                Create
+              </button>
+            ) : null}
+            <span className="mx-0.5 hidden h-6 w-px bg-ink/10 sm:block" aria-hidden="true" />
             {!readOnly && board.view === 'board' ? (
               <button
                 type="button"
                 aria-pressed={selectMode}
                 aria-label="Select mode"
+                title={selectMode ? 'Done selecting' : 'Select cards'}
                 onClick={() => setSelectMode((value) => !value)}
-                className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-bold shadow-card backdrop-blur-md transition ${
+                className={`grid h-10 w-10 place-items-center rounded-full border shadow-card backdrop-blur-md transition ${
                   selectMode
                     ? 'border-ink bg-ink text-paper'
                     : 'border-ink/[0.06] bg-surface/90 text-ink hover:bg-surface'
                 }`}
               >
-                <CheckSquare size={15} aria-hidden="true" />
-                <span className="hidden sm:inline">{selectMode ? 'Done selecting' : 'Select'}</span>
+                <CheckSquare size={16} aria-hidden="true" />
               </button>
             ) : null}
             <button
               type="button"
               aria-label="Board info"
+              title="Board info"
               aria-expanded={infoOpen}
               onClick={() => setInfoOpen((value) => !value)}
-              className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-bold shadow-card backdrop-blur-md transition ${
+              className={`grid h-10 w-10 place-items-center rounded-full border shadow-card backdrop-blur-md transition ${
                 infoOpen
                   ? 'border-ink bg-ink text-paper'
                   : 'border-ink/[0.06] bg-surface/90 text-ink hover:bg-surface'
               }`}
             >
-              <Info size={15} aria-hidden="true" />
-              <span className="hidden sm:inline">Info</span>
+              <Info size={16} aria-hidden="true" />
             </button>
             {!readOnly ? (
               <button
                 type="button"
                 onClick={onOpenBoardSettings}
                 aria-label="Board settings"
-                className="inline-flex h-10 items-center gap-1.5 rounded-full border border-ink/[0.06] bg-surface/90 px-3.5 text-[12.5px] font-bold text-ink shadow-card backdrop-blur-md transition hover:bg-surface"
+                title="Board settings"
+                className="grid h-10 w-10 place-items-center rounded-full border border-ink/[0.06] bg-surface/90 text-ink shadow-card backdrop-blur-md transition hover:bg-surface"
               >
-                <Settings2 size={15} aria-hidden="true" />
-                <span className="hidden sm:inline">Board settings</span>
+                <Settings2 size={16} aria-hidden="true" />
               </button>
             ) : null}
+            <button
+              type="button"
+              aria-label={board.starred ? 'Unstar board' : 'Star board'}
+              aria-pressed={board.starred}
+              title={board.starred ? 'Unstar board' : 'Star board'}
+              onClick={() =>
+                onChange(
+                  (state) => toggleBoardStar(state, board.id),
+                  board.starred ? 'Unstar board' : 'Star board',
+                )
+              }
+              className={`grid h-10 w-10 place-items-center rounded-full border shadow-card backdrop-blur-md transition ${
+                board.starred
+                  ? 'border-[#F0D79A] bg-[#FBF0D2] text-[#B07D2B]'
+                  : 'border-ink/[0.06] bg-surface/90 text-ink hover:bg-surface'
+              }`}
+            >
+              <Star size={16} fill={board.starred ? 'currentColor' : 'none'} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="Filter cards"
+              title="Filter cards (F)"
+              onClick={() => {
+                const input = document.getElementById('board-filter-text') as HTMLInputElement | null;
+                input?.scrollIntoView({ block: 'nearest' });
+                input?.focus();
+                input?.select();
+              }}
+              className="relative grid h-10 w-10 place-items-center rounded-full border border-ink/[0.06] bg-surface/90 text-ink shadow-card backdrop-blur-md transition hover:bg-surface"
+            >
+              <Filter size={16} aria-hidden="true" />
+              {hasActiveFilters(filters) ? (
+                <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-ember-strong px-1 text-[9px] font-bold leading-none text-white">
+                  {filters.labels.length + filters.members.length + (filters.due !== 'any' ? 1 : 0) + (filters.text.trim() ? 1 : 0) + (filters.priority && filters.priority !== 'any' ? 1 : 0)}
+                </span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              aria-label={`Board visibility: ${VISIBILITY_LABELS[board.visibility]}`}
+              title={`Visibility: ${VISIBILITY_LABELS[board.visibility]}`}
+              onClick={() => setInfoOpen(true)}
+              className="grid h-10 w-10 place-items-center rounded-full border border-ink/[0.06] bg-surface/90 text-ink shadow-card backdrop-blur-md transition hover:bg-surface"
+            >
+              <Lock size={15} aria-hidden="true" />
+            </button>
             <ActionMenu
               label="Board menu"
               actions={boardMenuActions}
@@ -1281,7 +1417,7 @@ export function BoardView({
           <div
             role="region"
             aria-label="Bulk actions"
-            className="fixed bottom-4 left-1/2 z-40 flex w-[calc(100vw-1.5rem)] max-w-[980px] -translate-x-1/2 flex-wrap items-center gap-2 rounded-[22px] border border-ink/10 bg-surface/95 px-3 py-2.5 shadow-[var(--shadow-lift)] backdrop-blur-xl"
+            className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-1/2 z-40 flex w-[calc(100vw-1.5rem)] max-w-[980px] -translate-x-1/2 flex-wrap items-center gap-2 rounded-[22px] border border-ink/10 bg-surface/95 px-3 py-2.5 shadow-[var(--shadow-lift)] backdrop-blur-xl md:bottom-4"
           >
             <span className="inline-flex h-8 items-center rounded-full bg-ink px-3 text-[12px] font-bold text-paper">
               {selectedCount} selected
