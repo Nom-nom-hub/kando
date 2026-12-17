@@ -142,6 +142,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          pattern: kando-*
           path: dist-release
           merge-multiple: true
       - name: Write checksums
@@ -158,14 +159,15 @@ jobs:
           set -euo pipefail
           VERSION="${TAG#v}"
           sed -e "s/{{VERSION}}/${VERSION}/g" -e "s/{{TAG}}/${TAG}/g" RELEASE_NOTES.md > /tmp/release-notes.md
+          FILES=(dist-release/kando-* dist-release/SHA256SUMS.txt)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "Kando ${VERSION}" --notes-file /tmp/release-notes.md
-            gh release upload "$TAG" dist-release/* --clobber
+            gh release upload "$TAG" "${FILES[@]}" --clobber
           elif gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
             # The tag already exists (pushed tag trigger); attach the release to it.
-            gh release create "$TAG" dist-release/* --verify-tag --title "Kando ${VERSION}" --notes-file /tmp/release-notes.md
+            gh release create "$TAG" "${FILES[@]}" --verify-tag --title "Kando ${VERSION}" --notes-file /tmp/release-notes.md
           else
             # Manual run without a tag yet: create the tag at this commit.
-            gh release create "$TAG" dist-release/* --target "$GITHUB_SHA" --title "Kando ${VERSION}" --notes-file /tmp/release-notes.md
+            gh release create "$TAG" "${FILES[@]}" --target "$GITHUB_SHA" --title "Kando ${VERSION}" --notes-file /tmp/release-notes.md
           fi
           gh release view "$TAG" --json tagName,url,assets
