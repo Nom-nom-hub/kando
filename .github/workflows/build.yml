@@ -1,0 +1,32 @@
+name: Publish Kando board UX upgrade
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'source.ready'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack source archive
+        run: |
+          curl -fsSL -m 180 "https://tmpfiles.org/dl/1797535659.c3e3d3a41cd0f9f1/w6AfGsQM4F9D/kando-board-ux-source.tar.xz" -o /tmp/source.tar.xz
+          echo "01aef83c00f6a6b2ea2b9b0f52dea2c92238a6fac5120ee4607ba2a174c8b88c  /tmp/source.tar.xz" | sha256sum -c -
+          rm -rf dist server/web
+          tar -xJf /tmp/source.tar.xz -C .
+          rm -f source.ready .github/workflows/build.yml
+      - name: Commit source, docs, build and screenshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git add -A -f dist server/web
+          git commit -m "Upgrade Kando board UX, visual design and media"
+          git push
