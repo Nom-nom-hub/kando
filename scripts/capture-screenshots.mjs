@@ -269,8 +269,8 @@ async function openBoard(page, boardId = 'board-product-launch') {
 {
   const { context, page } = await openPage({ width: 1440, height: 900 });
   await openBoard(page);
-  const sourceList = listByTitle(page, 'Ready to ship');
-  const handle = sourceList.getByRole('button', { name: 'Drag list Ready to ship' });
+  const sourceList = listByTitle(page, 'In progress');
+  const handle = sourceList.getByRole('button', { name: 'Drag list In progress' });
   const handleBox = await handle.boundingBox();
   const targetBox = await listByTitle(page, 'Backlog').boundingBox();
   if (!handleBox || !targetBox) throw new Error('Missing drag boxes for list drag screenshot');
@@ -1490,6 +1490,57 @@ async function openBoard(page, boardId = 'board-product-launch') {
   await page.getByRole('button', { name: 'Open board: Product launch' }).waitFor();
   await settle(page);
   await shot(page, 'sprint-home-mobile-390.png');
+  await context.close();
+}
+
+// Resizable side-by-side Inbox, Planner and Board panes: light, dark, 1280 and mid-transition frames.
+{
+  const { context, page } = await openPage({ width: 1440, height: 900 });
+  await openBoard(page);
+  await settle(page, 450);
+  await shot(page, 'panes-1440-light.png');
+
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await palette.getByRole('textbox', { name: 'Search commands' }).fill('theme');
+  await palette.getByRole('option', { name: /Switch to dark theme/ }).click();
+  await page.waitForTimeout(250);
+  await settle(page, 450);
+  await shot(page, 'panes-1440-dark.png');
+  await context.close();
+}
+{
+  const { context, page } = await openPage({ width: 1280, height: 800 });
+  await openBoard(page);
+  await settle(page, 450);
+  await shot(page, 'panes-1280-light.png');
+  await context.close();
+}
+{
+  const { context, page } = await openPage({ width: 1440, height: 900 });
+  await openBoard(page);
+  await settle(page, 450);
+  const client = await context.newCDPSession(page);
+  await client.send('Animation.enable');
+  await client.send('Animation.setPlaybackRate', { playbackRate: 0.15 });
+  await page.getByTestId('pane-toggle-inbox').click();
+  await page.waitForTimeout(200);
+  const closingWidth = await page
+    .locator('[data-pane="inbox"]')
+    .evaluate((element) => Math.round(element.getBoundingClientRect().width));
+  console.log(`mid-transition closing inbox width: ${closingWidth}px`);
+  await shot(page, 'panes-transition-closing-1440.png');
+  await page.waitForTimeout(1700);
+  await page.getByTestId('pane-toggle-inbox').click();
+  await page.waitForTimeout(200);
+  const openingWidth = await page
+    .locator('[data-pane="inbox"]')
+    .evaluate((element) => Math.round(element.getBoundingClientRect().width));
+  console.log(`mid-transition opening inbox width: ${openingWidth}px`);
+  await shot(page, 'panes-transition-opening-1440.png');
+  await page.waitForTimeout(1700);
+  await client.send('Animation.setPlaybackRate', { playbackRate: 1 });
+  await client.send('Animation.disable');
   await context.close();
 }
 

@@ -29,6 +29,7 @@ interface InboxViewProps {
   onJump: (boardId: string, cardId: string) => void;
   onCapture: (title: string, boardId: string, listId: string) => void;
   onOpenPlanner: () => void;
+  compact?: boolean;
 }
 
 type InboxFilter = 'all' | 'assigned' | 'due' | 'mentions';
@@ -57,11 +58,13 @@ function InboxRows({
   now,
   onJump,
   showReason,
+  compact = false,
 }: {
   items: InboxItem[];
   now: Date;
   onJump: InboxViewProps['onJump'];
   showReason?: boolean;
+  compact?: boolean;
 }) {
   const [showAll, setShowAll] = useState(false);
   const visible = showAll ? items : items.slice(0, SECTION_LIMIT);
@@ -76,8 +79,10 @@ function InboxRows({
               <button
                 type="button"
                 onClick={() => onJump(item.boardId, item.cardId)}
-                aria-label={`Open card: ${item.cardTitle}`}
-                className="group flex w-full items-center gap-2.5 rounded-xl border border-line bg-paper px-3 py-2 text-left transition hover:border-line-strong hover:bg-surface"
+                aria-label={`${compact ? 'Open inbox card' : 'Open card'}: ${item.cardTitle}`}
+                className={`group flex w-full items-center gap-2.5 rounded-xl border border-line bg-paper text-left transition hover:border-line-strong hover:bg-surface ${
+                  compact ? 'px-2.5 py-2' : 'px-3 py-2'
+                }`}
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px] font-bold leading-snug text-ink">
@@ -87,9 +92,15 @@ function InboxRows({
                     data-inbox-meta
                     className="mt-0.5 flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] font-semibold text-muted"
                   >
-                    <span className="max-w-[45%] truncate">{item.boardTitle}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="max-w-[35%] truncate">{item.listTitle}</span>
+                    <span className={`truncate ${compact ? 'min-w-0 flex-1' : 'max-w-[45%]'}`}>
+                      {item.boardTitle}
+                    </span>
+                    {!compact ? (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="max-w-[35%] truncate">{item.listTitle}</span>
+                      </>
+                    ) : null}
                     {item.dueDate && dueState ? (
                       <>
                         <span aria-hidden="true">·</span>
@@ -150,6 +161,7 @@ function InboxSection({
   tone,
   className = '',
   children,
+  compact = false,
 }: {
   id: string;
   title: string;
@@ -159,6 +171,7 @@ function InboxSection({
   tone: InboxTone;
   className?: string;
   children: React.ReactNode;
+  compact?: boolean;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const toneClass =
@@ -174,10 +187,16 @@ function InboxSection({
   return (
     <section
       aria-labelledby={`inbox-${id}`}
-      className={`min-w-0 rounded-2xl border border-line bg-surface/80 p-3 shadow-card ${className}`}
+      className={`min-w-0 rounded-2xl border border-line bg-surface/80 shadow-card ${
+        compact ? 'p-2.5' : `p-3 ${className}`
+      }`}
     >
       <div className="flex items-start gap-2.5">
-        <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-xl ${toneClass}`}>
+        <span
+          className={`grid shrink-0 place-items-center rounded-xl ${toneClass} ${
+            compact ? 'h-7 w-7' : 'h-8 w-8'
+          }`}
+        >
           {icon}
         </span>
         <div className="min-w-0 flex-1">
@@ -186,7 +205,9 @@ function InboxSection({
               type="button"
               onClick={() => setCollapsed((value) => !value)}
               aria-expanded={!collapsed}
-              className="flex w-full items-center gap-2 text-left text-[14px] font-bold text-ink"
+              className={`flex w-full items-center gap-2 text-left font-bold text-ink ${
+                compact ? 'text-[13.5px]' : 'text-[14px]'
+              }`}
             >
               {collapsed ? (
                 <ChevronRight size={16} aria-hidden="true" className="text-muted" />
@@ -199,10 +220,12 @@ function InboxSection({
               </span>
             </button>
           </h2>
-          {!collapsed ? <p className="mt-0.5 pl-6 text-[12px] leading-snug text-muted">{description}</p> : null}
+          {!collapsed && !compact ? (
+            <p className="mt-0.5 pl-6 text-[12px] leading-snug text-muted">{description}</p>
+          ) : null}
         </div>
       </div>
-      {!collapsed ? <div className="mt-1.5">{children}</div> : null}
+      {!collapsed ? <div className={compact ? 'mt-1.5' : 'mt-1.5'}>{children}</div> : null}
     </section>
   );
 }
@@ -211,10 +234,12 @@ function ActivityList({
   items,
   now,
   onJump,
+  compact = false,
 }: {
   items: InboxActivityItem[];
   now: Date;
   onJump: InboxViewProps['onJump'];
+  compact?: boolean;
 }) {
   const [showAll, setShowAll] = useState(false);
   if (items.length === 0) {
@@ -228,12 +253,13 @@ function ActivityList({
   const hidden = items.length - visible.length;
   return (
     <>
-      <ol className="mt-2 grid gap-1.5 md:grid-cols-2">
+      <ol className={`mt-2 grid gap-1.5 ${compact ? '' : 'md:grid-cols-2'}`}>
         {visible.map((item) => (
           <li key={`${item.boardId}-${item.cardId}-${item.id}`}>
             <button
               type="button"
               onClick={() => onJump(item.boardId, item.cardId)}
+              aria-label={compact ? `Open inbox activity: ${item.cardTitle}` : undefined}
               className="flex w-full items-center gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-left transition hover:border-line-strong hover:bg-surface"
             >
               <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-canvas text-ink-soft">
@@ -278,6 +304,7 @@ export function InboxView({
   onJump,
   onCapture,
   onOpenPlanner,
+  compact = false,
 }: InboxViewProps) {
   const activeWorkspace = getActiveWorkspace(workspace);
   const captureInputRef = useRef<HTMLInputElement>(null);
@@ -337,6 +364,278 @@ export function InboxView({
     setCaptured(value);
     captureInputRef.current?.focus();
   };
+
+  if (compact) {
+    return (
+      <main
+        data-testid="inbox-pane"
+        className="kando-scroll flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-canvas"
+      >
+        <div className="sticky top-0 z-20 flex-none border-b border-line bg-paper/95 px-3 py-2 backdrop-blur-md">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-xl bg-ember-soft text-ember-strong">
+                <InboxIcon size={15} aria-hidden="true" />
+              </span>
+              <h2 className="font-display text-[20px] font-semibold leading-none tracking-[-0.02em] text-ink">
+                Inbox
+              </h2>
+              <span className="rounded-full bg-ink/[0.07] px-2 py-0.5 text-[13px] font-bold text-ink-soft">
+                {totalItems}
+              </span>
+            </div>
+            <span
+              className="inline-flex shrink-0 items-center gap-1 text-[13px] font-semibold text-muted"
+              title="Only you can see this"
+            >
+              <Lock size={13} aria-hidden="true" />
+              <span className="sr-only">Private to you</span>
+            </span>
+          </div>
+        </div>
+
+        <div className="flex-1 space-y-2.5 p-2.5">
+          <aside
+            aria-label="Inbox quick capture"
+            className="rounded-2xl border border-line bg-surface p-2.5 shadow-card"
+          >
+            {readOnly ? (
+              <p className="rounded-xl border border-dashed border-line bg-canvas/40 px-2.5 py-2 text-[13px] leading-snug text-muted">
+                View-only access. You cannot add cards here.
+              </p>
+            ) : boards.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-line bg-canvas/40 px-2.5 py-2 text-[13px] leading-snug text-muted">
+                Create a board and list first to capture cards.
+              </p>
+            ) : (
+              <form onSubmit={submitCapture} className="space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <label className="min-w-0 flex-1">
+                    <span className="sr-only">Card title</span>
+                    <input
+                      ref={captureInputRef}
+                      value={title}
+                      onChange={(event) => {
+                        setTitle(event.target.value);
+                        setCaptured(null);
+                      }}
+                      maxLength={140}
+                      placeholder="Quick add a card…"
+                      autoComplete="off"
+                      className="h-9 w-full rounded-full border border-line bg-paper px-3 text-[13px] font-semibold text-ink transition focus:border-ember-strong"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    aria-label="Add to board"
+                    disabled={!title.trim() || !selectedListId}
+                    className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-ink text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
+                  >
+                    <Plus size={15} aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <label className="min-w-0 flex-1">
+                    <span className="sr-only">Inbox board</span>
+                    <select
+                      aria-label="Inbox board"
+                      value={activeBoard?.id ?? ''}
+                      onChange={(event) => {
+                        const nextBoardId = event.target.value;
+                        setBoardId(nextBoardId);
+                        const nextBoard = boards.find((board) => board.id === nextBoardId);
+                        setListId(nextBoard?.lists.find((list) => !list.archived)?.id ?? '');
+                      }}
+                      className="h-8 w-full rounded-full border border-line bg-paper px-2.5 text-[13px] font-bold text-ink transition focus:border-ember-strong"
+                    >
+                      {boards.map((board) => (
+                        <option key={board.id} value={board.id}>
+                          {board.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="min-w-0 flex-1">
+                    <span className="sr-only">Inbox list</span>
+                    <select
+                      aria-label="Inbox list"
+                      value={selectedListId}
+                      onChange={(event) => setListId(event.target.value)}
+                      disabled={activeLists.length === 0}
+                      className="h-8 w-full rounded-full border border-line bg-paper px-2.5 text-[13px] font-bold text-ink transition focus:border-ember-strong disabled:opacity-50"
+                    >
+                      {activeLists.length === 0 ? (
+                        <option value="">No lists</option>
+                      ) : (
+                        activeLists.map((list) => (
+                          <option key={list.id} value={list.id}>
+                            {list.title}
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </label>
+                </div>
+              </form>
+            )}
+            {captured ? (
+              <p role="status" className="mt-1.5 text-[13px] font-semibold text-fern">
+                Added “{captured}”. Keep typing to add another.
+              </p>
+            ) : null}
+          </aside>
+
+          <div
+            role="tablist"
+            aria-label="Inbox filters"
+            className="grid grid-cols-2 gap-1 rounded-2xl border border-line bg-surface p-1"
+          >
+            {tabs.map((tab) => {
+              const selected = filter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setFilter(tab.id)}
+                  className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-xl px-2 text-[13px] font-bold transition ${
+                    selected
+                      ? 'bg-ink text-paper shadow-sm'
+                      : 'text-ink-soft hover:bg-canvas hover:text-ink'
+                  }`}
+                >
+                  {tab.label}
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[13px] leading-none ${
+                      selected ? 'bg-paper/20 text-paper' : 'bg-ink/[0.07] text-ink-soft'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {totalItems === 0 ? (
+            <div className="rounded-2xl border border-dashed border-line-strong bg-surface/70 px-4 py-6 text-center shadow-card">
+              <div className="mx-auto grid h-10 w-10 place-items-center rounded-2xl bg-canvas text-ember-strong">
+                <InboxIcon size={19} aria-hidden="true" />
+              </div>
+              <h3 className="mt-2 font-display text-[18px] font-semibold tracking-[-0.02em] text-ink">
+                Inbox zero
+              </h3>
+              <p className="mt-1 text-[13px] leading-snug text-muted">
+                Nothing needs you yet. Add a card or assign yourself on a board.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {show('assigned') ? (
+                <InboxSection
+                  compact
+                  id="assigned"
+                  title="Assigned to you"
+                  description=""
+                  count={inbox.assigned.length}
+                  icon={<UserRound size={15} aria-hidden="true" />}
+                  tone="assigned"
+                >
+                  {inbox.assigned.length === 0 ? (
+                    <p className="mt-2 rounded-xl border border-dashed border-line bg-canvas/40 px-2.5 py-2 text-[13px] leading-snug text-muted">
+                      No cards assigned to {displayName} yet.
+                    </p>
+                  ) : (
+                    <InboxRows compact items={inbox.assigned} now={now} onJump={onJump} />
+                  )}
+                </InboxSection>
+              ) : null}
+
+              {show('due') ? (
+                <>
+                  <InboxSection
+                    compact
+                    id="overdue"
+                    title="Overdue"
+                    description=""
+                    count={inbox.overdue.length}
+                    icon={<AlarmClock size={15} aria-hidden="true" />}
+                    tone="overdue"
+                  >
+                    {inbox.overdue.length === 0 ? (
+                      <p className="mt-2 rounded-xl border border-dashed border-line bg-canvas/40 px-2.5 py-2 text-[13px] text-muted">
+                        Nothing is overdue.
+                      </p>
+                    ) : (
+                      <InboxRows compact items={inbox.overdue} now={now} onJump={onJump} />
+                    )}
+                  </InboxSection>
+                  <InboxSection
+                    compact
+                    id="due-soon"
+                    title="Due in the next 3 days"
+                    description=""
+                    count={inbox.dueSoon.length}
+                    icon={<CalendarClock size={15} aria-hidden="true" />}
+                    tone="soon"
+                  >
+                    {inbox.dueSoon.length === 0 ? (
+                      <p className="mt-2 rounded-xl border border-dashed border-line bg-canvas/40 px-2.5 py-2 text-[13px] text-muted">
+                        Nothing due in the next three days.
+                      </p>
+                    ) : (
+                      <InboxRows compact items={inbox.dueSoon} now={now} onJump={onJump} />
+                    )}
+                  </InboxSection>
+                </>
+              ) : null}
+
+              {show('mentions') ? (
+                <InboxSection
+                  compact
+                  id="watching"
+                  title="Watching & mentions"
+                  description=""
+                  count={inbox.watching.length}
+                  icon={<Eye size={15} aria-hidden="true" />}
+                  tone="watching"
+                >
+                  {inbox.watching.length === 0 ? (
+                    <p className="mt-2 rounded-xl border border-dashed border-line bg-canvas/40 px-2.5 py-2 text-[13px] leading-snug text-muted">
+                      Nothing here yet.
+                    </p>
+                  ) : (
+                    <InboxRows
+                      compact
+                      items={inbox.watching}
+                      now={now}
+                      onJump={onJump}
+                      showReason
+                    />
+                  )}
+                </InboxSection>
+              ) : null}
+
+              {show('activity') ? (
+                <InboxSection
+                  compact
+                  id="activity"
+                  title="Recent activity on your cards"
+                  description=""
+                  count={inbox.activity.length}
+                  icon={<MessageSquare size={15} aria-hidden="true" />}
+                  tone="activity"
+                >
+                  <ActivityList compact items={inbox.activity} now={now} onJump={onJump} />
+                </InboxSection>
+              ) : null}
+            </div>
+          )}
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main

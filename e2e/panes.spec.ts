@@ -1,0 +1,631 @@
+import { test, expect, type Page } from '@playwright/test';
+
+function collectErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(`console.error: ${message.text()}`);
+  });
+  page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
+  return errors;
+}
+
+function cardByTitle(page: Page, title: string) {
+  return page
+    .locator('[data-card-id]')
+    .filter({ has: page.getByRole('button', { name: `Edit card title: ${title}` }) });
+}
+
+function listByTitle(page: Page, title: string) {
+  return page
+    .locator('[data-list-id]')
+    .filter({ has: page.getByRole('button', { name: `Edit list title: ${title}` }) });
+}
+
+async function cardTitlesInList(page: Page, listTitle: string): Promise<string[]> {
+  return listByTitle(page, listTitle).locator('[data-card-id] h4').allInnerTexts();
+}
+
+async function openBoard(page: Page) {
+  await page.goto('/#/board/board-product-launch');
+  await page.locator('[data-list-id]').first().waitFor();
+  await page.waitForTimeout(450);
+}
+
+async function paneWidth(page: Page, pane: 'inbox' | 'planner' | 'board'): Promise<number> {
+  return page
+    .locator(`[data-pane="${pane}"]`)
+    .evaluate((element) => Math.round(element.getBoundingClientRect().width));
+}
+
+async function expectNoOverflow(page: Page) {
+  const sizes = await page.evaluate(() => ({
+    doc: document.documentElement.scrollWidth,
+    body: document.body.scrollWidth,
+    win: window.innerWidth,
+  }));
+  expect(sizes.doc).toBeLessThanOrEqual(sizes.win + 1);
+  expect(sizes.body).toBeLessThanOrEqual(sizes.win + 1);
+}
+
+async function dragDivider(page: Page, testId: string, dx: number) {
+  const box = await page.getByTestId(testId).boundingBox();
+  if (!box) throw new Error(`Missing divider ${testId}`);
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(120);
+}
+
+async function dragCardOnto(page: Page, sourceTitle: string, targetTitle: string) {
+  const source = cardByTitle(page, sourceTitle);
+  await source.scrollIntoViewIfNeeded();
+  await source.hover();
+  const handle = source.getByRole('button', { name: `Drag card ${sourceTitle}` });
+  const handleBox = await handle.boundingBox();
+  const targetBox = await cardByTitle(page, targetTitle).boundingBox();
+  if (!handleBox || !targetBox) throw new Error('Could not measure drag source or target');
+  const startX = handleBox.x + handleBox.width / 2;
+  const startY = handleBox.y + handleBox.height / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + 14, startY + 10, { steps: 5 });
+  await page.mouse.move(
+    targetBox.x + targetBox.width / 2,
+    targetBox.y + targetBox.height * 0.25,
+    { steps: 14 },
+  );
+  await page.waitForTimeout(250);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+}
+
+test('desktop workspace shows resizable Inbox, Planner and Board panes with bar, active state and no overflow', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openBoard(page);
+
+  const workspace = page.getByTestId('workspace-panes');
+  await expect(workspace).toBeVisible();
+  await expect(page.getByTestId('inbox-pane')).toBeVisible();
+  await expect(page.getByTestId('planner-pane')).toBeVisible();
+  await expect(page.locator('[data-pane="board"] [data-board-canvas]')).toBeVisible();
+
+  const boxes = await page.evaluate(() => {
+    const rect = (selector: string) => {
+      const element = document.querySelector(selector);
+      if (!element) return null;
+      const box = element.getBoundingClientRect();
+      return {
+        x: Math.round(box.x),
+        y: Math.round(box.y),
+        width: Math.round(box.width),
+        height: Math.round(box.height),
+      };
+    };
+    return {
+      header: rect('header'),
+      aside: rect('aside[aria-label="Primary navigation"]'),
+      bar: rect('[data-testid="workspace-bar"]'),
+      inbox: rect('[data-pane="inbox"]'),
+      planner: rect('[data-pane="planner"]'),
+      board: rect('[data-pane="board"]'),
+    };
+  });
+  expect(boxes.header).not.toBeNull();
+  expect(boxes.aside).not.toBeNull();
+  expect(boxes.bar).not.toBeNull();
+  expect(boxes.inbox).not.toBeNull();
+  expect(boxes.planner).not.toBeNull();
+  expect(boxes.board).not.toBeNull();
+  expect(boxes.inbox!.x).toBeLessThan(boxes.planner!.x);
+  expect(boxes.planner!.x).toBeLessThan(boxes.board!.x);
+  expect(boxes.inbox!.width).toBeGreaterThanOrEqual(220);
+  expect(boxes.planner!.width).toBeGreaterThanOrEqual(230);
+  expect(boxes.board!.width).toBeGreaterThanOrEqual(320);
+  expect(Math.abs(boxes.inbox!.y - boxes.board!.y)).toBeLessThanOrEqual(2);
+  expect(boxes.bar!.y).toBeGreaterThanOrEqual(boxes.header!.y + boxes.header!.height - 1);
+  expect(boxes.bar!.x).toBeGreaterThanOrEqual(boxes.aside!.x + boxes.aside!.width - 1);
+  const barInHeader = await page
+    .getByTestId('workspace-bar')
+    .evaluate((element) => Boolean(element.closest('header')));
+  expect(barInHeader).toBe(false);
+
+  for (const pane of ['inbox', 'planner', 'board'] as const) {
+    await expect(page.getByTestId(`pane-toggle-${pane}`)).toHaveAttribute('aria-pressed', 'true');
+  }
+
+  // Each pane has its own scroll area.
+  const inboxScroll = await page.getByTestId('inbox-pane').evaluate((element) => {
+    const style = getComputedStyle(element);
+    element.scrollTo(0, 240);
+    return {
+      overflowY: style.overflowY,
+      scrollHeight: element.scrollHeight,
+      clientHeight: element.clientHeight,
+      scrollTop: element.scrollTop,
+    };
+  });
+  expect(inboxScroll.overflowY).toBe('auto');
+  expect(inboxScroll.scrollHeight).toBeGreaterThan(inboxScroll.clientHeight);
+  expect(inboxScroll.scrollTop).toBeGreaterThan(0);
+
+  const plannerScroll = await page.getByTestId('planner-pane').evaluate((element) => {
+    const style = getComputedStyle(element);
+    element.scrollTo(0, 240);
+    return {
+      overflowY: style.overflowY,
+      scrollHeight: element.scrollHeight,
+      clientHeight: element.clientHeight,
+      scrollTop: element.scrollTop,
+    };
+  });
+  expect(plannerScroll.overflowY).toBe('auto');
+  expect(plannerScroll.scrollHeight).toBeGreaterThan(plannerScroll.clientHeight);
+  expect(plannerScroll.scrollTop).toBeGreaterThan(0);
+
+  const boardScroll = await page.locator('[data-pane="board"] .board-scroll').evaluate((element) => {
+    const style = getComputedStyle(element);
+    element.scrollTo(240, 0);
+    return {
+      overflowX: style.overflowX,
+      scrollWidth: element.scrollWidth,
+      clientWidth: element.clientWidth,
+      scrollLeft: element.scrollLeft,
+    };
+  });
+  expect(boardScroll.overflowX).toBe('auto');
+  expect(boardScroll.scrollWidth).toBeGreaterThan(boardScroll.clientWidth);
+  expect(boardScroll.scrollLeft).toBeGreaterThan(0);
+
+  // Clicking a pane makes it active with a smooth transition.
+  await expect(workspace).toHaveAttribute('data-active-pane', 'board');
+  await page.getByTestId('inbox-pane').getByRole('heading', { name: 'Inbox', exact: true }).click();
+  await expect(workspace).toHaveAttribute('data-active-pane', 'inbox');
+  await expect(page.locator('[data-pane="inbox"]')).toHaveAttribute('data-active', 'true');
+  await page.getByTestId('planner-pane').getByRole('heading', { name: 'Planner', exact: true }).click();
+  await expect(workspace).toHaveAttribute('data-active-pane', 'planner');
+  await page.locator('[data-pane="board"] [aria-label="Board views"]').click();
+  await expect(workspace).toHaveAttribute('data-active-pane', 'board');
+
+  const motion = await page.evaluate(() => {
+    const grid = document.querySelector('[data-testid="workspace-panes"]') as HTMLElement;
+    const content = document.querySelector('.pane-content') as HTMLElement;
+    const toggle = document.querySelector('[data-testid="pane-toggle-inbox"]') as HTMLElement;
+    const gridStyle = getComputedStyle(grid);
+    const contentStyle = getComputedStyle(content);
+    const toggleStyle = getComputedStyle(toggle);
+    return {
+      gridDuration: gridStyle.transitionDuration,
+      gridEasing: gridStyle.transitionTimingFunction,
+      contentDuration: contentStyle.transitionDuration,
+      contentEasing: contentStyle.transitionTimingFunction,
+      toggleEasing: toggleStyle.transitionTimingFunction,
+    };
+  });
+  expect(motion.gridDuration).toContain('0.24s');
+  expect(motion.gridEasing).toContain('cubic-bezier(0.16, 1, 0.3, 1)');
+  expect(motion.contentDuration).toContain('0.22s');
+  expect(motion.contentEasing).toContain('cubic-bezier(0.16, 1, 0.3, 1)');
+  expect(motion.toggleEasing).toContain('cubic-bezier(0.34, 1.56, 0.64, 1)');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const reduced = await page.evaluate(() => {
+    const grid = document.querySelector('[data-testid="workspace-panes"]') as HTMLElement;
+    return parseFloat(getComputedStyle(grid).transitionDuration);
+  });
+  expect(reduced).toBeLessThanOrEqual(0.001);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+  await expectNoOverflow(page);
+  expect(errors).toEqual([]);
+});
+
+test('pane toggle buttons show and hide each pane with smooth width transition and empty state', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openBoard(page);
+
+  const initialInbox = await paneWidth(page, 'inbox');
+  const initialPlanner = await paneWidth(page, 'planner');
+  const initialBoard = await paneWidth(page, 'board');
+
+  // Hide Inbox: width animates, Board grows, then the pane unmounts.
+  // Slow the animation timeline so the mid-transition frame is sampled even on a busy machine.
+  const client = await page.context().newCDPSession(page);
+  await client.send('Animation.enable');
+  await client.send('Animation.setPlaybackRate', { playbackRate: 0.1 });
+  const samples = await page.evaluate(async () => {
+    const button = document.querySelector('[data-testid="pane-toggle-inbox"]') as HTMLButtonElement | null;
+    const pane = document.querySelector('[data-pane="inbox"]') as HTMLElement | null;
+    if (!button || !pane) return [];
+    const widths: number[] = [];
+    button.click();
+    const start = performance.now();
+    await new Promise<void>((resolve) => {
+      const tick = () => {
+        widths.push(Math.round(pane.getBoundingClientRect().width));
+        if (performance.now() - start < 220) window.requestAnimationFrame(tick);
+        else resolve();
+      };
+      window.requestAnimationFrame(tick);
+    });
+    return widths;
+  });
+  await client.send('Animation.setPlaybackRate', { playbackRate: 1 });
+  await page.evaluate(() => {
+    for (const animation of document.getAnimations()) {
+      try {
+        animation.finish();
+      } catch {
+        // Ignore animations that cannot finish.
+      }
+    }
+  });
+  await client.send('Animation.disable');
+  expect(samples.some((width) => width > 0 && width < initialInbox)).toBe(true);
+  await page.waitForTimeout(150);
+  expect(await paneWidth(page, 'inbox')).toBe(0);
+  await expect(page.getByTestId('pane-toggle-inbox')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('inbox-pane')).toHaveCount(0);
+  const boardAfterInbox = await paneWidth(page, 'board');
+  expect(boardAfterInbox).toBeGreaterThan(initialBoard + 200);
+  expect(await paneWidth(page, 'planner')).toBe(initialPlanner);
+
+  await page.getByTestId('pane-toggle-inbox').click();
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId('pane-toggle-inbox')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('inbox-pane')).toBeVisible();
+  expect(Math.abs((await paneWidth(page, 'inbox')) - initialInbox)).toBeLessThanOrEqual(2);
+  expect(Math.abs((await paneWidth(page, 'board')) - initialBoard)).toBeLessThanOrEqual(2);
+
+  // Hide Planner.
+  await page.getByTestId('pane-toggle-planner').click();
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId('pane-toggle-planner')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('planner-pane')).toHaveCount(0);
+  expect(await paneWidth(page, 'board')).toBeGreaterThan(initialBoard + 200);
+  await page.getByTestId('pane-toggle-planner').click();
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId('planner-pane')).toBeVisible();
+  expect(Math.abs((await paneWidth(page, 'planner')) - initialPlanner)).toBeLessThanOrEqual(2);
+
+  // Hide Board: Inbox and Planner stay, Planner fills the remaining width.
+  await page.getByTestId('pane-toggle-board').click();
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId('pane-toggle-board')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('[data-pane="board"] [data-board-canvas]')).toHaveCount(0);
+  await expect(page.getByTestId('inbox-pane')).toBeVisible();
+  await expect(page.getByTestId('planner-pane')).toBeVisible();
+  expect(await paneWidth(page, 'inbox')).toBe(initialInbox);
+  expect(await paneWidth(page, 'planner')).toBeGreaterThan(initialPlanner + 300);
+  await page.getByTestId('pane-toggle-board').click();
+  await page.waitForTimeout(350);
+  await expect(page.locator('[data-pane="board"] [data-board-canvas]')).toBeVisible();
+  expect(Math.abs((await paneWidth(page, 'board')) - initialBoard)).toBeLessThanOrEqual(2);
+
+  // Hide all panes: a calm empty state offers to show each pane again.
+  await page.getByTestId('pane-toggle-inbox').click();
+  await page.getByTestId('pane-toggle-planner').click();
+  await page.getByTestId('pane-toggle-board').click();
+  await page.waitForTimeout(400);
+  const empty = page.getByTestId('workspace-empty');
+  await expect(empty).toBeVisible();
+  await expect(page.getByTestId('inbox-pane')).toHaveCount(0);
+  await expect(page.getByTestId('planner-pane')).toHaveCount(0);
+  await expect(page.locator('[data-pane="board"] [data-board-canvas]')).toHaveCount(0);
+  await empty.getByRole('button', { name: 'Show Inbox' }).click();
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId('inbox-pane')).toBeVisible();
+  await expect(empty).toHaveCount(0);
+  await page.getByTestId('pane-toggle-planner').click();
+  await page.getByTestId('pane-toggle-board').click();
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId('planner-pane')).toBeVisible();
+  await expect(page.locator('[data-pane="board"] [data-board-canvas]')).toBeVisible();
+
+  await expectNoOverflow(page);
+  expect(errors).toEqual([]);
+});
+
+test('dividers drag, clamp to min and max, double-click resets, and layout survives reload', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openBoard(page);
+
+  const initialInbox = await paneWidth(page, 'inbox');
+  const initialPlanner = await paneWidth(page, 'planner');
+  const initialBoard = await paneWidth(page, 'board');
+
+  // Drag the Inbox/Planner divider 60px right.
+  const divider1 = await page.getByTestId('pane-divider-1').boundingBox();
+  if (!divider1) throw new Error('Missing Inbox/Planner divider');
+  const startX = divider1.x + divider1.width / 2;
+  const startY = divider1.y + divider1.height / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + 60, startY, { steps: 10 });
+  const during = await page.evaluate(() => ({
+    cursor: getComputedStyle(document.body).cursor,
+    userSelect: getComputedStyle(document.body).userSelect,
+    resizing: document.querySelector('[data-testid="workspace-panes"]')?.getAttribute('data-resizing'),
+  }));
+  expect(during.cursor).toBe('col-resize');
+  expect(during.userSelect).toBe('none');
+  expect(during.resizing).toBe('true');
+  await page.mouse.up();
+  await page.waitForTimeout(120);
+
+  const draggedInbox = await paneWidth(page, 'inbox');
+  const draggedPlanner = await paneWidth(page, 'planner');
+  const draggedBoard = await paneWidth(page, 'board');
+  expect(draggedInbox).toBeGreaterThan(initialInbox + 50);
+  expect(draggedInbox).toBeLessThan(initialInbox + 70);
+  expect(Math.abs(draggedPlanner - initialPlanner)).toBeLessThanOrEqual(2);
+  expect(draggedBoard).toBeLessThan(initialBoard - 50);
+
+  // Drag the Planner/Board divider 40px right.
+  await dragDivider(page, 'pane-divider-2', 40);
+  const plannerAfter = await paneWidth(page, 'planner');
+  const boardAfter = await paneWidth(page, 'board');
+  expect(plannerAfter).toBeGreaterThan(draggedPlanner + 30);
+  expect(boardAfter).toBeLessThan(draggedBoard - 30);
+
+  // Clamp at minimum and maximum widths; panes never collapse to zero.
+  await dragDivider(page, 'pane-divider-1', -1200);
+  const minInbox = await paneWidth(page, 'inbox');
+  const minBoard = await paneWidth(page, 'board');
+  expect(minInbox).toBeGreaterThanOrEqual(220);
+  expect(minInbox).toBeLessThanOrEqual(222);
+  expect(minBoard).toBeGreaterThanOrEqual(320);
+  expect(await paneWidth(page, 'planner')).toBeGreaterThanOrEqual(230);
+
+  await dragDivider(page, 'pane-divider-1', 1200);
+  const maxInbox = await paneWidth(page, 'inbox');
+  expect(maxInbox).toBeLessThanOrEqual(420);
+  expect(maxInbox).toBeGreaterThanOrEqual(418);
+  expect(await paneWidth(page, 'board')).toBeGreaterThanOrEqual(320);
+
+  // Double-click resets widths to defaults.
+  await page.getByTestId('pane-divider-1').dblclick();
+  await page.waitForTimeout(300);
+  expect(Math.abs((await paneWidth(page, 'inbox')) - initialInbox)).toBeLessThanOrEqual(2);
+  expect(Math.abs((await paneWidth(page, 'planner')) - initialPlanner)).toBeLessThanOrEqual(2);
+  expect(Math.abs((await paneWidth(page, 'board')) - initialBoard)).toBeLessThanOrEqual(2);
+
+  // Keyboard nudge on a divider also resizes and persists.
+  await page.getByTestId('pane-divider-1').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.waitForTimeout(100);
+  expect(await paneWidth(page, 'inbox')).toBe(initialInbox + 16);
+  await page.getByTestId('pane-divider-1').dblclick();
+  await page.waitForTimeout(250);
+
+  // Drag, hide Planner, reload: open state and widths come back.
+  await dragDivider(page, 'pane-divider-1', 50);
+  const savedInbox = await paneWidth(page, 'inbox');
+  expect(savedInbox).toBeGreaterThan(initialInbox + 40);
+  await page.getByTestId('pane-toggle-planner').click();
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId('planner-pane')).toHaveCount(0);
+
+  await page.reload();
+  await page.locator('[data-list-id]').first().waitFor();
+  await page.waitForTimeout(450);
+  await expect(page.getByTestId('pane-toggle-planner')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('planner-pane')).toHaveCount(0);
+  await expect(page.getByTestId('inbox-pane')).toBeVisible();
+  expect(Math.abs((await paneWidth(page, 'inbox')) - savedInbox)).toBeLessThanOrEqual(2);
+  expect(await paneWidth(page, 'board')).toBeGreaterThan(initialBoard);
+
+  await page.getByTestId('pane-toggle-planner').click();
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId('planner-pane')).toBeVisible();
+  expect(Math.abs((await paneWidth(page, 'inbox')) - savedInbox)).toBeLessThanOrEqual(2);
+  expect(Math.abs((await paneWidth(page, 'planner')) - initialPlanner)).toBeLessThanOrEqual(2);
+
+  await page.reload();
+  await page.locator('[data-list-id]').first().waitFor();
+  await page.waitForTimeout(450);
+  await expect(page.getByTestId('pane-toggle-inbox')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('pane-toggle-planner')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('pane-toggle-board')).toHaveAttribute('aria-pressed', 'true');
+  expect(Math.abs((await paneWidth(page, 'inbox')) - savedInbox)).toBeLessThanOrEqual(2);
+
+  await expectNoOverflow(page);
+  expect(errors).toEqual([]);
+});
+
+test('under 1100px panes become full views via tabs and phones keep the bottom bar', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await openBoard(page);
+
+  await expect(page.getByTestId('workspace-panes')).toHaveCount(0);
+  await expect(page.getByTestId('inbox-pane')).toHaveCount(0);
+  await expect(page.getByTestId('planner-pane')).toHaveCount(0);
+  await expect(page.locator('[data-board-canvas]')).toBeVisible();
+  const bar = page.getByTestId('workspace-bar');
+  await expect(bar).toBeVisible();
+  await expect(page.getByTestId('pane-toggle-board')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('pane-toggle-inbox')).toHaveAttribute('aria-pressed', 'false');
+  const boardWidth = await page.locator('[data-board-canvas]').evaluate((element) => Math.round(element.getBoundingClientRect().width));
+  expect(boardWidth).toBeGreaterThanOrEqual(900);
+  await expectNoOverflow(page);
+
+  await page.getByTestId('pane-toggle-inbox').click();
+  await expect(page).toHaveURL(/#\/inbox/);
+  await expect(page.getByTestId('inbox-view')).toBeVisible();
+  await expect(page.getByTestId('pane-toggle-inbox')).toHaveAttribute('aria-pressed', 'true');
+  const inboxWidth = await page.getByTestId('inbox-view').evaluate((element) => Math.round(element.getBoundingClientRect().width));
+  expect(inboxWidth).toBeGreaterThanOrEqual(900);
+  await expectNoOverflow(page);
+
+  await page.getByTestId('pane-toggle-planner').click();
+  await expect(page).toHaveURL(/#\/planner/);
+  await expect(page.getByTestId('planner-view')).toBeVisible();
+  await expect(page.getByTestId('pane-toggle-planner')).toHaveAttribute('aria-pressed', 'true');
+  await expectNoOverflow(page);
+
+  await page.getByTestId('pane-toggle-board').click();
+  await expect(page).toHaveURL(/#\/board\//);
+  await expect(page.locator('[data-board-canvas]')).toBeVisible();
+  await expect(page.getByTestId('pane-toggle-board')).toHaveAttribute('aria-pressed', 'true');
+  await expectNoOverflow(page);
+
+  // The breakpoint sits at 1100px.
+  await page.setViewportSize({ width: 1099, height: 800 });
+  await page.waitForTimeout(250);
+  await expect(page.getByTestId('workspace-panes')).toHaveCount(0);
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId('workspace-panes')).toBeVisible();
+  await expect(page.getByTestId('inbox-pane')).toBeVisible();
+  await expect(page.getByTestId('planner-pane')).toBeVisible();
+  await expect(page.locator('[data-pane="board"] [data-board-canvas]')).toBeVisible();
+  expect(await paneWidth(page, 'inbox')).toBeGreaterThanOrEqual(220);
+  expect(await paneWidth(page, 'planner')).toBeGreaterThanOrEqual(230);
+  expect(await paneWidth(page, 'board')).toBeGreaterThanOrEqual(320);
+  await expectNoOverflow(page);
+
+  // Phone: the existing bottom bar stays the switcher.
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const mobile = await context.newPage();
+  const mobileErrors = collectErrors(mobile);
+  await mobile.goto('/#/board/board-product-launch');
+  await mobile.locator('[data-list-id]').first().waitFor();
+  await mobile.waitForTimeout(350);
+  const nav = mobile.getByTestId('mobile-bottom-nav');
+  await expect(nav).toBeVisible();
+  await expect(mobile.getByTestId('workspace-bar')).toHaveCount(0);
+  await expect(mobile.getByTestId('workspace-panes')).toHaveCount(0);
+  await expectNoOverflow(mobile);
+  await nav.getByRole('button', { name: 'Inbox', exact: true }).click();
+  await expect(mobile.getByTestId('inbox-view')).toBeVisible();
+  await expectNoOverflow(mobile);
+  await nav.getByRole('button', { name: 'Planner', exact: true }).click();
+  await expect(mobile.getByTestId('planner-view')).toBeVisible();
+  await expectNoOverflow(mobile);
+  await nav.getByRole('button', { name: 'Board', exact: true }).click();
+  await expect(mobile.locator('[data-board-canvas]')).toBeVisible();
+  await expectNoOverflow(mobile);
+  expect(mobileErrors).toEqual([]);
+  await context.close();
+
+  expect(errors).toEqual([]);
+});
+
+test('keyboard shortcuts toggle panes and appear in the shortcut sheet', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = collectErrors(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openBoard(page);
+
+  await page.keyboard.press('Alt+1');
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId('pane-toggle-inbox')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('inbox-pane')).toHaveCount(0);
+  await page.keyboard.press('Alt+1');
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId('pane-toggle-inbox')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('inbox-pane')).toBeVisible();
+
+  await page.keyboard.press('Alt+2');
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId('pane-toggle-planner')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('planner-pane')).toHaveCount(0);
+  await page.keyboard.press('Alt+2');
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId('planner-pane')).toBeVisible();
+
+  await page.keyboard.press('Alt+3');
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId('pane-toggle-board')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('[data-pane="board"] [data-board-canvas]')).toHaveCount(0);
+  await page.keyboard.press('Alt+3');
+  await page.waitForTimeout(350);
+  await expect(page.locator('[data-pane="board"] [data-board-canvas]')).toBeVisible();
+
+  await page.keyboard.press('?');
+  const shortcuts = page.getByRole('dialog', { name: 'Shortcut sheet' });
+  await expect(shortcuts).toBeVisible();
+  await expect(shortcuts).toContainText('Show or hide the Inbox pane');
+  await expect(shortcuts).toContainText('Show or hide the Planner pane');
+  await expect(shortcuts).toContainText('Show or hide the Board pane');
+  await page.keyboard.press('Escape');
+  await expect(shortcuts).toBeHidden();
+
+  await expectNoOverflow(page);
+  expect(errors).toEqual([]);
+});
+
+test('compact panes keep quick add, card jump and card drag working', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openBoard(page);
+
+  const inboxPane = page.getByTestId('inbox-pane');
+  const capture = inboxPane.getByRole('complementary', { name: 'Inbox quick capture' });
+  await capture.getByRole('textbox', { name: 'Card title' }).fill('Pane captured card');
+  await capture.getByRole('combobox', { name: 'Inbox board' }).selectOption({ label: 'Product launch' });
+  await capture.getByRole('combobox', { name: 'Inbox list' }).selectOption({ label: 'Backlog' });
+  await capture.getByRole('button', { name: 'Add to board' }).click();
+  await expect(capture.getByRole('status')).toContainText('Pane captured card');
+  await expect(cardByTitle(page, 'Pane captured card')).toBeVisible();
+
+  // Clicking an Inbox row opens the card in the Board pane.
+  await inboxPane
+    .getByRole('button', { name: 'Open inbox card: Design the onboarding checklist' })
+    .first()
+    .click();
+  const cardDialog = page.getByRole('dialog', { name: 'Card: Design the onboarding checklist' });
+  await expect(cardDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(cardDialog).toBeHidden();
+
+  // Clicking a Planner card opens the card in the Board pane.
+  await page
+    .getByTestId('planner-pane')
+    .getByRole('button', { name: 'Open planner card: Design the onboarding checklist' })
+    .click();
+  await expect(cardDialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(cardDialog).toBeHidden();
+
+  // Card drag across lists still works inside the Board pane.
+  await dragCardOnto(page, 'Refresh the pricing page', 'Design the onboarding checklist');
+  await expect
+    .poll(() => cardTitlesInList(page, 'In progress'))
+    .toEqual([
+      'Refresh the pricing page',
+      'Design the onboarding checklist',
+      'Finalise launch-day email',
+      'Write release notes for v2.4',
+      'Sketch the empty states',
+      'Write the in-product tips',
+    ]);
+  expect(await cardTitlesInList(page, 'Backlog')).not.toContain('Refresh the pricing page');
+
+  await expectNoOverflow(page);
+  expect(errors).toEqual([]);
+});

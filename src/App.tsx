@@ -92,6 +92,7 @@ import {
   getWorkspaceBoards,
   isReadOnlyForViewer,
 } from './lib/roles';
+import { useMediaQuery, usePaneLayout, type PaneId } from './lib/paneLayout';
 import { createSampleWorkspace } from './lib/sampleData';
 import { loadWorkspace, saveWorkspace } from './lib/storage';
 import { openSyncChannel, pickNewerState, type SyncHandle } from './lib/sync';
@@ -139,6 +140,8 @@ import { TemplatesDialog } from './components/TemplatesDialog';
 import type { ToastData } from './components/Toast';
 import { TrelloImportDialog } from './components/TrelloImportDialog';
 import { WorkspaceActivityView } from './components/WorkspaceActivityView';
+import { WorkspaceBar } from './components/WorkspaceBar';
+import { WorkspacePanes } from './components/WorkspacePanes';
 import { WorkspaceDialog } from './components/WorkspaceDialog';
 import { AdminDialog, type AdminTab } from './components/AdminDialog';
 import {
@@ -278,6 +281,9 @@ export default function App() {
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   const [storageError, setStorageError] = useState(false);
   const [now, setNow] = useState(() => new Date());
+  const widePanes = useMediaQuery('(min-width: 1100px)');
+  const tabletUp = useMediaQuery('(min-width: 768px)');
+  const paneLayout = usePaneLayout();
   const [filtersByBoard, setFiltersByBoard] = useState<Record<string, BoardFilters>>({});
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -912,6 +918,7 @@ export default function App() {
 
   const handleDigestJump = (boardId: string, cardId: string) => {
     setInboxOpen(false);
+    if (widePanes) paneLayout.setPaneOpen('board', true);
     focusCounterRef.current += 1;
     setFocusRequest({ cardId, nonce: focusCounterRef.current });
     openCardCounterRef.current += 1;
@@ -1172,6 +1179,37 @@ export default function App() {
     setAddListRequest({ nonce: addListCounterRef.current });
   };
 
+  const handlePaneToggle = (pane: PaneId) => {
+    if (widePanes) {
+      if (!currentBoard) return;
+      paneLayout.togglePane(pane);
+      return;
+    }
+    if (pane === 'inbox') {
+      navigateInbox();
+      return;
+    }
+    if (pane === 'planner') {
+      navigatePlanner();
+      return;
+    }
+    if (currentBoard) {
+      navigateBoard(currentBoard.id);
+      return;
+    }
+    const activeId = activeWorkspace?.id;
+    const boards = workspace?.boards ?? [];
+    const recent = (workspace?.recentBoardIds ?? []).find((id) =>
+      boards.some(
+        (board) => board.id === id && !board.archived && board.workspaceId === activeId,
+      ),
+    );
+    const target =
+      recent ?? boards.find((board) => !board.archived && board.workspaceId === activeId)?.id;
+    if (target) navigateBoard(target);
+    else showBanner('Create a board first.');
+  };
+
   const modalOpen =
     createOpen ||
     templatesOpen ||
@@ -1212,6 +1250,26 @@ export default function App() {
         } else if (lower === 'y') {
           event.preventDefault();
           redo();
+        }
+        return;
+      }
+      if (event.altKey && !mod) {
+        const pane: PaneId | null =
+          event.code === 'Digit1' || event.key === '1'
+            ? 'inbox'
+            : event.code === 'Digit2' || event.key === '2'
+              ? 'planner'
+              : event.code === 'Digit3' || event.key === '3'
+                ? 'board'
+                : null;
+        if (
+          pane &&
+          (widePanes
+            ? Boolean(currentBoard)
+            : route.name === 'board' || route.name === 'inbox' || route.name === 'planner')
+        ) {
+          event.preventDefault();
+          handlePaneToggle(pane);
         }
         return;
       }
@@ -1706,6 +1764,52 @@ export default function App() {
     else showBanner('Create a board first.');
   };
 
+  const showWorkspaceBar = widePanes
+    ? Boolean(currentBoard)
+    : tabletUp && (route.name === 'board' || route.name === 'inbox' || route.name === 'planner');
+
+  const boardView = currentBoard ? (
+    <BoardView
+      key={currentBoard.id}
+      board={currentBoard}
+      displayName={workspace.settings.displayName}
+      now={now}
+      filters={currentFilters}
+      onFiltersChange={handleFiltersChange}
+      onChange={commit}
+      focusRequest={focusRequest}
+      onOpenBoardSettings={() => setBoardSettingsBoardId(currentBoard.id)}
+      onOpenTrelloImport={() => setTrelloImportOpen(true)}
+      onOpenMoveCard={(cardId) =>
+        setMoveCard({ boardId: currentBoard.id, cardId, mode: 'move' })
+      }
+      onOpenCopyCard={(cardId) =>
+        setMoveCard({ boardId: currentBoard.id, cardId, mode: 'copy' })
+      }
+      onCopyCardLink={(cardId) => void handleCopyCardLink(currentBoard.id, cardId)}
+      onShareBoard={handleShareBoard}
+      onOpenQuickCapture={openQuickCapture}
+      filterFocusRequest={filterFocusRequest}
+      onFilterFocusRequestConsumed={() => setFilterFocusRequest(null)}
+      composerRequest={composerRequest}
+      addListRequest={addListRequest}
+      onComposerRequestConsumed={() => setComposerRequest(null)}
+      onAddListRequestConsumed={() => setAddListRequest(null)}
+      onFocusList={setFocusedListId}
+      openCardRequest={openCardRequest}
+      onOpenCardRequestConsumed={() => setOpenCardRequest(null)}
+      automationRequest={automationRequest}
+      onAutomationRequestConsumed={() => setAutomationRequest(null)}
+      readOnly={readOnly}
+      readOnlyName={readOnlyName}
+      viewerKey={viewerKey}
+      teamMode={teamServed}
+      canUseFeature={featureOn}
+      canUndo={canUndo}
+      onUndo={undo}
+    />
+  ) : null;
+
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-canvas" data-shell="kando">
       <AppHeader
@@ -1824,6 +1928,21 @@ export default function App() {
           onOpenBoard={handleOpenBoard}
         />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {showWorkspaceBar ? (
+            <WorkspaceBar
+              wide={widePanes}
+              activeView={
+                route.name === 'inbox'
+                  ? 'inbox'
+                  : route.name === 'planner'
+                    ? 'planner'
+                    : 'board'
+              }
+              open={paneLayout.layout.open}
+              inboxCount={inboxCount}
+              onToggle={handlePaneToggle}
+            />
+          ) : null}
           {inlineBanner ? (
             <div
               role="alert"
@@ -1843,45 +1962,47 @@ export default function App() {
             </div>
           ) : null}
           {currentBoard ? (
-            <BoardView
-              key={currentBoard.id}
-              board={currentBoard}
-              displayName={workspace.settings.displayName}
-              now={now}
-              filters={currentFilters}
-              onFiltersChange={handleFiltersChange}
-              onChange={commit}
-              focusRequest={focusRequest}
-              onOpenBoardSettings={() => setBoardSettingsBoardId(currentBoard.id)}
-              onOpenTrelloImport={() => setTrelloImportOpen(true)}
-              onOpenMoveCard={(cardId) =>
-                setMoveCard({ boardId: currentBoard.id, cardId, mode: 'move' })
-              }
-              onOpenCopyCard={(cardId) =>
-                setMoveCard({ boardId: currentBoard.id, cardId, mode: 'copy' })
-              }
-              onCopyCardLink={(cardId) => void handleCopyCardLink(currentBoard.id, cardId)}
-              onShareBoard={handleShareBoard}
-              onOpenQuickCapture={openQuickCapture}
-              filterFocusRequest={filterFocusRequest}
-              onFilterFocusRequestConsumed={() => setFilterFocusRequest(null)}
-              composerRequest={composerRequest}
-              addListRequest={addListRequest}
-              onComposerRequestConsumed={() => setComposerRequest(null)}
-              onAddListRequestConsumed={() => setAddListRequest(null)}
-              onFocusList={setFocusedListId}
-              openCardRequest={openCardRequest}
-              onOpenCardRequestConsumed={() => setOpenCardRequest(null)}
-              automationRequest={automationRequest}
-              onAutomationRequestConsumed={() => setAutomationRequest(null)}
-              readOnly={readOnly}
-              readOnlyName={readOnlyName}
-              viewerKey={viewerKey}
-              teamMode={teamServed}
-              canUseFeature={featureOn}
-              canUndo={canUndo}
-              onUndo={undo}
-            />
+            widePanes ? (
+              <WorkspacePanes
+                layout={paneLayout.layout}
+                onTogglePane={handlePaneToggle}
+                onSetActivePane={paneLayout.setActivePane}
+                onSetWidths={paneLayout.setWidths}
+                onResetWidths={paneLayout.resetWidths}
+                onPersistLayout={paneLayout.persist}
+                inbox={
+                  <InboxView
+                    compact
+                    workspace={workspace}
+                    now={now}
+                    displayName={workspace.settings.displayName}
+                    viewerKey={viewerKey}
+                    teamUserId={teamSnap?.user.id ?? null}
+                    readOnly={
+                      teamServed
+                        ? teamSnap?.role === 'Observer' || teamSnap?.role === 'Guest'
+                        : false
+                    }
+                    onJump={handleDigestJump}
+                    onCapture={handleInboxCapture}
+                    onOpenPlanner={() => handlePaneToggle('planner')}
+                  />
+                }
+                planner={
+                  <PlannerView
+                    compact
+                    workspace={workspace}
+                    now={now}
+                    onJump={handleDigestJump}
+                    onGoHome={goHome}
+                    onNewBoard={() => setCreateOpen(true)}
+                  />
+                }
+                board={boardView}
+              />
+            ) : (
+              boardView
+            )
           ) : route.name === 'inbox' ? (
             <InboxView
               workspace={workspace}
