@@ -21,13 +21,14 @@ jobs:
           node-version: 22
       - name: Unpack source bundle
         run: |
+          sha256sum -c source.sha256
           cat source.b64.part* | base64 -d > /tmp/source.tar.xz
           echo "8d16ed7261aa5936dc8a2d3e19151348214820e205d17b8e67552702d6a2195b  /tmp/source.tar.xz" | sha256sum -c -
           mkdir -p /tmp/stage5
           tar -xJf /tmp/source.tar.xz -C /tmp/stage5
           git apply --whitespace=nowarn /tmp/stage5/stage5.patch
           tar -xJf /tmp/stage5/stage5-new.tar.xz -C .
-          rm -f source.b64.part* source.ready
+          rm -f source.b64.part* source.sha256 source.ready
       - uses: actions/setup-go@v5
         with:
           go-version-file: server/go.mod
