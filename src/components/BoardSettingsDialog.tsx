@@ -5,6 +5,7 @@ import {
   Download,
   Eye,
   Globe,
+  Import,
   LayoutTemplate,
   Lock,
   Plus,
@@ -203,6 +204,12 @@ export function BoardSettingsDialog({
                 Save details
               </button>
             </form>
+            {board.importedFrom === 'trello' ? (
+              <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-canvas px-3 py-1.5 text-[11.5px] font-bold text-ink-soft">
+                <Import size={13} aria-hidden="true" />
+                Imported from Trello
+              </p>
+            ) : null}
           </section>
 
           {/* Visibility */}

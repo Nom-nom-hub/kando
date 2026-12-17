@@ -44,7 +44,7 @@ const NOW = new Date(2026, 11, 17, 10, 0, 0);
 function emptyState(): KandoState {
   const nowIso = NOW.toISOString();
   return {
-    version: 4,
+    version: 5,
     workspaces: [
       {
         id: 'workspace-default',
@@ -465,7 +465,7 @@ describe('search and dates', () => {
 describe('sample workspace', () => {
   it('ships a friendly, valid first-run workspace with varied content', () => {
     const state = createSampleWorkspace(NOW);
-    expect(state.version).toBe(4);
+    expect(state.version).toBe(5);
     expect(state.boards.length).toBeGreaterThanOrEqual(3);
     expect(state.boards.some((board) => board.starred)).toBe(true);
     expect(state.settings.displayName).toBe('You');

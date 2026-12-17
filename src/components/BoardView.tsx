@@ -26,6 +26,7 @@ import {
   Columns3,
   Eye,
   GanttChart,
+  Import,
   Info,
   LayoutDashboard,
   List as ListIcon,
@@ -106,6 +107,7 @@ interface BoardViewProps {
   onChange: (updater: (state: KandoState) => KandoState, label?: string) => void;
   focusRequest: { cardId: string; nonce: number } | null;
   onOpenBoardSettings: () => void;
+  onOpenTrelloImport: () => void;
   onOpenMoveCard: (cardId: string) => void;
   composerRequest: { listId: string; nonce: number } | null;
   addListRequest: { nonce: number } | null;
@@ -400,6 +402,7 @@ export function BoardView({
   onChange,
   focusRequest,
   onOpenBoardSettings,
+  onOpenTrelloImport,
   onOpenMoveCard,
   composerRequest,
   addListRequest,
@@ -847,6 +850,12 @@ export function BoardView({
       label: 'Automation',
       icon: <Zap size={15} />,
       onSelect: () => setAutomationOpen(true),
+    },
+    {
+      label: 'Import from Trello',
+      icon: <Import size={15} />,
+      separatorBefore: true,
+      onSelect: onOpenTrelloImport,
     },
     ...(readOnly
       ? []

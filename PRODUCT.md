@@ -2,7 +2,7 @@
 
 ## What it is
 
-Kando is a free, local-first project-management workspace for the browser. It gives one person a calm place to plan projects, move work forward, and see what needs attention next, and is planned to grow into a self-hosted team server later. This stage keeps everything local. It has its own name, brand, wording, illustrations, and warm light theme, plus an optional dark theme. It does not use Atlassian or Trello names, logos, assets, fonts, copy, or colours.
+Kando is a free, local-first project-management workspace for the browser. It gives one person a calm place to plan projects, move work forward, and see what needs attention next, and is planned to grow into a self-hosted team server later. This stage keeps everything local. It has its own name, brand, wording, illustrations, and warm light theme, plus an optional dark theme. It does not use Trello logos, assets, fonts, copy, or colours; the Trello name appears only to describe the JSON import.
 
 ## What is included
 
@@ -45,6 +45,16 @@ Kando is a free, local-first project-management workspace for the browser. It gi
 - **Card history**: a **History** section in card detail after comments. It lists earlier title and description versions with time and author, opens any older version in full, and offers **Restore**, which saves the current text as a new version first and can be undone. Each card keeps at most its last 20 versions.
 - **Workspace activity**: a workspace-level **Activity** page from the header activity button or workspace menu. Lists recent events across all active boards (card created, moved, completed, archived, comments, automation runs), filters by board and member, and jumps to the card on click. Automation entries show author **Automation**.
 
+### Trello import
+- **Easy entry points**: **Import from Trello** appears in the workspace home hero, the empty workspace state, the header workspace menu, the board menu, and the command palette. It opens a dedicated Import dialog that works fully offline in the browser.
+- **Trello export JSON file**: drop the file from Trello's board menu → Export as JSON on the drop zone, or pick it from disk. The file is read locally; there is no Trello link or API import and no network call. Empty files, files over 20 MB, invalid JSON, and JSON that is not a Trello board export show plain-word errors.
+- **Preview before import**: the dialog shows the Trello board name and counts for open lists, open cards, labels, checklists and checklist items, members, link attachments, comments, due dates, and archived cards. Notes explain what will be skipped or kept (closed lists, cards in closed lists, archived cards, uploaded files). A checkbox list chooses whether to import comments, link attachments, checklists, members, and archived cards (all on by default). If a board with the same name already exists, the dialog shows the saved name: `Name (Trello)`, then `Name (Trello 2)` and so on.
+- **Lists and cards**: open Trello lists become Kando lists in order (closed lists are skipped). Open cards become cards in order within each list. Closed cards are kept in the board archive (and shown in the Archive view) when **Archived cards** is on, or skipped when it is off. Card names and descriptions carry over; Trello Markdown is converted to Kando Markdown with strikethrough markers removed and horizontal rules dropped. Start date, due date, and due-done carry over.
+- **Labels, members, checklists, comments**: Trello labels keep their names, with legacy board label names used when a label name is empty, and colours map to the closest Kando label colours. Member names match existing workspace members by name (case-insensitive) and reuse them, or add new local members; assigned Trello members become card members. Board checklists become card checklists with items and checked state. Trello comments become card comments with author name and date.
+- **Attachments and covers**: Trello link attachments become link attachments on the card with their URL and name, and show **Link attachment** plus **Open link** instead of Download. Uploaded Trello files are not downloaded and are noted in the preview. Card covers carry over when they are a colour or an image URL from a link attachment or cover URL. The Trello board background colour maps to the closest Kando background.
+- **New board and marker**: the import creates a new normal Kando board with the Trello name (or the conflict suffix) and a small **Imported from Trello** marker on the home board card and in board settings. Board activity records the import.
+- **Big boards, progress and undo**: cards are built asynchronously with a yield to the browser every 20 cards, so boards with 500 or more cards keep the UI responsive. The dialog shows a progress bar with the card count while the board is built. The import is one undo step, with **Undo** in the toast and the header. Imported data is ordinary Kando data: editable, searchable, filterable, exportable, usable by automation, and included in backups and cross-tab sync.
+
 ### Workspace home
 - Boards shown as cards with a cover, title, description, list and card counts, and a starred flag.
 - Boards grouped into collapsible collection sections, with a toggle for All boards or By collection.
@@ -52,6 +62,7 @@ Kando is a free, local-first project-management workspace for the browser. It gi
 - My cards button and workspace switcher in the header.
 - Create a board with a title, optional short description, and one of 12 backgrounds: Sunset Clay, Quiet Grove, Soft Iris, Golden Hour, Sea Glass, Rose Quartz, Midnight Ink, Lime Meadow, Violet Dusk, Deep Lagoon, Warm Sand, and Linen Texture.
 - **New from template** opens a gallery of six ready boards: **Kanban**, **Sprint**, **Weekly planner**, **Content calendar**, **Job hunt**, and **Trip plan**. Each comes with realistic lists, cards, labels, checklists, and relative due dates.
+- **Import from Trello** in the hero and empty state opens the Trello import dialog. Imported boards show a small **Imported from Trello** marker on the board card.
 - Rename a board inline, change its cover, star or unstar it, duplicate it, export its cards as CSV, archive it, and delete it with confirmation.
 - Filter boards by All or Starred.
 - A workspace pulse panel shows board, card, starred, and due/overdue counts plus checklist progress.
@@ -84,7 +95,7 @@ Kando is a free, local-first project-management workspace for the browser. It gi
 - Title, Markdown description, labels, members, start date, due date, due-done tick, multiple checklists, attachments, comments, cover, and activity.
 - **Markdown descriptions**: bold, italic, headings, bullet and numbered lists, links, inline code, and fenced code blocks. Rendered preview is shown by default with an Edit/Preview toggle. Raw HTML is escaped and only http, https, mailto, and relative links are allowed.
 - **Covers**: no cover, six colour strips, four gradient strips, or an uploaded image. The card front shows the strip or image.
-- **Attachments**: add files from the device up to 10 MB each. Images show a thumbnail preview; other files show name, size, and a download link. Attachments can be deleted. Files are stored locally in IndexedDB as data URLs.
+- **Attachments**: add files from the device up to 10 MB each. Images show a thumbnail preview; other files show name, size, and a download link. Link attachments imported from Trello show **Link attachment** and an **Open link** action instead of Download. Attachments can be deleted. Files are stored locally in IndexedDB as data URLs.
 - **Checklists**: add, rename, and delete several checklists per card; add, tick, rename, reorder, and delete items; copy items from another checklist on the board as a template. The card front shows total checklist progress.
 - **Members**: a local people list per board with name, colour, and initials avatar. Add members from board settings or card detail, assign one or more to a card, and see avatars on the card front.
 - **Due dates**: optional start date, optional due date, and a done tick. Badges show overdue in red, due soon (next 3 days) in amber, and done in green. The filter bar has a Due this week option.
@@ -109,7 +120,7 @@ Kando is a free, local-first project-management workspace for the browser. It gi
 - Undo and redo cover every edit: adds, moves, renames, deletes, checklist ticks, archive and restore, imports, and so on.
 - Toolbar buttons show a short label of what will be undone or redone. `Ctrl/Cmd+Z` undoes; `Ctrl/Cmd+Shift+Z` or `Ctrl+Y` redoes.
 - Deleting, archiving, clearing, and similar actions also show a toast with Undo.
-- **Command palette**: `Ctrl/Cmd+K` opens a searchable menu for creating cards, lists, and boards, switching boards, switching views, opening settings, toggling theme and density, exporting, and more. Local-pro additions include opening My Cards, opening workspace settings, creating a new workspace, opening the workspace archive, and starting a new board from a template. Stage 2 additions include **Open automation**, **Switch to Dashboard view**, **Switch to Timeline view**, **Open reports**, and **Open workspace activity**.
+- **Command palette**: `Ctrl/Cmd+K` opens a searchable menu for creating cards, lists, and boards, switching boards, switching views, opening settings, toggling theme and density, exporting, and more. Local-pro additions include opening My Cards, opening workspace settings, creating a new workspace, opening the workspace archive, and starting a new board from a template. Stage 2 additions include **Open automation**, **Switch to Dashboard view**, **Switch to Timeline view**, **Open reports**, and **Open workspace activity**. The command palette also has **Import from Trello**.
 - **Shortcut sheet**: `?` opens the full list.
 - Shortcuts: `N` new card in the focused list, `L` new list, `/` focus search, `Q` quick capture, `1`–`6` switch Board/List/Calendar/Archive/Dashboard/Timeline views, `Esc` closes, `Enter` saves or opens, `Space` picks up or drops with the keyboard. Shortcuts do not fire while typing in a field or while a dialog is open.
 - Shortcuts do not fire while typing in a field or while a modal is open.
@@ -140,7 +151,7 @@ Kando is a free, local-first project-management workspace for the browser. It gi
 ### Responsive layout
 - Full layout at 1440 wide.
 - Usable tablet layout at 768 wide.
-- Phone layout at 390 wide: lists scroll sideways, the header compacts, the card modal fills the screen, List view becomes stacked cards, and Calendar view scrolls inside its panel. No sideways page overflow.
+- Phone layout at 390 wide: lists scroll sideways, the header compacts, the card modal fills the screen, List view becomes stacked cards, Calendar view scrolls inside its panel, and the Trello import preview scrolls inside the dialog with its footer actions pinned. No sideways page overflow.
 
 ### Accessibility and quality
 - Visible keyboard focus styles, labelled buttons and inputs, semantic headings, and a focus trap in modals.
@@ -164,22 +175,24 @@ Kando is a free, local-first project-management workspace for the browser. It gi
 | Stage 1 — Core workspace | Done | Boards, lists, cards, views, checklists, filters, backup, offline shell |
 | Stage 2 — Local pro, part 1 | Done | Workspaces, roles and View as, collections, custom fields, templates, recurrence, links, subtasks, votes and watch, time tracking, bulk edit, saved filters, My Cards |
 | Stage 3 — Local pro, part 2 | Done | Per-board automation, dashboard, timeline, workspace reports, card history, workspace activity |
+| Trello import | Done | JSON board export preview, import options, progress, undo, link attachments, Trello marker |
 | Stage 4 — Team server | Next | Accounts, server sync between devices, real sharing links, server-enforced roles and collaboration |
 
-Everything in stage 3 stays local in the browser. Stage 4 (team server) is next and is not started.
+Everything in stage 3 and the Trello import stays local in the browser. Stage 4 (team server) is next and is not started.
 
 ## Limits and out of scope
 
 - Local-first and single-device. Workspaces, members, roles, permissions, email labels, votes, watch state, and visibility labels are stored only in this browser. They are labels and local UI rules, not server-enforced access control.
 - **View as** changes the local UI: Observer and Guest members get a read-only banner and hidden editing controls. This is a preview for one local person, not sign-in or authentication.
 - **Public link** visibility is a stored label only. Sharing links, accounts, a team server, and real-time collaboration arrive in a later stage.
-- State version is 4. Older saved data (versions 1–3) migrates automatically: existing boards, cards, comments, attachments and settings carry over, each board gets empty automation defaults (rules, run log, scheduled and fired markers), and each card gets an empty history list. Old backups run through the same migration.
+- State version is 5. Older saved data (versions 1–4) migrates automatically: existing boards, cards, comments, attachments and settings carry over. Version 3 data gets empty automation defaults (rules, run log, scheduled and fired markers) and an empty card history list. Version 4 data gets `importedFrom: null` on each board and keeps optional http/https `url` values on link attachments. Old backups run through the same migration.
 - Automation runs only while Kando is open. Due-reached and scheduled rules are checked on open and every 3 minutes while the app stays open; no rules run while the app is closed. Scheduled rules use local time and fire at or after the set time once per day per rule. Due-reached rules fire once per card for each due date and mode.
 - Automation safety limits: same rule on same card once per pass, 10 chained runs per card per event, and 100 runs per pass. Cap hits log an error and stop further runs. A failing rule logs an error and other rules continue. The run log keeps the last 300 runs per board, and rule import rejects rules with missing board references.
 - Manual edits and the automation rules they trigger save as one undo step. Timed runs and idle automation save without an undo step. Automation changes leave card and board activity entries by **Automation**.
 - Card history records title and description edits only and keeps at most 20 versions per card. History starts from version 4; past changes are not rebuilt, except the seeded sample versions. Restoring saves the current text as a new version first.
 - Dashboard, timeline, reports and workspace activity are read-only views over current data. Timeline has no drag editing and only Month/Quarter zoom. Reports cover the active workspace only. Cycle time uses creation to latest completion; lead time uses creation date to due date for cards with a due date. The 14-day burndown replays activity for cards that still exist, so deleted cards are not replayed. CSV reflects the active filters and report sections. Print / Save as PDF uses the print stylesheet.
 - Workspace activity shows the latest 200 events in the active workspace. It includes automation events from card activity and failed automation runs from board activity.
+- Trello import reads a JSON board export only. It does not use the Trello API, links, accounts, or keys, and makes no network requests. Files over 20 MB are rejected. Uploaded Trello files are not downloaded (they are listed in the preview notes); link attachments keep their URL and name and show **Open link** on the card. Closed lists are skipped; closed cards go to the board archive by default and can be skipped with **Archived cards**. Unchecking **Comments**, **Link attachments**, **Checklists**, or **Members** skips those parts. Trello member names match existing workspace members by name and reuse them; other members are added as new local members. Trello colours map to the closest Kando label colour, and the Trello board background maps to the closest Kando background. Prose formatting converts to Kando Markdown; strikethrough markers are removed and horizontal rules are dropped. Card covers carry over only for a colour or an image URL. The imported board is a normal Kando board with a small **Imported from Trello** marker and no link back to Trello. Importing is one undo step in the active workspace. Big boards build in chunks of 20 cards with progress, and the dialog stays responsive.
 - Recurrence has no background scheduler: the next copy is created when the due date is ticked done or the card is moved into a Done list while the app is open. Monthly recurrence clamps to the last day of shorter months.
 - Link cycle prevention stops a card from blocking itself directly or through a chain of Blocking/Blocked by links. Related links are informational and do not block moves.
 - Time tracking uses the browser clock while the card is open; totals are saved when a timer stops or minutes are added manually. There is no background timer.

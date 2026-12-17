@@ -11,6 +11,7 @@ import {
   FolderKanban,
   Globe,
   Image as ImageIcon,
+  Import,
   LayoutGrid,
   LayoutTemplate,
   Lock,
@@ -46,6 +47,7 @@ interface HomeViewProps {
   onOpenBoard: (boardId: string) => void;
   onNewBoard: () => void;
   onNewFromTemplate: () => void;
+  onOpenTrelloImport: () => void;
   onUpdate: (updater: (state: KandoState) => KandoState, label?: string) => void;
   onChangeCover: (board: Board) => void;
   onRequestDeleteBoard: (board: Board) => void;
@@ -253,6 +255,12 @@ function BoardCard({
                 Starred
               </span>
             ) : null}
+            {board.importedFrom === 'trello' ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-canvas px-2 py-0.5 text-[10.5px] font-bold text-ink-soft">
+                <Import size={11} aria-hidden="true" />
+                Imported from Trello
+              </span>
+            ) : null}
           </div>
         </div>
         <ActionMenu
@@ -270,6 +278,7 @@ export function HomeView({
   onOpenBoard,
   onNewBoard,
   onNewFromTemplate,
+  onOpenTrelloImport,
   onUpdate,
   onChangeCover,
   onRequestDeleteBoard,
@@ -409,6 +418,14 @@ export function HomeView({
               >
                 <LayoutTemplate size={17} aria-hidden="true" />
                 New from template
+              </button>
+              <button
+                type="button"
+                onClick={onOpenTrelloImport}
+                className="inline-flex h-12 items-center gap-2 rounded-full border border-line-strong bg-surface/85 px-5 text-sm font-bold text-ink backdrop-blur-md transition hover:-translate-y-0.5 hover:bg-surface"
+              >
+                <Import size={17} aria-hidden="true" />
+                Import from Trello
               </button>
               <button
                 type="button"
@@ -654,6 +671,14 @@ export function HomeView({
               >
                 <LayoutTemplate size={16} aria-hidden="true" />
                 New from template
+              </button>
+              <button
+                type="button"
+                onClick={onOpenTrelloImport}
+                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border border-line-strong bg-surface px-6 text-sm font-semibold text-ink transition hover:bg-canvas sm:w-auto"
+              >
+                <Import size={16} aria-hidden="true" />
+                Import from Trello
               </button>
               <button
                 type="button"

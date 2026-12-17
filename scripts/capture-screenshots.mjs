@@ -651,6 +651,47 @@ async function openBoard(page, boardId = 'board-product-launch') {
   await context.close();
 }
 
+// 19. Trello import preview and imported board at 1440 and 390.
+{
+  const { context, page } = await openPage({ width: 1440, height: 900 });
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Import from Trello', exact: true }).click();
+  const dialog = page
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('heading', { name: 'Import from Trello' }) });
+  await dialog.waitFor();
+  await dialog.getByLabel('Trello export JSON file').setInputFiles('e2e/fixtures/trello-sample.json');
+  await dialog.getByTestId('trello-import-preview').waitFor();
+  await settle(page, 450);
+  await shot(page, 'trello-import-1440.png');
+
+  await dialog.getByRole('button', { name: 'Import board' }).click();
+  await page.getByRole('button', { name: 'Edit board title' }).waitFor();
+  await settle(page, 500);
+  await shot(page, 'trello-imported-board-1440.png');
+  await context.close();
+}
+
+{
+  const { context, page } = await openPage({ width: 390, height: 844 }, { mobile: true, dpr: 2 });
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Import from Trello', exact: true }).click();
+  const dialog = page
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('heading', { name: 'Import from Trello' }) });
+  await dialog.waitFor();
+  await dialog.getByLabel('Trello export JSON file').setInputFiles('e2e/fixtures/trello-sample.json');
+  await dialog.getByTestId('trello-import-preview').waitFor();
+  await settle(page, 450);
+  await shot(page, 'trello-import-390.png');
+
+  await dialog.getByRole('button', { name: 'Import board' }).click();
+  await page.getByRole('button', { name: 'Edit board title' }).waitFor();
+  await settle(page, 500);
+  await shot(page, 'trello-imported-board-390.png');
+  await context.close();
+}
+
 await browser.close();
 
 if (errors.length > 0) {

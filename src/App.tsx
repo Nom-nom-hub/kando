@@ -8,6 +8,7 @@ import {
   FolderKanban,
   GanttChart,
   Home,
+  Import,
   Inbox,
   Keyboard,
   LayoutDashboard,
@@ -91,6 +92,11 @@ import { createSampleWorkspace } from './lib/sampleData';
 import { loadWorkspace, saveWorkspace } from './lib/storage';
 import { openSyncChannel, pickNewerState, type SyncHandle } from './lib/sync';
 import { createBoardFromTemplate } from './lib/templates';
+import {
+  buildTrelloBoard,
+  type TrelloBoard,
+  type TrelloImportOptions,
+} from './lib/trelloImport';
 import { AppHeader } from './components/AppHeader';
 import { ArchiveDialog } from './components/ArchiveDialog';
 import { BoardSettingsDialog } from './components/BoardSettingsDialog';
@@ -113,6 +119,7 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { TemplatesDialog } from './components/TemplatesDialog';
 import { Toast, type ToastData } from './components/Toast';
+import { TrelloImportDialog } from './components/TrelloImportDialog';
 import { WorkspaceActivityView } from './components/WorkspaceActivityView';
 import { WorkspaceDialog } from './components/WorkspaceDialog';
 
@@ -208,6 +215,7 @@ export default function App() {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [trelloImportOpen, setTrelloImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [coverBoardId, setCoverBoardId] = useState<string | null>(null);
   const [deleteBoardId, setDeleteBoardId] = useState<string | null>(null);
@@ -570,6 +578,41 @@ export default function App() {
     navigateBoard(boardId);
   };
 
+  const handleTrelloImport = async (
+    raw: TrelloBoard,
+    options: TrelloImportOptions,
+    onProgress: (done: number, total: number) => void,
+  ) => {
+    const current = workspaceRef.current;
+    if (!current) throw new Error('Your workspace is not ready yet. Try again.');
+    const workspaceNow =
+      current.workspaces.find((entry) => entry.id === current.activeWorkspaceId) ??
+      current.workspaces[0];
+    const result = await buildTrelloBoard(
+      raw,
+      options,
+      {
+        existingTitles: current.boards
+          .filter((board) => board.workspaceId === workspaceNow?.id)
+          .map((board) => board.title),
+        workspaceMembers: workspaceNow?.members ?? [],
+        displayName: current.settings.displayName,
+        now: new Date(),
+      },
+      onProgress,
+    );
+    const board = result.board;
+    commit((state) => addBoard(state, board), 'Import from Trello');
+    setTrelloImportOpen(false);
+    setFocusRequest(null);
+    navigateBoard(board.id);
+    showToast(
+      `Imported “${truncate(board.title, 34)}” from Trello.`,
+      { label: 'Undo', onAction: undo },
+      8000,
+    );
+  };
+
   const handleSelectSearchResult = (result: CardSearchResult) => {
     focusCounterRef.current += 1;
     setFocusRequest({ cardId: result.cardId, nonce: focusCounterRef.current });
@@ -773,6 +816,7 @@ export default function App() {
   const modalOpen =
     createOpen ||
     templatesOpen ||
+    trelloImportOpen ||
     settingsOpen ||
     coverBoardId !== null ||
     deleteBoardId !== null ||
@@ -1060,6 +1104,13 @@ export default function App() {
       run: () => setTemplatesOpen(true),
     },
     {
+      id: 'import-trello',
+      label: 'Import from Trello',
+      keywords: 'trello import board json migrate move export',
+      icon: <Import size={15} />,
+      run: () => setTrelloImportOpen(true),
+    },
+    {
       id: 'my-cards',
       label: 'Open My cards',
       keywords: 'assigned to me workspace due overdue today',
@@ -1223,6 +1274,7 @@ export default function App() {
         onOpenMyCards={navigateMyCards}
         onOpenReports={navigateReports}
         onOpenActivity={navigateActivity}
+        onOpenTrelloImport={() => setTrelloImportOpen(true)}
         searchFocusRef={searchFocusRef}
       />
 
@@ -1248,6 +1300,7 @@ export default function App() {
           onChange={commit}
           focusRequest={focusRequest}
           onOpenBoardSettings={() => setBoardSettingsBoardId(currentBoard.id)}
+          onOpenTrelloImport={() => setTrelloImportOpen(true)}
           onOpenMoveCard={(cardId) => setMoveCard({ boardId: currentBoard.id, cardId })}
           composerRequest={composerRequest}
           addListRequest={addListRequest}
@@ -1289,6 +1342,7 @@ export default function App() {
           onExportCsv={exportBoardCsv}
           onOpenWorkspaceSettings={openWorkspaceSettings}
           onOpenMyCards={navigateMyCards}
+          onOpenTrelloImport={() => setTrelloImportOpen(true)}
         />
       )}
 
@@ -1304,6 +1358,14 @@ export default function App() {
         <TemplatesDialog
           onClose={() => setTemplatesOpen(false)}
           onCreate={handleCreateFromTemplate}
+        />
+      ) : null}
+
+      {trelloImportOpen ? (
+        <TrelloImportDialog
+          workspace={workspace}
+          onClose={() => setTrelloImportOpen(false)}
+          onImport={handleTrelloImport}
         />
       ) : null}
 

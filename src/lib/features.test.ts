@@ -81,7 +81,7 @@ const NOW = new Date(2026, 11, 17, 10, 0, 0);
 function emptyState(): KandoState {
   const nowIso = NOW.toISOString();
   return {
-    version: 4,
+    version: 5,
     workspaces: [
       {
         id: 'workspace-default',
@@ -594,7 +594,7 @@ describe('migration and sync helpers', () => {
       settings: { displayName: 'You' },
     };
     const migrated = migrateState(legacy)!;
-    expect(migrated.version).toBe(4);
+    expect(migrated.version).toBe(5);
     expect(migrated.workspaces[0].name).toBe('My workspace');
     expect(migrated.boards[0].workspaceId).toBe(migrated.workspaces[0].id);
     expect(migrated.boards[0].labels).toHaveLength(8);

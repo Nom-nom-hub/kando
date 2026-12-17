@@ -104,8 +104,10 @@ export interface Attachment {
   name: string;
   mime: string;
   size: number;
-  /** Data URL stored locally in IndexedDB. */
+  /** Data URL stored locally in IndexedDB, or the link URL for link attachments. */
   dataUrl: string;
+  /** External link URL when this attachment is a link instead of a local file. */
+  url?: string;
   createdAt: string;
 }
 
@@ -377,6 +379,8 @@ export interface Board {
   cardTemplates: CardTemplate[];
   savedFilters: SavedFilter[];
   automation: BoardAutomation;
+  /** Set when the board was created by an importer, otherwise null. */
+  importedFrom: 'trello' | null;
   activity: ActivityEntry[];
   lists: BoardList[];
   view: BoardViewMode;
@@ -399,7 +403,7 @@ export interface Settings {
 }
 
 export interface KandoState {
-  version: 4;
+  version: 5;
   workspaces: Workspace[];
   activeWorkspaceId: string;
   recentBoardIds: string[];

@@ -181,16 +181,20 @@ function normalizeComment(raw: unknown, index: number, fallbackDate: string): Ca
 function normalizeAttachment(raw: unknown, index: number, fallbackDate: string): Attachment | null {
   if (!isRecord(raw)) return null;
   const name = text(raw.name).trim();
-  const dataUrl = text(raw.dataUrl);
+  const rawUrl = text(raw.url).trim();
+  const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : undefined;
+  const dataUrl = text(raw.dataUrl) || url || '';
   if (!name || !dataUrl) return null;
-  return {
+  const attachment: Attachment = {
     id: text(raw.id) || `attachment-${index + 1}`,
     name,
-    mime: text(raw.mime) || 'application/octet-stream',
+    mime: text(raw.mime) || (url ? 'text/uri-list' : 'application/octet-stream'),
     size: typeof raw.size === 'number' && raw.size >= 0 ? raw.size : 0,
     dataUrl,
     createdAt: isoOr(raw.createdAt, fallbackDate),
   };
+  if (url) attachment.url = url;
+  return attachment;
 }
 
 function normalizeCover(raw: unknown): CardCover | null {
@@ -845,6 +849,7 @@ function normalizeBoard(
     cardTemplates,
     savedFilters: normalizeSavedFilters(raw.savedFilters, createdAt),
     automation: normalizeAutomation(raw.automation, createdAt),
+    importedFrom: raw.importedFrom === 'trello' ? 'trello' : null,
     activity,
     lists,
     view,
@@ -938,12 +943,20 @@ function buildDefaultWorkspace(
 }
 
 /**
- * Converts a saved version 1, 2, 3, or 4 workspace into the current shape.
+ * Converts a saved version 1, 2, 3, 4, or 5 workspace into the current shape.
  * Returns null when the value is not a usable workspace.
  */
 export function migrateState(raw: unknown): KandoState | null {
   if (!isRecord(raw)) return null;
-  if (raw.version !== 1 && raw.version !== 2 && raw.version !== 3 && raw.version !== 4) return null;
+  if (
+    raw.version !== 1 &&
+    raw.version !== 2 &&
+    raw.version !== 3 &&
+    raw.version !== 4 &&
+    raw.version !== 5
+  ) {
+    return null;
+  }
   if (!Array.isArray(raw.boards)) return null;
   if (!isRecord(raw.settings) || typeof raw.settings.displayName !== 'string') return null;
 
@@ -951,7 +964,7 @@ export function migrateState(raw: unknown): KandoState | null {
   const displayName = raw.settings.displayName.trim() || 'You';
 
   let workspaces: Workspace[] = [];
-  if ((raw.version === 3 || raw.version === 4) && Array.isArray(raw.workspaces)) {
+  if (raw.version >= 3 && Array.isArray(raw.workspaces)) {
     workspaces = raw.workspaces
       .map((workspace) => normalizeWorkspace(workspace, now))
       .filter((workspace): workspace is Workspace => Boolean(workspace));
@@ -1046,7 +1059,7 @@ export function migrateState(raw: unknown): KandoState | null {
     : [];
 
   return {
-    version: 4,
+    version: 5,
     workspaces,
     activeWorkspaceId,
     recentBoardIds,
@@ -1088,7 +1101,7 @@ export function createEmptyState(): KandoState {
     updatedAt: now,
   };
   return {
-    version: 4,
+    version: 5,
     workspaces: [workspace],
     activeWorkspaceId: workspace.id,
     recentBoardIds: [],

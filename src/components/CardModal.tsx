@@ -16,6 +16,7 @@ import {
   CalendarDays,
   Check,
   Copy,
+  ExternalLink,
   Eye,
   FileText,
   Flag,
@@ -374,52 +375,76 @@ function AttachmentsSection({
         </p>
       ) : (
         <ul className="mt-3 space-y-2" aria-label="Attachments">
-          {card.attachments.map((file) => (
-            <li
-              key={file.id}
-              className="flex items-center gap-3 rounded-2xl border border-line bg-paper p-2.5"
-            >
-              {isImageMime(file.mime) ? (
-                <img
-                  src={file.dataUrl}
-                  alt={`Preview of ${file.name}`}
-                  className="h-14 w-14 shrink-0 rounded-xl border border-line object-cover"
-                />
-              ) : (
-                <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-line bg-canvas text-ink-soft">
-                  <FileText size={22} aria-hidden="true" />
-                </span>
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-bold text-ink">{file.name}</p>
-                <p className="mt-0.5 text-[11.5px] font-semibold text-muted">
-                  {formatSize(file.size)}
-                </p>
-                <a
-                  href={file.dataUrl}
-                  download={file.name}
-                  aria-label={`Download ${file.name}`}
-                  className="mt-1 inline-flex items-center gap-1 text-[11.5px] font-bold text-ember-strong underline-offset-2 hover:underline"
-                >
-                  <Upload size={12} aria-hidden="true" className="rotate-180" />
-                  Download
-                </a>
-              </div>
-              <button
-                type="button"
-                aria-label={`Delete attachment ${file.name}`}
-                onClick={() =>
-                  onChange(
-                    (state) => deleteAttachment(state, board.id, card.id, file.id, displayName),
-                    `Delete attachment ${file.name}`,
-                  )
-                }
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-[#FCE8E2] hover:text-[#9F2C16]"
+          {card.attachments.map((file) => {
+            const linkUrl =
+              file.url ??
+              (file.mime === 'text/uri-list' && /^https?:\/\//i.test(file.dataUrl)
+                ? file.dataUrl
+                : null);
+            return (
+              <li
+                key={file.id}
+                className="flex items-center gap-3 rounded-2xl border border-line bg-paper p-2.5"
               >
-                <Trash2 size={15} aria-hidden="true" />
-              </button>
-            </li>
-          ))}
+                {linkUrl ? (
+                  <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-line bg-canvas text-ink-soft">
+                    <Link2 size={22} aria-hidden="true" />
+                  </span>
+                ) : isImageMime(file.mime) ? (
+                  <img
+                    src={file.dataUrl}
+                    alt={`Preview of ${file.name}`}
+                    className="h-14 w-14 shrink-0 rounded-xl border border-line object-cover"
+                  />
+                ) : (
+                  <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl border border-line bg-canvas text-ink-soft">
+                    <FileText size={22} aria-hidden="true" />
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-bold text-ink">{file.name}</p>
+                  <p className="mt-0.5 text-[11.5px] font-semibold text-muted">
+                    {linkUrl ? 'Link attachment' : formatSize(file.size)}
+                  </p>
+                  {linkUrl ? (
+                    <a
+                      href={linkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Open link ${file.name}`}
+                      className="mt-1 inline-flex items-center gap-1 text-[11.5px] font-bold text-ember-strong underline-offset-2 hover:underline"
+                    >
+                      <ExternalLink size={12} aria-hidden="true" />
+                      Open link
+                    </a>
+                  ) : (
+                    <a
+                      href={file.dataUrl}
+                      download={file.name}
+                      aria-label={`Download ${file.name}`}
+                      className="mt-1 inline-flex items-center gap-1 text-[11.5px] font-bold text-ember-strong underline-offset-2 hover:underline"
+                    >
+                      <Upload size={12} aria-hidden="true" className="rotate-180" />
+                      Download
+                    </a>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Delete attachment ${file.name}`}
+                  onClick={() =>
+                    onChange(
+                      (state) => deleteAttachment(state, board.id, card.id, file.id, displayName),
+                      `Delete attachment ${file.name}`,
+                    )
+                  }
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-[#FCE8E2] hover:text-[#9F2C16]"
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -1616,39 +1641,63 @@ export function CardModal({
                     </p>
                   ) : (
                     <ul className="space-y-2" aria-label="Attachments">
-                      {card.attachments.map((file) => (
-                        <li
-                          key={file.id}
-                          className="flex items-center gap-3 rounded-2xl border border-line bg-paper p-2.5"
-                        >
-                          {isImageMime(file.mime) ? (
-                            <img
-                              src={file.dataUrl}
-                              alt={`Preview of ${file.name}`}
-                              className="h-12 w-12 shrink-0 rounded-xl border border-line object-cover"
-                            />
-                          ) : (
-                            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-line bg-canvas text-ink-soft">
-                              <FileText size={20} aria-hidden="true" />
-                            </span>
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-[13px] font-bold text-ink">{file.name}</p>
-                            <p className="mt-0.5 text-[11.5px] font-semibold text-muted">
-                              {formatSize(file.size)}
-                            </p>
-                          </div>
-                          <a
-                            href={file.dataUrl}
-                            download={file.name}
-                            aria-label={`Download ${file.name}`}
-                            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-line-strong bg-surface px-3 text-[11.5px] font-bold text-ember-strong"
+                      {card.attachments.map((file) => {
+                        const linkUrl =
+                          file.url ??
+                          (file.mime === 'text/uri-list' && /^https?:\/\//i.test(file.dataUrl)
+                            ? file.dataUrl
+                            : null);
+                        return (
+                          <li
+                            key={file.id}
+                            className="flex items-center gap-3 rounded-2xl border border-line bg-paper p-2.5"
                           >
-                            <Upload size={12} aria-hidden="true" className="rotate-180" />
-                            Download
-                          </a>
-                        </li>
-                      ))}
+                            {linkUrl ? (
+                              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-line bg-canvas text-ink-soft">
+                                <Link2 size={20} aria-hidden="true" />
+                              </span>
+                            ) : isImageMime(file.mime) ? (
+                              <img
+                                src={file.dataUrl}
+                                alt={`Preview of ${file.name}`}
+                                className="h-12 w-12 shrink-0 rounded-xl border border-line object-cover"
+                              />
+                            ) : (
+                              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-line bg-canvas text-ink-soft">
+                                <FileText size={20} aria-hidden="true" />
+                              </span>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-[13px] font-bold text-ink">{file.name}</p>
+                              <p className="mt-0.5 text-[11.5px] font-semibold text-muted">
+                                {linkUrl ? 'Link attachment' : formatSize(file.size)}
+                              </p>
+                            </div>
+                            {linkUrl ? (
+                              <a
+                                href={linkUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`Open link ${file.name}`}
+                                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-line-strong bg-surface px-3 text-[11.5px] font-bold text-ember-strong"
+                              >
+                                <ExternalLink size={12} aria-hidden="true" />
+                                Open link
+                              </a>
+                            ) : (
+                              <a
+                                href={file.dataUrl}
+                                download={file.name}
+                                aria-label={`Download ${file.name}`}
+                                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-line-strong bg-surface px-3 text-[11.5px] font-bold text-ember-strong"
+                              >
+                                <Upload size={12} aria-hidden="true" className="rotate-180" />
+                                Download
+                              </a>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   )
                 ) : (

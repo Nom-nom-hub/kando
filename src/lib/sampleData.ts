@@ -219,6 +219,7 @@ function makeBoard(
     cardTemplates: input.cardTemplates ?? [],
     savedFilters: input.savedFilters ?? [],
     automation: input.automation ?? { rules: [], log: [], scheduled: {}, fired: {} },
+    importedFrom: null,
     activity: [
       {
         id: `${input.id}-board-activity-1`,
@@ -886,7 +887,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
   };
 
   return {
-    version: 4,
+    version: 5,
     workspaces: [workspace],
     activeWorkspaceId: workspaceId,
     recentBoardIds: [],

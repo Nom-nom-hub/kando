@@ -1,0 +1,107 @@
+{
+  "id": "board-sample",
+  "name": "Trello sample board",
+  "desc": "A small board exported from Trello.",
+  "prefs": { "backgroundColor": "green" },
+  "labels": [
+    { "id": "lbl-content", "name": "Content", "color": "green" },
+    { "id": "lbl-urgent", "name": "Urgent", "color": "red" }
+  ],
+  "members": [
+    { "id": "mem-mira", "fullName": "Mira", "username": "mira", "initials": "MI" },
+    { "id": "mem-new", "fullName": "New Teammate", "username": "newteammate", "initials": "NT" }
+  ],
+  "lists": [
+    { "id": "list-todo", "name": "To do", "pos": 1, "closed": false },
+    { "id": "list-doing", "name": "Doing", "pos": 2, "closed": false },
+    { "id": "list-done", "name": "Done", "pos": 3, "closed": false },
+    { "id": "list-old", "name": "Old list", "pos": 4, "closed": true }
+  ],
+  "cards": [
+    {
+      "id": "card-post",
+      "idList": "list-todo",
+      "name": "Plan launch post",
+      "desc": "# Launch post\n\nWrite the **announcement** and ~~old~~ notes.\n\n---\n\n- Pick a headline\n- Add a screenshot",
+      "pos": 1,
+      "closed": false,
+      "due": "2026-12-20T17:00:00.000Z",
+      "start": "2026-12-15T09:00:00.000Z",
+      "dueComplete": false,
+      "idLabels": ["lbl-content", "lbl-urgent"],
+      "idMembers": ["mem-mira", "mem-new"],
+      "dateLastActivity": "2026-12-10T10:00:00.000Z",
+      "attachments": [
+        {
+          "id": "att-brief",
+          "name": "Launch brief",
+          "url": "https://example.com/brief",
+          "isUpload": false,
+          "mimeType": "text/plain",
+          "date": "2026-12-10T10:00:00.000Z"
+        }
+      ],
+      "cover": { "color": "orange" }
+    },
+    {
+      "id": "card-feedback",
+      "idList": "list-todo",
+      "name": "Collect feedback",
+      "desc": "Ask the team for notes.",
+      "pos": 2,
+      "closed": false,
+      "idLabels": ["lbl-content"],
+      "idMembers": ["mem-mira"],
+      "dateLastActivity": "2026-12-11T08:00:00.000Z"
+    },
+    {
+      "id": "card-ship",
+      "idList": "list-done",
+      "name": "Ship the update",
+      "desc": "Done and dusted.",
+      "pos": 1,
+      "closed": false,
+      "due": "2026-12-12T17:00:00.000Z",
+      "dueComplete": true,
+      "dateLastActivity": "2026-12-12T18:00:00.000Z"
+    },
+    {
+      "id": "card-archived",
+      "idList": "list-todo",
+      "name": "Old draft",
+      "desc": "Kept in the archive.",
+      "pos": 3,
+      "closed": true,
+      "dateLastActivity": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "card-closed-list",
+      "idList": "list-old",
+      "name": "Card in closed list",
+      "desc": "",
+      "pos": 1,
+      "closed": false
+    }
+  ],
+  "checklists": [
+    {
+      "id": "chk-post",
+      "idCard": "card-post",
+      "name": "Launch checklist",
+      "pos": 1,
+      "checkItems": [
+        { "id": "item-draft", "name": "Draft copy", "state": "complete", "pos": 1 },
+        { "id": "item-review", "name": "Get review", "state": "incomplete", "pos": 2 }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "id": "act-comment",
+      "type": "commentCard",
+      "date": "2026-12-10T12:00:00.000Z",
+      "data": { "text": "Looks good to me!", "card": { "id": "card-post" } },
+      "memberCreator": { "id": "mem-mira", "fullName": "Mira", "username": "mira" }
+    }
+  ]
+}

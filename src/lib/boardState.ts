@@ -364,6 +364,7 @@ export function createBoard(state: KandoState, input: CreateBoardInput): KandoSt
     cardTemplates: [],
     savedFilters: [],
     automation: emptyAutomation(),
+    importedFrom: null,
     activity: [
       {
         id: makeId('activity'),

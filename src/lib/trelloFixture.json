@@ -1,0 +1,198 @@
+{
+  "id": "board-launch",
+  "name": "Launch roadmap",
+  "desc": "Planning board for the spring launch.",
+  "prefs": {
+    "backgroundColor": "blue",
+    "background": "blue"
+  },
+  "labelNames": {
+    "blue": "Design"
+  },
+  "labels": [
+    { "id": "lbl-green", "name": "Content", "color": "green" },
+    { "id": "lbl-red", "name": "Blocked", "color": "red" },
+    { "id": "lbl-blue", "name": "", "color": "blue" },
+    { "id": "lbl-custom", "name": "Custom", "color": "#123456" }
+  ],
+  "members": [
+    { "id": "mem-1", "fullName": "Mira Chen", "username": "mira", "initials": "MC" },
+    { "id": "mem-2", "fullName": "Sam Patel", "username": "sam", "initials": "SP" },
+    { "id": "mem-3", "fullName": "New Person", "username": "newperson", "initials": "NP" }
+  ],
+  "lists": [
+    { "id": "list-todo", "name": "To do", "pos": 1, "closed": false },
+    { "id": "list-doing", "name": "In progress", "pos": 2, "closed": false },
+    { "id": "list-done", "name": "Done", "pos": 3, "closed": false },
+    { "id": "list-closed", "name": "Old ideas", "pos": 4, "closed": true }
+  ],
+  "cards": [
+    {
+      "id": "card-1",
+      "idList": "list-todo",
+      "name": "Write launch post",
+      "desc": "# Heading\n\nSome **bold** text and ~~old~~ text.\n\n---\n\n- item one\n- item two",
+      "pos": 1,
+      "closed": false,
+      "due": "2026-12-20T17:00:00.000Z",
+      "start": "2026-12-15T09:00:00.000Z",
+      "dueComplete": false,
+      "idLabels": ["lbl-green", "lbl-blue"],
+      "idMembers": ["mem-1", "mem-3"],
+      "dateLastActivity": "2026-12-10T10:00:00.000Z",
+      "attachments": [
+        {
+          "id": "att-1",
+          "name": "Launch brief",
+          "url": "https://example.com/brief",
+          "isUpload": false,
+          "mimeType": "text/plain",
+          "date": "2026-12-10T10:00:00.000Z"
+        },
+        {
+          "id": "att-2",
+          "name": "draft.pdf",
+          "url": "https://trello-attachments.s3.amazonaws.com/draft.pdf",
+          "isUpload": true,
+          "mimeType": "application/pdf",
+          "bytes": 12345,
+          "date": "2026-12-10T10:05:00.000Z"
+        }
+      ],
+      "cover": { "color": "orange" }
+    },
+    {
+      "id": "card-2",
+      "idList": "list-todo",
+      "name": "Design hero image",
+      "desc": "Use the new palette.",
+      "pos": 2,
+      "closed": false,
+      "due": "2026-12-18T12:00:00.000Z",
+      "dueComplete": true,
+      "idLabels": ["lbl-red"],
+      "idMembers": ["mem-2"],
+      "dateLastActivity": "2026-12-11T08:00:00.000Z",
+      "attachments": [
+        {
+          "id": "att-img",
+          "name": "Hero image",
+          "url": "https://example.com/cover.png",
+          "isUpload": false,
+          "mimeType": "image/png",
+          "date": "2026-12-11T08:00:00.000Z"
+        },
+        {
+          "id": "att-doc",
+          "name": "Brand guide",
+          "url": "https://example.com/guide",
+          "isUpload": false,
+          "mimeType": "text/uri-list",
+          "date": "2026-12-11T08:05:00.000Z"
+        }
+      ],
+      "cover": { "idAttachment": "att-img" }
+    },
+    {
+      "id": "card-3",
+      "idList": "list-doing",
+      "name": "Build landing page",
+      "desc": "Ship the page.",
+      "pos": 1,
+      "closed": false,
+      "due": "2026-12-22T17:00:00.000Z",
+      "idLabels": ["lbl-blue"],
+      "idMembers": ["mem-1"],
+      "dateLastActivity": "2026-12-12T09:30:00.000Z"
+    },
+    {
+      "id": "card-4",
+      "idList": "list-done",
+      "name": "Pick launch date",
+      "desc": "",
+      "pos": 1,
+      "closed": false,
+      "due": "2026-12-01T17:00:00.000Z",
+      "dueComplete": true,
+      "dateLastActivity": "2026-12-01T18:00:00.000Z"
+    },
+    {
+      "id": "card-5",
+      "idList": "list-todo",
+      "name": "Old draft",
+      "desc": "Archived card",
+      "pos": 3,
+      "closed": true,
+      "dateLastActivity": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "card-6",
+      "idList": "list-closed",
+      "name": "Card in closed list",
+      "desc": "",
+      "pos": 1,
+      "closed": false
+    },
+    {
+      "id": "card-7",
+      "idList": "list-doing",
+      "name": "Fix footer link",
+      "desc": "Small fix.",
+      "pos": 2,
+      "closed": false,
+      "dateLastActivity": "2026-12-13T11:00:00.000Z"
+    }
+  ],
+  "checklists": [
+    {
+      "id": "chk-1",
+      "idCard": "card-1",
+      "name": "Launch checklist",
+      "pos": 1,
+      "checkItems": [
+        { "id": "item-1", "name": "Draft copy", "state": "complete", "pos": 1 },
+        { "id": "item-2", "name": "Get review", "state": "incomplete", "pos": 2 }
+      ]
+    },
+    {
+      "id": "chk-2",
+      "idCard": "card-3",
+      "name": "QA",
+      "pos": 1,
+      "checkItems": [
+        { "id": "item-3", "name": "Desktop", "state": "complete", "pos": 1 },
+        { "id": "item-4", "name": "Phone", "state": "incomplete", "pos": 2 }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "id": "act-1",
+      "type": "commentCard",
+      "date": "2026-12-10T12:00:00.000Z",
+      "data": { "text": "Looks good to me!", "card": { "id": "card-1" } },
+      "memberCreator": { "id": "mem-1", "fullName": "Mira Chen", "username": "mira" }
+    },
+    {
+      "id": "act-2",
+      "type": "commentCard",
+      "date": "2026-12-11T09:00:00.000Z",
+      "data": { "text": "I will review today.", "card": { "id": "card-1" } },
+      "memberCreator": { "id": "mem-2", "fullName": "Sam Patel", "username": "sam" }
+    },
+    {
+      "id": "act-3",
+      "type": "commentCard",
+      "date": "2026-12-12T10:00:00.000Z",
+      "data": { "text": "Closed list comment", "card": { "id": "card-6" } },
+      "memberCreator": { "id": "mem-1", "fullName": "Mira Chen" }
+    },
+    {
+      "id": "act-4",
+      "type": "updateCard",
+      "date": "2026-12-12T11:00:00.000Z",
+      "data": { "card": { "id": "card-1" } },
+      "memberCreator": { "id": "mem-1", "fullName": "Mira Chen" }
+    }
+  ]
+}

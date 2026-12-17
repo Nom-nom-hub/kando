@@ -153,7 +153,7 @@ describe('workspace migration', () => {
       settings: { displayName: 'You', appearance: { theme: 'dark', density: 'compact' } },
     };
     const migrated = migrateState(legacy)!;
-    expect(migrated.version).toBe(4);
+    expect(migrated.version).toBe(5);
     expect(migrated.workspaces).toHaveLength(1);
     expect(migrated.workspaces[0].name).toBe('My workspace');
     expect(migrated.activeWorkspaceId).toBe(migrated.workspaces[0].id);

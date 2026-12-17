@@ -531,6 +531,7 @@ export function createBoardFromTemplate(
     cardTemplates: [],
     savedFilters: [],
     automation: { rules: [], log: [], scheduled: {}, fired: {} },
+    importedFrom: null,
     activity: [
       {
         id: makeId('activity'),

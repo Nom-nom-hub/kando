@@ -250,7 +250,7 @@ describe('state migration to version 4', () => {
     };
     const migrated = migrateState(rawV3);
     expect(migrated).not.toBeNull();
-    expect(migrated?.version).toBe(4);
+    expect(migrated?.version).toBe(5);
     expect(migrated?.workspaces).toHaveLength(1);
     const board = migrated?.boards[0];
     expect(board).toMatchObject({
@@ -267,7 +267,7 @@ describe('state migration to version 4', () => {
   it('migrates version 1 and 2 data as well and rejects unknown versions', () => {
     for (const version of [1, 2]) {
       const migrated = migrateState({ version, boards: [], settings: { displayName: 'You' } });
-      expect(migrated?.version).toBe(4);
+      expect(migrated?.version).toBe(5);
     }
     expect(migrateState({ version: 9, boards: [], settings: { displayName: 'You' } })).toBeNull();
     expect(migrateState(null)).toBeNull();
@@ -313,7 +313,7 @@ describe('state migration to version 4', () => {
 
     const migrated = migrateState(raw);
     expect(migrated).not.toBeNull();
-    expect(migrated?.version).toBe(4);
+    expect(migrated?.version).toBe(5);
     const board = migrated!.boards[0];
     expect(board.automation.rules.map((entry) => entry.id)).toEqual(['rule-keep', 'rule-imported']);
     expect(board.automation.rules[0]).toMatchObject({

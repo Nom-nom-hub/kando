@@ -7,6 +7,7 @@ import {
   Command,
   FileBarChart,
   FolderKanban,
+  Import,
   Inbox,
   Keyboard,
   LayoutGrid,
@@ -130,6 +131,7 @@ interface AppHeaderProps {
   onOpenMyCards: () => void;
   onOpenReports: () => void;
   onOpenActivity: () => void;
+  onOpenTrelloImport: () => void;
   searchFocusRef: { current: HTMLInputElement | null };
 }
 
@@ -160,6 +162,7 @@ export function AppHeader({
   onOpenMyCards,
   onOpenReports,
   onOpenActivity,
+  onOpenTrelloImport,
   searchFocusRef,
 }: AppHeaderProps) {
   const undoTitle = undoLabel ? `Undo: ${undoLabel}` : 'Undo';
@@ -188,6 +191,11 @@ export function AppHeader({
       label: 'Workspace activity',
       icon: <Activity size={15} />,
       onSelect: onOpenActivity,
+    },
+    {
+      label: 'Import from Trello',
+      icon: <Import size={15} />,
+      onSelect: onOpenTrelloImport,
     },
     {
       label: 'Workspace settings',
