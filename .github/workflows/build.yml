@@ -21,7 +21,7 @@ jobs:
       - name: Unpack source archive
         run: |
           cat source.b64.part* | base64 -d > /tmp/source.tar.xz
-          echo "6d8ea77cf66c5cdba6923773fc86c538d57579ccc00c1a03022cb8978cc2add6  /tmp/source.tar.xz" | sha256sum -c -
+          echo "fc77fd6c1e4dbb6ef5b54c27dadddbad657194575c902c2137c68865c83b9929  /tmp/source.tar.xz" | sha256sum -c -
           tar -xJf /tmp/source.tar.xz -C .
           rm -f source.b64.part* source.ready
       - name: Install dependencies and browser
@@ -46,5 +46,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Publish Kando local-pro stage 1: source, docs, screenshots and built dist"
+          git commit -m "Publish Kando local-pro stage 2: automation, dashboards, timeline, reports, card history and activity"
           git push
