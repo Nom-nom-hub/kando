@@ -1,4 +1,4 @@
-name: Build Kando source and dist
+name: Build Kando stage 4
 
 on:
   push:
@@ -18,36 +18,49 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - name: Unpack source archive
         run: |
           cat source.b64.part* | base64 -d > /tmp/source.tar.xz
-          echo "60f7e12a583256bfde7be9c8221a163c2f6323235c95701e6f9a08844932ee70  /tmp/source.tar.xz" | sha256sum -c -
-          mkdir -p /tmp/stage3
-          tar -xJf /tmp/source.tar.xz -C /tmp/stage3
-          rm -f src/components/HomeView.tsx src/components/BoardSettingsDialog.tsx
-          git apply --whitespace=nowarn /tmp/stage3/stage3.patch
+          echo "79ae827ef954484c5cead507dea8dab5c4e36bad398d3820ba395e40e93b599a  /tmp/source.tar.xz" | sha256sum -c -
+          mkdir -p /tmp/stage4
+          tar -xJf /tmp/source.tar.xz -C /tmp/stage4
+          git apply --whitespace=nowarn /tmp/stage4/stage4.patch
+          tar -xJf /tmp/stage4/stage4-new.tar.xz -C .
           rm -f source.b64.part* source.ready
       - name: Install dependencies and browser
         run: |
           npm ci
           npx playwright install --with-deps chromium
-      - name: Generate icons and build
+      - name: Build web app and sync into server
         run: |
-          node scripts/generate-icons.mjs
           npm run build
-      - name: Capture screenshots (optional)
+          npm run sync:web
+      - name: Go format, vet, tests and build
+        run: |
+          cd server
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+          go build -o kando .
+      - name: End-to-end tests
+        run: npm run test:e2e
+      - name: Capture screenshots
         run: |
           npm run dev -- --host 127.0.0.1 --port 5173 > /tmp/dev.log 2>&1 &
-          for i in $(seq 1 30); do
+          for i in $(seq 1 40); do
             if curl -fsS http://127.0.0.1:5173/ > /dev/null; then break; fi
             sleep 1
           done
           npm run screenshots || true
           pkill -f "vite" || true
-      - name: Commit source and dist
+      - name: Commit source, dist, embedded web and screenshots
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Publish Kando Trello import: preview, options, progress, undo, link attachments and marker"
+          git commit -m "Publish Kando stage 4 team server: accounts, sync, presence, mentions, admin, backups, licensing"
           git push
