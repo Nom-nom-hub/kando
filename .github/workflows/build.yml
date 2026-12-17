@@ -1,0 +1,49 @@
+name: Build Kando source and dist
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'source.b64.part*'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Unpack source archive
+        run: |
+          cat source.b64.part-* | base64 -d > /tmp/source.tar.xz
+          echo "db40f7e581f6be3b2cd051a12a632a9f330014047f56e3b100b15922294ad1f0  /tmp/source.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/source.tar.xz -C .
+          rm -f source.b64.part-*
+      - name: Install and build
+        run: |
+          npm ci
+          npm run build
+      - name: Capture screenshots (optional)
+        run: |
+          npx playwright install --with-deps chromium
+          npm run dev -- --host 127.0.0.1 --port 5173 > /tmp/dev.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5173/ > /dev/null; then break; fi
+            sleep 1
+          done
+          npm run screenshots || true
+          pkill -f "vite" || true
+      - name: Commit source and dist
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Add Kando source and built dist"
+          git push
