@@ -1,0 +1,30 @@
+name: Publish Kando access update
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'source.ready'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack source archive
+        run: |
+          curl -fsSL -m 180 "https://tmpfiles.org/dl/1797526789.b7da08a70c3174e4/wUAMGp3oMrFw/kando-access-source.tar.xz" -o /tmp/source.tar.xz
+          echo "caab5368a4f0ef68d03e3804be4181c10f6660981524f8842f058ffd8eb725b6  /tmp/source.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/source.tar.xz -C .
+          rm -f source.ready .github/workflows/build.yml
+      - name: Commit source, docs and screenshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Add access from other devices: LAN QR, bind flag and remote access guides"
+          git push
