@@ -24,13 +24,16 @@ jobs:
           echo "ba9acda4171005ca04c983c424177b12dfeb0186e088c141b04ca662a279761d  /tmp/source.tar.xz" | sha256sum -c -
           tar -xJf /tmp/source.tar.xz -C .
           rm -f source.b64.part* source.ready
-      - name: Install and build
+      - name: Install dependencies and browser
         run: |
           npm ci
+          npx playwright install --with-deps chromium
+      - name: Generate icons and build
+        run: |
+          node scripts/generate-icons.mjs
           npm run build
       - name: Capture screenshots (optional)
         run: |
-          npx playwright install --with-deps chromium
           npm run dev -- --host 127.0.0.1 --port 5173 > /tmp/dev.log 2>&1 &
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:5173/ > /dev/null; then break; fi
