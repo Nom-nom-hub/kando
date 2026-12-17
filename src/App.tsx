@@ -95,6 +95,8 @@ import {
   TeamSession,
   isTeamReadOnly,
   isTeamServed,
+  pathPageFromLocation,
+  teamApi,
   type TeamSnapshot,
 } from './lib/team';
 import { createBoardFromTemplate } from './lib/templates';
@@ -133,6 +135,11 @@ import { ConnectServerDialog } from './components/TeamDialog';
 import { NotificationsDialog } from './components/NotificationsDialog';
 import { TeamAuthScreen } from './components/TeamAuthScreen';
 import { TeamBar } from './components/TeamBar';
+import { BillingPage } from './components/BillingPage';
+import { OwnerConsole } from './components/OwnerConsole';
+import { PricingPage } from './components/PricingPage';
+import { TestCheckoutPage } from './components/TestCheckoutPage';
+import { VerifyPage } from './components/VerifyPage';
 
 type Route =
   | { name: 'home' }
@@ -219,6 +226,7 @@ export default function App() {
   const historyRef = useRef<History>(emptyHistory());
   const syncRef = useRef<SyncHandle | null>(null);
   const teamServed = useMemo(() => isTeamServed(), []);
+  const pathPage = useMemo(() => pathPageFromLocation(), []);
   const teamRef = useRef<TeamSession | null>(null);
   const teamSnapRef = useRef<TeamSnapshot | null>(null);
   const [teamSnap, setTeamSnap] = useState<TeamSnapshot | null>(null);
@@ -227,6 +235,9 @@ export default function App() {
   const [connectOpen, setConnectOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyDismissed, setVerifyDismissed] = useState(false);
 
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   const [storageError, setStorageError] = useState(false);
@@ -585,6 +596,21 @@ export default function App() {
   const handleTeamSignOut = useCallback(() => {
     void teamRef.current?.signOut();
   }, []);
+
+  const resendVerification = useCallback(async () => {
+    if (verifyBusy) return;
+    setVerifyBusy(true);
+    try {
+      await teamApi.resendVerification();
+      setVerifyNotice('Verification email sent.');
+    } catch (error) {
+      setVerifyNotice(
+        error instanceof Error ? error.message : 'Could not send the email. Try again.',
+      );
+    } finally {
+      setVerifyBusy(false);
+    }
+  }, [verifyBusy]);
 
   const handleChangePassword = useCallback(
     async (currentPassword: string, nextPassword: string) => {
@@ -1056,6 +1082,12 @@ export default function App() {
   );
   const digestCount = digestBadgeCount(digest);
 
+  if (teamServed && pathPage === 'pricing') return <PricingPage />;
+  if (teamServed && pathPage === 'billing') return <BillingPage />;
+  if (teamServed && pathPage === 'owner') return <OwnerConsole />;
+  if (teamServed && pathPage === 'verify') return <VerifyPage />;
+  if (teamServed && pathPage === 'checkout') return <TestCheckoutPage />;
+
   if (teamServed && teamAuthRequired) {
     return <TeamAuthScreen initialMessage={teamAuthMessage} onAuthed={handleTeamAuthed} />;
   }
@@ -1450,8 +1482,41 @@ export default function App() {
           boardId={currentBoardId}
           onOpenNotifications={() => setNotificationsOpen(true)}
           onOpenAdmin={() => setAdminOpen(true)}
+          onOpenBilling={() => window.location.assign('/billing')}
           onSignOut={handleTeamSignOut}
         />
+      ) : null}
+
+      {teamServed &&
+      teamSnap &&
+      teamSnap.server.mode === 'hosted' &&
+      teamSnap.user.emailVerified === false &&
+      !verifyDismissed ? (
+        <div
+          data-testid="verify-banner"
+          className="flex flex-none flex-wrap items-center justify-center gap-x-3 gap-y-1.5 border-b border-[#F0D79A] bg-[#FBF0D2] px-4 py-2 text-center text-xs font-semibold text-[#71500A]"
+        >
+          <span>
+            Verify your email — we sent a link to{' '}
+            <span className="font-bold">{teamSnap.user.email}</span>.
+          </span>
+          {verifyNotice ? <span className="font-bold">{verifyNotice}</span> : null}
+          <button
+            type="button"
+            onClick={() => void resendVerification()}
+            disabled={verifyBusy}
+            className="font-bold underline decoration-[#B07D2B]/60 decoration-2 underline-offset-2 disabled:opacity-50"
+          >
+            {verifyBusy ? 'Sending…' : 'Resend email'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setVerifyDismissed(true)}
+            className="font-bold underline decoration-[#B07D2B]/60 decoration-2 underline-offset-2"
+          >
+            Dismiss
+          </button>
+        </div>
       ) : null}
 
       {storageError ? (

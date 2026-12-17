@@ -4,6 +4,8 @@ Kando is a calm, local-first project workspace. Local mode runs entirely in your
 
 Stage 4 adds an optional **self-hosted team server** in [`server/`](server) for small teams (5 to 15 people) on their own computer, office network or VPS. It is one Go binary with SQLite and serves the same web app. Team mode adds local accounts, server-enforced roles and board visibility, live sync, offline caching, presence, @mention notifications, an admin area, backups and restore, local-to-server migration, and offline-verified license keys. There is no cloud service of ours, no telemetry, and no internet connection is needed.
 
+Stage 5 adds **hosted mode** to the same server (`KANDO_MODE=hosted`): many separate customer workspaces on one server, public hosted sign-up with email verification and a waiting list, the plan table (Free, Pro, Team, Business), a billing layer with Stripe and a built-in test provider, production license-seed handling, an email layer with SMTP or console + outbox, a public pricing page, a Plan & billing page, and an owner console. No hosting, live keys, charges or emails are switched on yet; see [Hosted mode](#hosted-mode).
+
 ## Quick start
 
 ```bash
@@ -62,11 +64,20 @@ go build -o kando .
 | `DATA_DIR` or `--data-dir` | `./kando-data` | Folder for `kando.db`, `uploads/` and `backups/` |
 | `KANDO_WEB_DIR` | unset | Optional folder with a built web app to serve instead of the embedded one |
 | `KANDO_SECURE_COOKIES` | unset | Set to `1` to force `Secure` session cookies behind a TLS proxy that does not send `X-Forwarded-Proto` |
+| `KANDO_MODE` | `selfhosted` | Set to `hosted` to run many customer workspaces with sign-up, billing and the owner console; the default keeps one self-hosted workspace |
+| `KANDO_PRODUCTION` | unset | Set to `1` to refuse to start without a real `KANDO_LICENSE_SEED` |
+| `KANDO_LICENSE_SEED` | unset | Private signing seed for license keys. Required in hosted mode or with `KANDO_PRODUCTION=1`; generate one with `kando seed` |
+| `KANDO_BASE_URL` | unset | Public base URL (for example `https://app.example.com`) used in email and billing links |
+| `KANDO_OPERATOR_EMAILS` | unset | Comma-separated account emails allowed into the owner console (hosted mode needs this; `KANDO_OPERATOR_EMAIL` also works) |
+| `KANDO_BILLING_PROVIDER` | `test` | Billing provider in hosted mode: `test` or `stripe`. Missing Stripe settings fall back to the test provider |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_TEAM` | unset | Stripe settings for live billing; see [Hosted mode](#hosted-mode) |
+| `STRIPE_API_BASE` | unset | Optional Stripe API base URL override (used by tests only) |
+| `KANDO_SMTP_HOST`, `KANDO_SMTP_PORT`, `KANDO_SMTP_USER`, `KANDO_SMTP_PASS`, `KANDO_SMTP_FROM` | unset | SMTP email sender. Without `KANDO_SMTP_HOST`, email is logged to the console and stored in the outbox |
 
 ### Accounts and roles
 
 - The first account on a fresh server becomes the workspace **Admin**. Sign-up is open by default and can be closed in **Admin → Server → Server settings**.
-- Accounts use email and password (hashed with bcrypt). Sessions use an HttpOnly, SameSite=Lax cookie; the cookie is `Secure` when the request came over HTTPS or through a proxy that sends `X-Forwarded-Proto: https`. No email is sent: share temporary passwords or invite links directly.
+- Accounts use email and password (hashed with bcrypt). Sessions use an HttpOnly, SameSite=Lax cookie; the cookie is `Secure` when the request came over HTTPS or through a proxy that sends `X-Forwarded-Proto: https`. In self-hosted mode no email is sent: share temporary passwords or invite links directly. In hosted mode, verification, invite and billing email goes through the email layer (console + outbox by default, SMTP when configured).
 - Sign in at the server URL. From local mode, use **Workspace menu → Connect to server** or **Settings → Team server → Connect to server…**. Invite links look like `https://your-server/invite/<token>`, work once, and expire after 7 days.
 - Roles: **Admin** (full access and the admin area), **Member** (works on boards they can see), **Observer** (read-only everywhere), **Guest** (read-only everywhere, free, does not use a seat).
 - Board visibility and role overrides are enforced on the server for every read and write: `private` boards are hidden from members without a board role, role overrides (observer or guest) make a board read-only, and only a workspace Admin or board Admin can change sharing. Unauthenticated requests get `401`; forbidden requests get `403`.
@@ -90,7 +101,7 @@ go build -o kando .
   cd server
   go run ./cmd/kando-keygen -customer "Acme Studio" -seats 15 -expires 2027-12-31
   ```
-  The command prints one key line. Paste it into **Admin → Server → License key** and save. This stage signs keys with the development seed in `server/internal/licensing/licensing.go`; replace that seed with your own secret before selling licenses and keep the keygen out of customer hands.
+  The command prints one key line. Paste it into **Admin → Server → License key** and save. The keygen reads `KANDO_LICENSE_SEED` when set and refuses the development seed when `KANDO_PRODUCTION=1`. Hosted mode and `KANDO_PRODUCTION=1` refuse to start without a real `KANDO_LICENSE_SEED`; see [Production signing seed](#production-signing-seed). Keep the keygen out of customer hands.
 - **Expiry and downgrades never lock or delete data.** Boards and cards stay readable and exportable; Admins and Guests can always sign in. When the workspace is over its limit, new sign-ups, new invites, new seat accounts and sign-ins for additional non-Admin accounts are blocked with a plain message that explains the limit. Free a seat by deactivating, removing, or changing a member to Guest in **Admin → Members**, or by letting 30 days pass with no sign-in. An expired or invalid key shows a notice in Admin, and the free limit applies again.
 
 ### Backups and restore
@@ -145,22 +156,114 @@ go build -o kando .
     ```
   - Keep `proxy_buffering off` so live events (sync, presence, notifications) arrive immediately.
 
+## Hosted mode
+
+`KANDO_MODE=hosted` turns the same Go server into a hosted service: one server holds many separate customer workspaces, one per team. The default mode (unset or `selfhosted`) keeps one workspace and works exactly as before. No hosting, live Stripe account, card charge or real email is part of this repo; everything runs in test mode without any paid account.
+
+```bash
+cd server
+./kando seed                      # prints a new KANDO_LICENSE_SEED value; save it as a secret
+KANDO_MODE=hosted \
+KANDO_LICENSE_SEED="<value from kando seed>" \
+KANDO_OPERATOR_EMAILS="owner@your-domain.example" \
+KANDO_BASE_URL="https://app.your-domain.example" \
+./kando serve
+```
+
+With no Stripe keys and no SMTP host, hosted mode uses the built-in **test billing provider** and logs email to the console and the outbox. The whole hosted flow then works with zero external accounts.
+
+### Workspace isolation
+
+- Every hosted account belongs to one workspace. Email addresses are unique across the server, and an invite adds the person to the workspace of the invite, never another one.
+- Every API call, sync diff, board read/write, board delete, notification, presence entry, SSE event, Admin call, backup download, backup restore and export is scoped to the caller's workspace. Another workspace's ids answer `404`.
+- Two workspaces cannot read or change each other's boards, members, notifications, exports or backups; the Go test `TestHostedWorkspaceIsolation` and the real-run report prove it.
+- A user can be an Admin of one workspace and a Member of another if they are added to it by invite; each session works in one workspace at a time.
+
+### Sign-up, verification and waiting list
+
+The public landing screen in hosted mode is a **Create a free workspace** form: workspace name, your name, work email and password. The first user of a workspace is its **Admin**.
+
+- Sign-up creates an account, a workspace and a first Admin membership, and sends a `verify_signup` email with a link to `/verify?token=...`. The token is single use and expires after 48 hours. Unverified accounts can sign in and see a banner in the app with **Resend email**.
+- Sign-up mode lives in the owner console: **open** (default), **waitlist** or **closed**. A waitlist sign-up returns `202`, stores the request (name, email, workspace name; the password is hashed and kept until a decision), and sends a `waiting_list_confirmation` email. No account or workspace exists until the owner approves the request.
+- In the owner console the operator can approve a waiting request (creates the workspace, puts the person first as Admin and sends the welcome email), decline it, or send an invite (`waiting_list_invite`). Approved people then sign in normally.
+- **Password reset by email** is not built yet. The hook `POST /api/auth/password-reset` answers `501` with a plain message; the token table and reset hooks are in place for a later stage.
+- Invites in hosted mode are emailed (`invite` template) with a one-time link that expires after 7 days and join the inviter's workspace.
+
+### Plans and entitlements
+
+| Plan | Price | Active users | Notes |
+| --- | --- | --- | --- |
+| Free | $0 forever | 10 | Boards, lists, cards, comments, attachments, checklists, labels. No card needed |
+| Pro | $39 / year | 10 | Everything in Free plus automation rules, templates, reports, dashboard and timeline |
+| Team | $3 / user / month | Unlimited | Everything in Pro plus unlimited active users and priority support. Billed per seat |
+| Business | $6 / user / month | Unlimited | Later option, kept in the plan table as `Available: false`; not on sale yet |
+
+- One entitlement system: the plan table in `server/internal/licensing/licensing.go` and `ComputePlan(...)` set every limit. Active users follow the same 30-day rule as stage 4 (a non-Guest account that signed in or was seen within 30 days).
+- A workspace's effective plan is Free unless it has an active (or past-due grace) paid subscription. Hosted purchases update the workspace entitlement directly on the server; there is no license key to paste.
+- **Downgrades and expired or cancelled subscriptions never lock or delete data.** Boards and cards stay readable and exportable. The plan stops new seats above its limit and new paid features: on Free, adding a new automation rule is blocked with `403` while existing rules stay and can still be edited and run. A past-due subscription keeps its plan as grace with a notice; a cancelled or expired one falls back to Free with a plain notice in the billing page.
+- The public, read-only **pricing page** is at `/pricing` (linked from the sign-in screen). It lists all four plans and notes that paid plans arrive at launch.
+
+### Billing layer
+
+One interface (`server/internal/billing`) with two providers behind it.
+
+- **Built-in test provider** (default when `KANDO_BILLING_PROVIDER` is unset or not `stripe`, or when a Stripe setting is missing): simulates checkout, success, cancel, renewal, failed payment and cancellation through the same endpoints and UI. Checkout opens `/billing/test-checkout?session=...`; the plan, seats and total are shown, and **Pay** or **Cancel** finishes the flow. The billing page then offers **Simulate renewal**, **Simulate failed payment** and **Cancel plan**, which send the same billing events as the Stripe webhook through the shared `handleBillingEvent` pipeline.
+- **Stripe provider**: Stripe Checkout for Pro yearly and Team monthly per seat (`STRIPE_PRICE_PRO`, `STRIPE_PRICE_TEAM`), the customer portal (`POST /api/billing/portal`), cancellation, and the webhook endpoint `POST /api/billing/webhook`. The webhook checks the `Stripe-Signature` HMAC on the raw body before trusting any JSON, rejects bad or missing signatures with `400`, and makes retries safe: each Stripe event id is stored once in `billing_events`, so a repeated delivery is acknowledged and ignored. Unknown workspaces answer `500` so Stripe retries.
+- Billing is configured **only by env vars**: `KANDO_BILLING_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_TEAM`, and optionally `STRIPE_API_BASE` for tests. Keys are never committed, logged or printed; the server only says whether billing is in test mode or live.
+- Events that change a plan: `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`. Each paid or failed invoice is stored in `invoices` and listed on the billing page; emails go to the workspace Admins (`payment_succeeded`, `payment_failed`, `plan_cancelled`).
+- **Switching from test to Stripe:**
+  1. Create the Pro yearly price ($39) and the Team monthly per-seat price ($3) in Stripe, and note their price ids.
+  2. Set env vars on the server: `KANDO_BILLING_PROVIDER=stripe`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_TEAM`, plus `KANDO_BASE_URL` with your public HTTPS URL.
+  3. Add the webhook endpoint in Stripe: `https://<your-host>/api/billing/webhook` with the events listed above, and put its signing secret in `STRIPE_WEBHOOK_SECRET`.
+  4. Enable the customer portal in Stripe.
+  5. Restart the server. The start log and the owner console show `Billing: stripe (test mode: false)`. If any Stripe setting is missing, the server falls back to the test provider and prints which variable is missing instead of taking live payments.
+
+### Production signing seed
+
+- The development seed in `server/internal/licensing/licensing.go` never signs real keys in hosted mode or production. Hosted mode, and any mode with `KANDO_PRODUCTION=1`, **refuses to start** when `KANDO_LICENSE_SEED` is missing, the development seed, or shorter than 32 characters.
+- `./kando seed` prints a new random seed (`kando-seed-...`). Save it as `KANDO_LICENSE_SEED` in your server secrets. Keep it private: anyone with the seed can sign license keys. Changing the seed invalidates keys signed with the old seed, so keep it stable.
+- `go run ./cmd/kando-keygen` and `./kando-keygen` sign keys with `KANDO_LICENSE_SEED` and refuse the development seed when `KANDO_PRODUCTION=1`.
+- Hosted buyers never paste keys: a paid checkout updates the workspace plan directly on the server. Self-hosted buyers still use offline keys; the owner console issues a key (`POST /api/owner/keys`), emails it with the `license_key_delivery` template to the buyer's account, lists it as active and can revoke it. A signed-in buyer account can download its keys from `GET /api/license/keys`.
+- Owner console (`/owner`, operator accounts only) shows the billing provider and test/live state, sign-up mode, all workspaces with plan, seats used and status, the waiting list, license keys, and the email outbox. It never shows passwords, password hashes or secret keys. Operators are set by `KANDO_OPERATOR_EMAILS` (comma-separated, or `KANDO_OPERATOR_EMAIL`); a self-hosted Admin counts as operator when the list is empty; in hosted mode an empty list locks the owner console for everyone.
+
+### Email layer
+
+- One interface (`server/internal/email`) with an SMTP sender configured only by env vars: `KANDO_SMTP_HOST`, `KANDO_SMTP_PORT` (default 587), `KANDO_SMTP_USER`, `KANDO_SMTP_PASS`, `KANDO_SMTP_FROM` (default `Kando <no-reply@localhost>`). STARTTLS is used when the server offers it; port `465` uses implicit TLS.
+- Without `KANDO_SMTP_HOST`, every message is logged to the server console and stored in the `email_outbox` table, which the owner console shows with recipient, template, subject, time and status. Nothing is sent.
+- Every message is stored in the outbox with status `logged` (no SMTP), `sent` or `failed` (with the error); the newest 100 are listed for the operator.
+- Templates: `verify_signup`, `welcome`, `invite`, `payment_succeeded`, `payment_failed`, `plan_cancelled`, `license_key_delivery`, `waiting_list_confirmation`, `waiting_list_invite`, and `password_reset` (kept for the later reset flow).
+- Tests use an in-memory capture sender and never send real email; the real run and screenshots use the console sender.
+
+### Backups per workspace
+
+- In hosted mode backups live in `DATA_DIR/backups/<workspace-id>/backup-YYYY-MM-DD.json`, newest 7 per workspace. The daily writer runs at startup and every 6 hours for each workspace.
+- **Admin → Backups** downloads, runs and restores only the caller's workspace. A backup file from another workspace is refused on restore; the restoring workspace is never changed. Restore still writes a `pre-restore-<timestamp>.json` safety copy and signs the restoring Admin back in.
+- `kando backup --data-dir <dir>` with `KANDO_MODE=hosted` writes one daily backup per workspace and prints each path. `kando restore` restores a whole data folder from a full export as before.
+
+### Hosted screens and HTTPS
+
+- Hosted sign-up screen (landing page), public `/pricing`, workspace **Admin → Plan & billing** (current plan, seats used, upgrade/downgrade, invoices, **Manage billing**), and the operator `/owner` console. In hosted mode the self-hosted **Server** tab in Admin is hidden; sign-up mode lives in the owner console.
+- Hosted mode is meant to run behind an **HTTPS** reverse proxy: Stripe needs a public HTTPS webhook, cookies are `Secure` over HTTPS, and email links use `KANDO_BASE_URL` (set it to your public `https://` URL). The Caddy and nginx examples above work unchanged; keep `proxy_buffering off` for live events.
+- The real run report is in [`STAGE5-REAL-RUN.md`](STAGE5-REAL-RUN.md): `node scripts/hosted-real-run.mjs` starts the server in hosted mode with the test provider, signs up separate teams, upgrades one to Team, checks limits and isolation through the API and clicks through the UI.
+
 ## Tests and checks
 
 ```bash
 npm run typecheck   # TypeScript, no emit
 npm test            # Vitest: state logic, feature helpers, stage 2 modules, Trello import, team helpers, IndexedDB persistence (11 files, 189 tests)
 npm run test:e2e    # Playwright: 30 end-to-end browser flows (starts Vite and the Go server)
-cd server && go test ./...   # Go tests: auth, permissions, sync, seats, licensing, backups, SSE
+cd server && go test ./...   # Go tests: auth, permissions, sync, seats, licensing, backups, SSE, hosted isolation, sign-up, billing, owner console
+node scripts/hosted-real-run.mjs  # Hosted real run: test billing + API checks + browser click-through (needs server/kando and dist/)
 ```
 
 - Vitest covers board/list/card operations, moving and reordering, checklists, comments and reactions, labels, members, due dates, filters, view helpers, archive/restore, duplicate/move, undo/redo history, Markdown sanitising, CSV export, digest selection, backup import/merge, v1–v3 → v4 migration, cross-tab sync helpers, and IndexedDB save/load. `src/lib/pro.test.ts` adds local-pro logic: workspace migration and isolation, board permissions and read-only roles, collections, custom fields, templates, recurrence dates, dependency rules and cycle prevention, subtask progress, votes and watch, time totals, sort logic, saved filters, search fields, My Cards grouping, and board activity. Stage 2 tests cover the automation engine (trigger matching, conditions, actions, loop caps, due-reached and scheduled checks, templates, import/export validation), dashboard aggregation, timeline placement and date scaling, reports (weekly trends, cycle time, lead time, burndown, CSV, empty states), card history versions and restore, workspace activity filtering, and completion tracking. `src/lib/trelloImport.test.ts` uses a realistic fixture (`src/lib/trelloFixture.json`) with lists, cards, labels, checklists, comments, link and uploaded attachments, due and start dates, covers, members, and closed items to test parsing, plain errors, preview counts, Markdown conversion, colour mapping, option toggles, name conflicts, progress on a 520-card board, workspace integration, and version 4 → 5 and Trello marker migration.
 - Playwright needs Chromium: `npx playwright install chromium`. The config starts the dev server automatically on port `5173` if it is not already running.
 - End-to-end flows cover the original board/card/drag/edit/reload path and home actions, templates, Board/List/Calendar views, filters, covers, attachments, members, archive/restore, undo/redo, command palette, quick capture, inbox digest, appearance, board settings, JSON backup export/import, CSV export, cross-tab sync, and 390/768 responsive layouts. `e2e/pro.spec.ts` adds eight local-pro flows: workspace switch, create, collections, recent boards and My Cards jump; custom field add, set, filter and delete; template save/use and recurring copy; blocking badges, move warning and `#` link picker; subtask progress, timer and overtime; bulk move/archive with undo and saved filters; board info, activity, list WIP, description, sort and collapse; and read-only Observer enforcement. `e2e/localPro2.spec.ts` adds nine stage 2 flows: create a rule and fire it on a move; add a template rule with undo and redo and fire it on assignment; dashboard stats, charts and activity; timeline bars, due-only markers, links, undated cards and zoom; reports range change, board filter, overdue jump, CSV export and print; card history view, edit snapshot and restore with undo; workspace activity filters and card jump; command palette entries for the new views; and phone/tablet layout for the new views. `e2e/trelloImport.spec.ts` adds five Trello import flows with `e2e/fixtures/trello-sample.json`: preview, import, board data, card details and marker; undo removes the new board; plain errors for invalid JSON, non-Trello JSON and empty files; board menu entry, command palette entry and name conflict suffix; and phone layout for the preview and imported board.
 - `npm run test:e2e` starts two servers: the Vite dev server on port `5173` and the real Go server on port `8080` with a fresh temp data folder (`/tmp/kando-e2e-data`), the built web app and the embedded binary. It needs the Go toolchain, builds `dist/`, runs `npm run sync:web`, and runs `go build` in `server/` before the tests start. `e2e/team.spec.ts` covers two browser contexts against the Go server: first-account Admin set-up, creating a member in the admin area, a shared board, presence (“2 people viewing this board”), a card added by one person appearing for the other without a reload, a comment that @mentions the Admin, the unread badge, the notification inbox and mark as read, with no console errors.
-- Go tests (`cd server && go test ./...`) cover unauthenticated `401` and forbidden `403` matrices, signup/login/logout, password change, cookies, role and board visibility enforcement including private boards and role overrides, sharing escalation, last-write-wins sync with `stale` and `previousUpdatedBy`, comment and activity author stamps, mention notifications and unread counts, seat counting (Guests free, 30-day active window), the free limit of 10, license key verification, expiry and over-limit behavior (data stays readable, Admin and Guest sign-in still works), admin member and invite flows, backup export/restore and daily retention of 7, SSE presence expiry, live board and notification events, and the team flag injected into the static web app.
+- Go tests (`cd server && go test ./...`) cover unauthenticated `401` and forbidden `403` matrices, signup/login/logout, password change, cookies, role and board visibility enforcement including private boards and role overrides, sharing escalation, last-write-wins sync with `stale` and `previousUpdatedBy`, comment and activity author stamps, mention notifications and unread counts, seat counting (Guests free, 30-day active window), the free limit of 10, license key verification, expiry and over-limit behavior (data stays readable, Admin and Guest sign-in still works), admin member and invite flows, backup export/restore and daily retention of 7, SSE presence expiry, live board and notification events, and the team flag injected into the static web app. `internal/server/hosted_test.go` adds stage 5 coverage: the exact plan table, two-workspace isolation (boards, members, notifications, exports, backups), hosted sign-up with verification tokens and resend, open/waitlist/closed modes and waitlist approve/decline/invite, Free limit and Team upgrades, downgrade and cancellation behavior (no data lost, new seats and new automation rules blocked), the test billing provider, Stripe provider HTTP flow against a fake Stripe server, webhook signature checks and idempotency, fallback to the test provider when Stripe keys are missing, owner console access control, owner license key issue/revoke and buyer download, and production seed handling (hosted mode and `KANDO_PRODUCTION=1` refuse to start without a real seed; the generator never signs with the dev seed).
+- `scripts/hosted-real-run.mjs` is the stage 5 real run: it starts `server/kando` in hosted mode on port `18082` with the test billing provider, the console email sender and a temp data folder, checks health, the plan table, two-team sign-up and isolation, Free limits, a Team upgrade with an idempotent double click, renewal, failed payment and cancellation, the owner console, waitlist and license keys, then clicks through verification, pricing at 1440 and 390, hosted sign-up, test checkout, plan changes and waitlist approval in a real browser. It needs `server/kando` built, `dist/` built, and Playwright Chromium with its system libraries (`LD_LIBRARY_PATH` on minimal Linux). The captured result is in [`STAGE5-REAL-RUN.md`](STAGE5-REAL-RUN.md).
 - Offline reload and the manifest/icons were verified against `npm run preview` with the browser set offline after the first load. The same offline check imports a Trello export while offline.
-- `npm run screenshots` also needs `server/kando` built (it starts the Go server on port `18080` for the team screenshots) and `dist/` built (it serves the app from `dist`).
+- `npm run screenshots` also needs `server/kando` built (it starts the Go server on port `18080` for the team screenshots and on port `18081` in hosted mode for the hosted screenshots) and `dist/` built (it serves the app from `dist`).
 
 ## Screenshots
 
@@ -242,6 +345,14 @@ Real captures from the running app are in [`screenshots/`](screenshots):
 | `team-presence-390.png` | Presence and team bar on a phone-width board |
 | `team-notifications-1440.png` | Notification inbox with an unread @mention, unread badge and mark as read |
 | `team-notifications-390.png` | Notification inbox at 390 wide |
+| `hosted-signup-1440.png` | Hosted sign-up screen with workspace name at 1440 wide |
+| `hosted-signup-390.png` | Hosted sign-up screen at 390 wide |
+| `pricing-1440.png` | Public read-only pricing page with Free, Pro, Team and Business at 1440 wide |
+| `pricing-390.png` | Pricing page at 390 wide |
+| `hosted-billing-1440.png` | Plan & billing page for a Team workspace: current plan, seats, invoices, test billing actions |
+| `hosted-billing-390.png` | Plan & billing page at 390 wide |
+| `owner-console-1440.png` | Owner console: workspaces, plans, seats, status, waiting list, keys, outbox |
+| `owner-console-390.png` | Owner console at 390 wide |
 
 Regenerate them with a server running:
 
@@ -385,7 +496,7 @@ Kando has two modes. **Local mode** is the default in dev, preview and static bu
 ### Team mode limits
 
 - **Accounts and sessions:** email plus password (bcrypt), no email sending, so there is no password reset by email; an Admin can create a new account or reset a password by creating a fresh account. Sessions use HttpOnly, SameSite=Lax cookies (Secure on HTTPS or through a proxy sending `X-Forwarded-Proto: https`). Invite links are one-time and expire after 7 days. The first account on a fresh server is the workspace Admin, and the workspace needs at least one active Admin.
-- **One workspace per server:** the server stores one team workspace; its members come from server memberships. Server-side workspaces are not created in the admin area.
+- **One workspace per server (self-hosted mode):** self-hosted mode stores one team workspace; its members come from server memberships. `KANDO_MODE=hosted` stores many separate workspaces on one server; see [Hosted mode](#hosted-mode).
 - **Active users and seats:** active means a non-Guest account that signed in (or was seen) within the last 30 days. Free servers allow 10 active users. Over the limit, boards stay readable and exportable; Admins, Guests and existing active users can still sign in; new signups, invites, seat accounts and additional non-Admin sign-ins are blocked with a plain message until an Admin frees a seat or adds a license key.
 - **License keys:** signed with Ed25519 and checked offline; expiry date is valid through the end of that day UTC. An expired, invalid or removed key falls back to the free limit of 10 without locking or deleting data. Keys are generated by `server/cmd/kando-keygen`; the development signing seed is in `server/internal/licensing/licensing.go` and must be replaced before selling licenses.
 - **Sync and conflicts:** last write wins per board (newest save wins; both sides see an “Updated by X.” toast and refresh). The server stamps new comments and activity entries with the real author name and server time. Board diffs are pushed within about 120 ms; live events use Server-Sent Events with a 6-second poll fallback. When an event stream is unavailable the poll catches up.
@@ -395,7 +506,7 @@ Kando has two modes. **Local mode** is the default in dev, preview and static bu
 - **Attachments:** attachments and covers stay inside the board JSON as data URLs (as in local mode), so they sync and back up with the board. Each file is capped at 10 MB in the UI; the server keeps uploads under `DATA_DIR/uploads/`.
 - **Backups:** full JSON export including password hashes, stored in `DATA_DIR/backups/` (newest 7). Download backups are sensitive; store them safely. Restore clears sessions and signs the restoring Admin back in; a `pre-restore-<timestamp>.json` safety copy is written first. The CLI `kando backup` / `kando restore` work with the server stopped.
 - **Shared-machine TLS:** on a LAN, plain HTTP on port 8080 is supported. On the public internet, put the server behind an HTTPS reverse proxy as shown above.
-- **No payment system yet:** license keys are created with the repo tool and entered by the Admin; buying and issuing keys is the next stage.
+- **Self-hosted billing:** license keys are created with the keygen or issued from the owner console and entered by the Admin (or downloaded by the buyer). Online checkout on a hosted server is described in [Hosted mode](#hosted-mode).
 
 ## Roadmap
 
@@ -406,8 +517,9 @@ Kando has two modes. **Local mode** is the default in dev, preview and static bu
 | Stage 3 — Local pro, part 2 | Done | Per-board automation, dashboard, timeline, workspace reports, card history, workspace activity |
 | Trello import | Done | JSON board export preview, import options, progress, undo, link attachments, Trello marker |
 | Stage 4 — Team server | Done | Go + SQLite server, local accounts and roles, team sync, presence, @mentions, admin area, backups, licensing, local-to-server migration |
+| Stage 5 — Hosted sign-up and billing prep | Done | Hosted mode with many workspaces, sign-up with verification and waiting list, plans and entitlements, Stripe + test billing provider, production seed, email layer + outbox, pricing/billing/owner screens, docs, screenshots, real run |
 
-Local mode (everything above except the server) still works with no server. Team mode runs on the self-hosted Go server in `server/` and adds accounts, server-enforced roles, live sync, presence, mentions, the admin area, backups and license keys. A payment system is not built yet.
+Local mode (everything above except the server) still works with no server. Team mode runs on the self-hosted Go server in `server/` and adds accounts, server-enforced roles, live sync, presence, mentions, the admin area, backups and license keys. Hosted mode (`KANDO_MODE=hosted`) runs many customer workspaces on the same server with hosted sign-up, plans, billing (test provider by default, Stripe by env vars) and an owner console. Live payments, real email and real hosting are switched on later by the owner.
 
 ## Tech stack
 
@@ -472,8 +584,15 @@ src/
     labels.ts             Label palette and styles
     date.ts               Due-date and timestamp formatting
     offline.ts            Service worker registration and shell caching
-    team.ts               Team API client, team IndexedDB cache, SSE/polling sync, presence, notifications
+    team.ts               Team API client, team IndexedDB cache, SSE/polling sync, presence, notifications, hosted helpers
     team.test.ts          Team helper tests (server URL, roles, read-only rules)
+  components/
+    TeamAuthScreen.tsx    Self-hosted sign-in/create and hosted sign-up with workspace name, waitlist and closed modes
+    PricingPage.tsx       Public read-only pricing page (/pricing)
+    BillingPage.tsx       Plan & billing page (/billing) with BillingPanel
+    TestCheckoutPage.tsx  Built-in test provider checkout page (/billing/test-checkout)
+    VerifyPage.tsx        Email verification page (/verify)
+    OwnerConsole.tsx      Operator console (/owner): workspaces, sign-up mode, waiting list, keys, outbox
   index.css               Theme tokens, dark mode, compact density, Markdown styles
 public/
   sw.js                   Offline shell service worker (never caches /api)
@@ -481,15 +600,18 @@ public/
   icons/                  App icons (192, 512, maskable 512)
   favicon.svg             Kando mark
 server/
-  main.go                 CLI: serve, backup, restore, version; embeds server/web
+  main.go                 CLI: serve, backup, restore, seed, version; embeds server/web
   go.mod, go.sum          Go module (modernc.org/sqlite, golang.org/x/crypto)
   web/                    Built web app copied from dist/ for embedding (npm run sync:web)
   cmd/kando-keygen/       Offline license key generator tool
   internal/auth/          Password hashing, validation, ids
-  internal/licensing/     Entitlements, active-user rules, Ed25519 license keys
-  internal/store/         SQLite schema, sessions, boards, memberships, backups
-  internal/server/        HTTP handlers, permissions, sync, mentions, SSE hub, admin, static web
+  internal/licensing/     Plans, entitlements, active-user rules, seed handling, Ed25519 license keys
+  internal/billing/       Billing interface, Stripe provider (Checkout, portal, webhook) and built-in test provider
+  internal/email/         Email interface, SMTP sender, console sender, templates and outbox
+  internal/store/         SQLite schema, sessions, boards, memberships, workspaces, backups, verification/waitlist, plans, invoices, keys, outbox
+  internal/server/        HTTP handlers, permissions, sync, mentions, SSE hub, admin, hosted sign-up/billing/owner, static web
   internal/server/server_test.go  Go tests for auth, permissions, sync, seats, licensing, backups, SSE
+  internal/server/hosted_test.go  Go tests for hosted isolation, sign-up/waitlist, plans, billing/webhooks, owner console, seeds
 e2e/
   kando.spec.ts           Core Playwright flows
   features.spec.ts        Feature, sync and responsive Playwright flows
@@ -500,10 +622,11 @@ e2e/
   fixtures/
     trello-sample.json    Small Trello export fixture for browser tests and screenshots
 scripts/
-  capture-screenshots.mjs Screenshot capture script (starts the Go server for team shots)
+  capture-screenshots.mjs Screenshot capture script (starts the Go server for team and hosted shots)
+  hosted-real-run.mjs     Hosted real run: test billing, API checks and browser click-through
   sync-server-web.mjs     Copies dist/ into server/web for the embedded web app
   generate-icons.mjs      App icon generator
 screenshots/              Captured app screenshots
 ```
 
-See [PRODUCT.md](PRODUCT.md) for features, design choices, and limits.
+See [PRODUCT.md](PRODUCT.md) for features, design choices, and limits, and [STAGE5-REAL-RUN.md](STAGE5-REAL-RUN.md) for the hosted real run report.

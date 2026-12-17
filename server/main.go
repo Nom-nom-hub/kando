@@ -1,5 +1,7 @@
-// Command kando is the Kando team server: a self-hosted Go + SQLite server
-// that serves the Kando web app and syncs boards for a small team.
+// Command kando is the Kando team server: a Go + SQLite server that serves the
+// Kando web app and syncs boards for a team. In the default self-hosted mode
+// it runs one workspace; with KANDO_MODE=hosted it runs many customer
+// workspaces with hosted sign-up and billing.
 package main
 
 import (
@@ -15,9 +17,11 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
+	"kando/internal/licensing"
 	"kando/internal/server"
 	"kando/internal/store"
 )
@@ -46,13 +50,26 @@ Usage:
   kando serve [--port 8080] [--data-dir ./kando-data]
   kando backup [--data-dir ./kando-data]
   kando restore [--data-dir ./kando-data] <backup-file.json>
+  kando seed
   kando version
 
-Environment:
+Environment (self-hosted default):
   PORT          Port to listen on (default 8080)
   DATA_DIR      Data folder for kando.db and backups (default ./kando-data)
   KANDO_WEB_DIR Optional folder with a built web app to serve instead of the embedded one
-  KANDO_SECURE_COOKIES Set to 1 to force Secure cookies when TLS ends at a proxy that does not set X-Forwarded-Proto`)
+  KANDO_SECURE_COOKIES Set to 1 to force Secure cookies when TLS ends at a proxy that does not set X-Forwarded-Proto
+  KANDO_LICENSE_SEED   Signing seed for license keys (required in hosted mode or with KANDO_PRODUCTION=1)
+
+Hosted mode (KANDO_MODE=hosted):
+  KANDO_MODE=hosted        Run many separate customer workspaces on one server
+  KANDO_BASE_URL           Public base URL used in email links (for example https://app.example.com)
+  KANDO_OPERATOR_EMAILS    Comma-separated operator emails allowed into the owner console
+  KANDO_PRODUCTION=1       Refuse to start without a real KANDO_LICENSE_SEED
+  KANDO_BILLING_PROVIDER   test (default) or stripe
+  STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_PRO, STRIPE_PRICE_TEAM
+                           Stripe settings. Missing keys fall back to the built-in test provider.
+  KANDO_SMTP_HOST, KANDO_SMTP_PORT, KANDO_SMTP_USER, KANDO_SMTP_PASS, KANDO_SMTP_FROM
+                           SMTP sender. Without a host, email is logged to the console and the outbox.`)
 }
 
 func run(args []string) int {
@@ -67,6 +84,8 @@ func run(args []string) int {
 		return runBackup(args[1:])
 	case "restore":
 		return runRestore(args[1:])
+	case "seed":
+		return runSeed()
 	case "version", "--version", "-v":
 		fmt.Println("Kando team server " + Version)
 		return 0
@@ -78,6 +97,19 @@ func run(args []string) int {
 		usage()
 		return 2
 	}
+}
+
+// runSeed prints a new random KANDO_LICENSE_SEED value. It never writes the
+// seed into the project folder.
+func runSeed() int {
+	seed, err := licensing.GenerateSeed()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Could not generate a seed:", err)
+		return 1
+	}
+	fmt.Println(seed)
+	fmt.Fprintln(os.Stderr, "Save this as KANDO_LICENSE_SEED in your server secrets. Keep it private: anyone with this seed can sign license keys.")
+	return 0
 }
 
 func runServe(args []string) int {
@@ -125,14 +157,39 @@ func runServe(args []string) int {
 	if webDir != "" {
 		webMode = "folder " + webDir
 	}
-	log.Printf("Kando team server %s", Version)
+	mode := srv.Mode()
+	log.Printf("Kando team server %s (%s mode)", Version, mode)
 	log.Printf("  Local:   http://localhost:%s", *port)
 	for _, ip := range lanIPs() {
 		log.Printf("  Network: http://%s:%s", ip, *port)
 	}
 	log.Printf("  Data:    %s", absData)
 	log.Printf("  Web:     %s", webMode)
-	log.Printf("  Backups: %s", filepath.Join(absData, "backups"))
+	if mode == server.ModeHosted {
+		provider := srv.BillingProvider()
+		billingName := "test"
+		if provider != nil {
+			billingName = provider.Name()
+		}
+		log.Printf("  Billing: %s (test mode: %v)", billingName, provider != nil && provider.TestMode())
+		mailerName := os.Getenv("KANDO_SMTP_HOST")
+		if strings.TrimSpace(mailerName) == "" {
+			log.Printf("  Email:   console + outbox (SMTP not configured)")
+		} else {
+			log.Printf("  Email:   SMTP host %s", strings.TrimSpace(mailerName))
+		}
+		if licensing.UsingDevSeed() {
+			log.Printf("  Seed:    NOT configured")
+		} else {
+			log.Printf("  Seed:    configured from KANDO_LICENSE_SEED")
+		}
+		log.Printf("  Backups: %s/<workspace-id>/", filepath.Join(absData, "backups"))
+	} else {
+		log.Printf("  Backups: %s", filepath.Join(absData, "backups"))
+	}
+	if note := srv.BillingNote(); note != "" {
+		log.Printf("  Note:    %s", note)
+	}
 
 	go func() {
 		<-ctx.Done()
@@ -161,7 +218,24 @@ func runBackup(args []string) int {
 		return 1
 	}
 	defer st.Close()
-	path, err := st.WriteDailyBackup(context.Background(), time.Now())
+	now := time.Now()
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("KANDO_MODE")), "hosted") {
+		spaces, err := st.ListWorkspaces(context.Background())
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Backup failed:", err)
+			return 1
+		}
+		for _, ws := range spaces {
+			path, err := st.WriteWorkspaceDailyBackup(context.Background(), ws.ID, now)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "Backup failed:", err)
+				return 1
+			}
+			fmt.Println("Backup is ready: " + path)
+		}
+		return 0
+	}
+	path, err := st.WriteDailyBackup(context.Background(), now)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Backup failed:", err)
 		return 1

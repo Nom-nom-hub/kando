@@ -1,4 +1,4 @@
-import { Bell, LogOut, ShieldCheck } from 'lucide-react';
+import { Bell, CreditCard, LogOut, ShieldCheck } from 'lucide-react';
 import type { TeamPresenceUser, TeamSnapshot } from '../lib/team';
 import { roleLabel } from '../lib/team';
 
@@ -7,6 +7,7 @@ interface TeamBarProps {
   boardId: string | null;
   onOpenNotifications: () => void;
   onOpenAdmin: () => void;
+  onOpenBilling?: () => void;
   onSignOut: () => void;
 }
 
@@ -41,6 +42,7 @@ export function TeamBar({
   boardId,
   onOpenNotifications,
   onOpenAdmin,
+  onOpenBilling,
   onSignOut,
 }: TeamBarProps) {
   const { online, status, server, user, role, presence, unread } = snapshot;
@@ -143,6 +145,25 @@ export function TeamBar({
               </span>
             ) : null}
           </button>
+          {server.mode === 'hosted' && onOpenBilling ? (
+            <button
+              type="button"
+              onClick={onOpenBilling}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-ink/10 bg-surface px-2.5 text-[11.5px] font-bold text-ink transition hover:bg-paper"
+            >
+              <CreditCard size={14} aria-hidden="true" />
+              Plan
+            </button>
+          ) : null}
+          {user.operator ? (
+            <a
+              href="/owner"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-ink/10 bg-surface px-2.5 text-[11.5px] font-bold text-ink no-underline transition hover:bg-paper"
+            >
+              <ShieldCheck size={14} aria-hidden="true" />
+              Owner
+            </a>
+          ) : null}
           {role === 'Admin' ? (
             <button
               type="button"

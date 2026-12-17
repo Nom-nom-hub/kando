@@ -26,18 +26,20 @@ import {
 } from '../lib/team';
 import { formatBytes, formatTimestamp } from '../lib/date';
 import { Modal } from './Modal';
+import { BillingPanel } from './BillingPanel';
 
 interface AdminDialogProps {
   session: TeamSession;
   onClose: () => void;
 }
 
-type AdminTab = 'members' | 'invites' | 'server' | 'backups';
+type AdminTab = 'members' | 'invites' | 'billing' | 'server' | 'backups';
 
 const ROLES: WorkspaceRole[] = ['Admin', 'Member', 'Observer', 'Guest'];
 const TABS: Array<{ id: AdminTab; label: string }> = [
   { id: 'members', label: 'Members' },
   { id: 'invites', label: 'Invites' },
+  { id: 'billing', label: 'Plan & billing' },
   { id: 'server', label: 'Server' },
   { id: 'backups', label: 'Backups' },
 ];
@@ -207,7 +209,9 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
       setNewEmail('');
       setNewPassword('');
       setNewRole('Member');
-      return `Account created for ${res.member.email}. Share the password with them directly — this server sends no email.`;
+      return overview?.hosted
+        ? `Account created for ${res.member.email}. A welcome email was sent; share the temporary password with them directly.`
+        : `Account created for ${res.member.email}. Share the password with them directly — this server sends no email.`;
     });
   };
 
@@ -246,7 +250,9 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
       setCreatedInvite(res.invite);
       setInviteEmail('');
       setInviteRole('Member');
-      return 'Invite link created. It works once and expires in 7 days.';
+      return overview?.hosted && res.invite.email
+        ? `Invite link created and emailed to ${res.invite.email}. It works once and expires in 7 days.`
+        : 'Invite link created. It works once and expires in 7 days.';
     });
   };
 
@@ -386,7 +392,9 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
                 id="admin-title"
                 className="font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink"
               >
-                {overview?.settings.serverName || 'Admin'}
+                {overview?.hosted
+                  ? overview.workspace?.name || overview.settings.workspaceName || 'Workspace'
+                  : overview?.settings.serverName || 'Admin'}
               </h2>
             </div>
           </div>
@@ -405,7 +413,7 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
           aria-label="Admin sections"
           className="kando-scroll mt-3 flex flex-none gap-1 overflow-x-auto border-b border-line px-5 sm:px-7"
         >
-          {TABS.map((item) => {
+          {(overview?.hosted ? TABS.filter((item) => item.id !== 'server') : TABS).map((item) => {
             const selected = tab === item.id;
             return (
               <button
@@ -484,46 +492,66 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
                         <p className="mt-1 font-display text-[32px] font-semibold leading-none tracking-[-0.02em] text-ink">
                           {overview.entitlements.activeUsers}{' '}
                           <span className="text-[18px] font-medium text-muted">
-                            of {overview.entitlements.limit}
+                            of{' '}
+                            {overview.entitlements.limit === 0 ? 'unlimited' : overview.entitlements.limit}
                           </span>
                         </p>
                       </div>
                       <span className="rounded-full border border-line bg-surface px-3 py-1 text-[11.5px] font-bold text-ink-soft">
-                        {overview.entitlements.licensed
-                          ? `Licensed · ${overview.entitlements.customer}`
-                          : 'Free self-hosted plan'}
+                        {overview.hosted
+                          ? `${overview.entitlements.planName || 'Free'} plan`
+                          : overview.entitlements.licensed
+                            ? `Licensed · ${overview.entitlements.customer}`
+                            : 'Free self-hosted plan'}
                       </span>
                     </div>
-                    <div className="mt-3 h-2 overflow-hidden rounded-full bg-canvas" aria-hidden="true">
-                      <div
-                        className={`h-full rounded-full ${
-                          overview.entitlements.overLimit ? 'bg-ember-strong' : 'bg-fern'
-                        }`}
-                        style={{
-                          width: `${Math.min(
-                            100,
-                            Math.round(
-                              (overview.entitlements.activeUsers /
-                                Math.max(1, overview.entitlements.limit)) *
-                                100,
-                            ),
-                          )}%`,
-                        }}
-                      />
-                    </div>
+                    {overview.entitlements.limit > 0 ? (
+                      <div className="mt-3 h-2 overflow-hidden rounded-full bg-canvas" aria-hidden="true">
+                        <div
+                          className={`h-full rounded-full ${
+                            overview.entitlements.overLimit ? 'bg-ember-strong' : 'bg-fern'
+                          }`}
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round(
+                                (overview.entitlements.activeUsers /
+                                  Math.max(1, overview.entitlements.limit)) *
+                                  100,
+                              ),
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    ) : null}
                     <p className="mt-2.5 text-xs leading-relaxed text-muted">
-                      Free self-hosted Kando allows up to {overview.entitlements.freeLimit} active
-                      users. Active means a non-Guest member who signed in within the last{' '}
+                      {overview.hosted
+                        ? `${overview.entitlements.planName || 'Free'} sets the active-user limit for this workspace. `
+                        : `Free self-hosted Kando allows up to ${overview.entitlements.freeLimit} active users. `}
+                      Active means a non-Guest member who signed in within the last{' '}
                       {overview.entitlements.activeWindowDays} days. Guests are free and always
                       read-only.
-                      {overview.entitlements.licensed
-                        ? ` License: ${overview.entitlements.customer} · ${overview.entitlements.limit} seats${
-                            overview.entitlements.expires
-                              ? ` · valid through ${overview.entitlements.expires}`
-                              : ' · no expiry'
-                          }.`
-                        : ''}
+                      {overview.hosted
+                        ? overview.entitlements.planStatus === 'past_due'
+                          ? ' The last payment did not go through; update billing to keep paid features.'
+                          : ''
+                        : overview.entitlements.licensed
+                          ? ` License: ${overview.entitlements.customer} · ${overview.entitlements.limit} seats${
+                              overview.entitlements.expires
+                                ? ` · valid through ${overview.entitlements.expires}`
+                                : ' · no expiry'
+                            }.`
+                          : ''}
                     </p>
+                    {overview.hosted ? (
+                      <button
+                        type="button"
+                        onClick={() => switchTab('billing')}
+                        className={`${BTN_SECONDARY} mt-3`}
+                      >
+                        Open Plan &amp; billing
+                      </button>
+                    ) : null}
                     {overview.entitlements.notice ? (
                       <p
                         role="status"
@@ -781,6 +809,9 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
                     <p className="mt-1 text-xs leading-relaxed text-muted">
                       Share the link with one person. It creates their account, works once, and
                       expires after 7 days. Sign-up open or closed does not affect invite links.
+                      {overview.hosted
+                        ? ' If you enter an email address, Kando sends the invite email for you.'
+                        : ''}
                     </p>
                     <div className="mt-3 grid gap-2.5 sm:grid-cols-[1.4fr_0.8fr_auto] sm:items-end">
                       <label className="block">
@@ -1048,6 +1079,15 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
                     </p>
                   </div>
                 </div>
+              ) : null}
+
+              {/* ------------------------------ Plan & billing ------------------------------ */}
+              {tab === 'billing' ? (
+                <BillingPanel
+                  canManage
+                  embedded
+                  onChanged={() => session.reloadFromServer()}
+                />
               ) : null}
 
               {/* ------------------------------ Backups ------------------------------ */}

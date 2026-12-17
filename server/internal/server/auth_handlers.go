@@ -1,25 +1,46 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"kando/internal/auth"
 	"kando/internal/store"
 )
 
+// WorkspaceRef is the small workspace summary returned with auth responses.
+type WorkspaceRef struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type authResponse struct {
-	Authenticated bool       `json:"authenticated"`
-	User          UserView   `json:"user"`
-	Role          string     `json:"role"`
-	Server        ServerInfo `json:"server"`
+	Authenticated    bool          `json:"authenticated"`
+	User             UserView      `json:"user"`
+	Role             string        `json:"role"`
+	Server           ServerInfo    `json:"server"`
+	Workspace        *WorkspaceRef `json:"workspace,omitempty"`
+	VerificationSent bool          `json:"verificationSent,omitempty"`
+	Waitlisted       bool          `json:"waitlisted,omitempty"`
+	Message          string        `json:"message,omitempty"`
 }
 
 type signupRequest struct {
-	Email       string `json:"email"`
-	DisplayName string `json:"displayName"`
-	Password    string `json:"password"`
+	Email         string `json:"email"`
+	DisplayName   string `json:"displayName"`
+	Password      string `json:"password"`
+	WorkspaceName string `json:"workspaceName"`
+}
+
+func (s *Server) workspaceRef(ctx context.Context, workspaceID string) *WorkspaceRef {
+	ws, err := s.loadWorkspace(ctx, workspaceID)
+	if err != nil {
+		return &WorkspaceRef{ID: workspaceID}
+	}
+	return &WorkspaceRef{ID: workspaceID, Name: ws.Name}
 }
 
 func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
@@ -42,6 +63,10 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if s.IsHosted() {
+		s.hostedSignup(w, r, email, name, req.Password, req.WorkspaceName)
+		return
+	}
 	count, err := s.store.CountUsers(ctx)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not check accounts.")
@@ -53,7 +78,7 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusForbidden, "Sign-up is closed on this server. Ask an Admin for an invite link.")
 			return
 		}
-		if ok, limitMsg := s.canCreateSeatUser(ctx, "Member"); !ok {
+		if ok, limitMsg := s.canCreateSeatUser(ctx, WorkspaceID, "Member"); !ok {
 			writeErr(w, http.StatusForbidden, limitMsg)
 			return
 		}
@@ -114,9 +139,10 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusCreated, authResponse{
 		Authenticated: true,
-		User:          userView(user),
+		User:          s.viewUser(user),
 		Role:          role,
 		Server:        s.serverInfo(ctx),
+		Workspace:     s.workspaceRef(ctx, WorkspaceID),
 	})
 }
 
@@ -141,12 +167,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "This account is deactivated. Ask an Admin to turn it back on.")
 		return
 	}
-	m, err := s.store.GetMembership(ctx, WorkspaceID, user.ID)
+	m, err := s.membershipFor(ctx, user)
 	if err != nil {
-		writeErr(w, http.StatusForbidden, "Your account is not part of this workspace.")
+		writeErr(w, http.StatusForbidden, "Your account is not part of a workspace on this server.")
 		return
 	}
-	if ok, msg := s.canUserBecomeActive(ctx, user, m.Role); !ok {
+	if ok, msg := s.canUserBecomeActive(ctx, m.WorkspaceID, user, m.Role); !ok {
 		writeErr(w, http.StatusForbidden, msg)
 		return
 	}
@@ -162,9 +188,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, authResponse{
 		Authenticated: true,
-		User:          userView(user),
+		User:          s.viewUser(user),
 		Role:          m.Role,
 		Server:        s.serverInfo(ctx),
+		Workspace:     s.workspaceRef(ctx, m.WorkspaceID),
 	})
 }
 
@@ -221,6 +248,10 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	m, ok := s.requireMembership(w, r, user)
+	if !ok {
+		return
+	}
 	var req updateMeRequest
 	if !readJSON(w, r, &req) {
 		return
@@ -235,8 +266,14 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user.DisplayName = name
-	s.hub.Broadcast(WorkspaceID, Event{Type: "reload", Data: map[string]string{"reason": "member-updated"}}, nil)
-	writeJSON(w, http.StatusOK, map[string]any{"user": userView(user)})
+	s.hub.Broadcast(m.WorkspaceID, Event{Type: "reload", Data: map[string]string{"reason": "member-updated"}}, nil)
+	writeJSON(w, http.StatusOK, map[string]any{"user": s.viewUser(user)})
+}
+
+// handlePasswordResetHook is the hook for a later password-reset-by-email
+// flow. Tokens and the email template exist; the flow is not switched on.
+func (s *Server) handlePasswordResetHook(w http.ResponseWriter, r *http.Request) {
+	writeErr(w, http.StatusNotImplemented, "Password reset by email is not switched on yet. Ask a workspace Admin to help.")
 }
 
 // ---------- invites (public) ----------
@@ -257,7 +294,7 @@ func (s *Server) handleGetInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wsName := ""
-	if ws, err := s.loadWorkspace(r.Context()); err == nil {
+	if ws, err := s.loadWorkspace(r.Context(), inv.WorkspaceID); err == nil {
 		wsName = ws.Name
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -321,7 +358,22 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "An account with this email already exists. Sign in instead.")
 		return
 	}
-	if ok, limitMsg := s.canCreateSeatUser(ctx, inv.Role); !ok {
+	wsID := inv.WorkspaceID
+	if wsID == "" {
+		wsID = WorkspaceID
+	}
+	if !s.IsHosted() {
+		if err := s.ensureWorkspace(ctx, now); err != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not prepare the workspace.")
+			return
+		}
+	} else {
+		if _, err := s.loadWorkspace(ctx, wsID); err != nil {
+			writeErr(w, http.StatusGone, "This invite link is no longer valid. Ask an Admin for a new one.")
+			return
+		}
+	}
+	if ok, limitMsg := s.canCreateSeatUser(ctx, wsID, inv.Role); !ok {
 		writeErr(w, http.StatusForbidden, limitMsg)
 		return
 	}
@@ -333,10 +385,6 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 	id, err := auth.NewID("usr")
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not create the account.")
-		return
-	}
-	if err := s.ensureWorkspace(ctx, now); err != nil {
-		writeErr(w, http.StatusInternalServerError, "Could not prepare the workspace.")
 		return
 	}
 	ts := store.FormatTime(now)
@@ -354,7 +402,7 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "An account with this email already exists. Sign in instead.")
 		return
 	}
-	if err := s.store.AddMembership(ctx, WorkspaceID, id, inv.Role, ts); err != nil {
+	if err := s.store.AddMembership(ctx, wsID, id, inv.Role, ts); err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not add the account to the workspace.")
 		return
 	}
@@ -366,12 +414,25 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "Could not start a session.")
 		return
 	}
-	s.hub.Broadcast(WorkspaceID, Event{Type: "reload", Data: map[string]string{"reason": "member-joined"}}, nil)
+	verificationSent := false
+	if s.IsHosted() {
+		wsName := wsID
+		if ws, err := s.loadWorkspace(ctx, wsID); err == nil {
+			wsName = ws.Name
+		}
+		verificationSent = s.sendVerificationEmail(ctx, wsID, user, wsName)
+		s.sendEmail(ctx, wsID, user.Email, "welcome", map[string]string{
+			"Name": user.DisplayName, "Workspace": wsName, "Plan": "Free", "Link": s.emailLink("/"),
+		})
+	}
+	s.hub.Broadcast(wsID, Event{Type: "reload", Data: map[string]string{"reason": "member-joined"}}, nil)
 	writeJSON(w, http.StatusCreated, authResponse{
-		Authenticated: true,
-		User:          userView(user),
-		Role:          inv.Role,
-		Server:        s.serverInfo(ctx),
+		Authenticated:    true,
+		User:             s.viewUser(user),
+		Role:             inv.Role,
+		Server:           s.serverInfo(ctx),
+		Workspace:        s.workspaceRef(ctx, wsID),
+		VerificationSent: verificationSent,
 	})
 }
 
@@ -386,3 +447,106 @@ func validRole(role string) bool {
 
 // cleanEmail is a small helper for admin forms.
 func cleanEmail(raw string) string { return strings.ToLower(strings.TrimSpace(raw)) }
+
+// verificationTTL is how long an email verification link works.
+const verificationTTL = 7 * 24 * time.Hour
+
+// createVerificationToken stores a hashed verification token and returns the
+// raw token for the email link.
+func (s *Server) createVerificationToken(ctx context.Context, user *store.User) (string, error) {
+	token, err := auth.NewToken()
+	if err != nil {
+		return "", err
+	}
+	now := s.now()
+	if err := s.store.CreateEmailVerification(ctx, &store.EmailVerification{
+		TokenHash: auth.HashToken(token),
+		UserID:    user.ID,
+		Email:     user.Email,
+		CreatedAt: store.FormatTime(now),
+		ExpiresAt: store.FormatTime(now.Add(verificationTTL)),
+	}); err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+func (s *Server) sendVerificationEmail(ctx context.Context, workspaceID string, user *store.User, workspaceName string) bool {
+	token, err := s.createVerificationToken(ctx, user)
+	if err != nil {
+		return false
+	}
+	entry := s.sendEmail(ctx, workspaceID, user.Email, "verify_signup", map[string]string{
+		"Name": user.DisplayName, "Workspace": workspaceName, "Link": s.emailLink("/verify?token=" + token),
+	})
+	return entry != nil
+}
+
+type verifyEmailRequest struct {
+	Token string `json:"token"`
+}
+
+func (s *Server) handleVerifyEmail(w http.ResponseWriter, r *http.Request) {
+	var req verifyEmailRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	token := strings.TrimSpace(req.Token)
+	if token == "" {
+		writeErr(w, http.StatusBadRequest, "This verification link is missing its token.")
+		return
+	}
+	hash := auth.HashToken(token)
+	v, err := s.store.GetEmailVerification(ctx, hash)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "This verification link is not valid. Ask for a new one.")
+		return
+	}
+	if v.UsedAt != "" {
+		writeErr(w, http.StatusGone, "This verification link was already used.")
+		return
+	}
+	nowStr := store.FormatTime(s.now())
+	if v.ExpiresAt <= nowStr {
+		writeErr(w, http.StatusGone, "This verification link has expired. Ask for a new one.")
+		return
+	}
+	if err := s.store.MarkEmailVerificationUsed(ctx, hash, nowStr); err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not verify the email address.")
+		return
+	}
+	if err := s.store.SetUserEmailVerified(ctx, v.UserID, true); err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not verify the email address.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "verified": true})
+}
+
+func (s *Server) handleResendVerification(w http.ResponseWriter, r *http.Request) {
+	user, _, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	if !s.IsHosted() {
+		writeErr(w, http.StatusBadRequest, "Email verification is only used on hosted Kando.")
+		return
+	}
+	m, ok := s.requireMembership(w, r, user)
+	if !ok {
+		return
+	}
+	if user.EmailVerified {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "alreadyVerified": true})
+		return
+	}
+	wsName := m.WorkspaceID
+	if ws, err := s.loadWorkspace(r.Context(), m.WorkspaceID); err == nil {
+		wsName = ws.Name
+	}
+	if !s.sendVerificationEmail(r.Context(), m.WorkspaceID, user, wsName) {
+		writeErr(w, http.StatusInternalServerError, "Could not send the verification email.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sent": true})
+}

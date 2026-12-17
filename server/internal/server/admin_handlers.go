@@ -52,6 +52,8 @@ type adminOverview struct {
 	License      map[string]any         `json:"license"`
 	Backups      []adminBackupView      `json:"backups"`
 	You          map[string]string      `json:"you"`
+	Hosted       bool                   `json:"hosted"`
+	Workspace    WorkspaceRef           `json:"workspace"`
 }
 
 func (s *Server) memberView(ctx context.Context, m store.Membership, online map[string]bool) adminMemberView {
@@ -72,25 +74,30 @@ func (s *Server) memberView(ctx context.Context, m store.Membership, online map[
 	}
 }
 
-// contextContext is replaced by context.Context below.
-func (s *Server) adminOverview(ctx context.Context) (*adminOverview, error) {
+func (s *Server) backupDirFor(workspaceID string) string {
+	if s.IsHosted() {
+		return s.store.WorkspaceBackupDir(workspaceID)
+	}
+	return s.store.BackupDir()
+}
+
+func (s *Server) adminOverview(ctx context.Context, workspaceID string) (*adminOverview, error) {
 	now := s.now()
-	ent, err := s.entitlements(ctx)
+	ent, err := s.entitlements(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
 	info := s.serverInfo(ctx)
-	key, _ := s.store.GetSetting(ctx, settingLicenseKey)
-	memberships, err := s.store.ListMemberships(ctx, WorkspaceID)
+	memberships, err := s.store.ListMemberships(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
-	online := s.hub.OnlineUserIDs(WorkspaceID)
+	online := s.hub.OnlineUserIDs(workspaceID)
 	members := make([]adminMemberView, 0, len(memberships))
 	for _, m := range memberships {
 		members = append(members, s.memberView(ctx, m, online))
 	}
-	invites, err := s.store.ListInvitations(ctx, WorkspaceID, store.FormatTime(now))
+	invites, err := s.store.ListInvitations(ctx, workspaceID, store.FormatTime(now))
 	if err != nil {
 		return nil, err
 	}
@@ -107,40 +114,57 @@ func (s *Server) adminOverview(ctx context.Context) (*adminOverview, error) {
 		})
 	}
 	backups := []adminBackupView{}
-	if names, err := store.BackupFiles(s.store.BackupDir()); err == nil {
+	dir := s.backupDirFor(workspaceID)
+	if names, err := store.BackupFiles(dir); err == nil {
 		for _, name := range names {
-			info, statErr := os.Stat(filepath.Join(s.store.BackupDir(), name))
+			stat, statErr := os.Stat(filepath.Join(dir, name))
 			if statErr != nil {
 				continue
 			}
 			backups = append(backups, adminBackupView{
 				Name:       name,
-				Size:       info.Size(),
-				ModifiedAt: info.ModTime().UTC().Format(time.RFC3339),
+				Size:       stat.Size(),
+				ModifiedAt: stat.ModTime().UTC().Format(time.RFC3339),
 			})
 		}
 	}
-	return &adminOverview{
+	wsRef := s.workspaceRef(ctx, workspaceID)
+	settings := map[string]any{"serverName": info.Name, "signupOpen": info.SignupOpen}
+	if s.IsHosted() {
+		wsRef = &WorkspaceRef{ID: workspaceID, Name: info.Name}
+		if ws, err := s.loadWorkspace(ctx, workspaceID); err == nil {
+			wsRef.Name = ws.Name
+			settings = map[string]any{"workspaceName": ws.Name, "signupOpen": info.SignupOpen, "signupMode": info.SignupMode}
+		}
+	}
+	license := map[string]any{"key": "", "info": licensing.LicenseInfo{}}
+	if !s.IsHosted() {
+		key, _ := s.store.GetSetting(ctx, settingLicenseKey)
+		license = map[string]any{"key": key, "info": licensing.Verify(key, now)}
+	}
+	view := &adminOverview{
 		Server:       info,
-		Settings:     map[string]any{"serverName": info.Name, "signupOpen": info.SignupOpen},
+		Settings:     settings,
 		Members:      members,
 		Invites:      inviteViews,
 		Entitlements: ent,
-		License: map[string]any{
-			"key":  key,
-			"info": licensing.Verify(key, now),
-		},
-		Backups: backups,
-		You:     map[string]string{"id": ""},
-	}, nil
+		License:      license,
+		Backups:      backups,
+		You:          map[string]string{"id": ""},
+		Hosted:       s.IsHosted(),
+	}
+	if wsRef != nil {
+		view.Workspace = *wsRef
+	}
+	return view, nil
 }
 
 func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
-	user, _, _, ok := s.requireAdmin(w, r)
+	user, m, _, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
-	ov, err := s.adminOverview(r.Context())
+	ov, err := s.adminOverview(r.Context(), m.WorkspaceID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not load the admin overview.")
 		return
@@ -149,8 +173,8 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ov)
 }
 
-func (s *Server) reloadWorkspace(reason string) {
-	s.hub.Broadcast(WorkspaceID, Event{Type: "reload", Data: map[string]string{"reason": reason}}, nil)
+func (s *Server) reloadWorkspace(workspaceID, reason string) {
+	s.hub.Broadcast(workspaceID, Event{Type: "reload", Data: map[string]string{"reason": reason}}, nil)
 }
 
 type createMemberRequest struct {
@@ -161,7 +185,7 @@ type createMemberRequest struct {
 }
 
 func (s *Server) handleAdminCreateMember(w http.ResponseWriter, r *http.Request) {
-	admin, _, _, ok := s.requireAdmin(w, r)
+	admin, m, _, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
@@ -170,6 +194,7 @@ func (s *Server) handleAdminCreateMember(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	ctx := r.Context()
+	wsID := m.WorkspaceID
 	email := auth.NormalizeEmail(req.Email)
 	if !auth.ValidEmail(email) {
 		writeErr(w, http.StatusBadRequest, "Enter a valid email address.")
@@ -191,7 +216,7 @@ func (s *Server) handleAdminCreateMember(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if ok, limitMsg := s.canCreateSeatUser(ctx, req.Role); !ok {
+	if ok, limitMsg := s.canCreateSeatUser(ctx, wsID, req.Role); !ok {
 		writeErr(w, http.StatusForbidden, limitMsg)
 		return
 	}
@@ -211,9 +236,11 @@ func (s *Server) handleAdminCreateMember(w http.ResponseWriter, r *http.Request)
 	}
 	now := s.now()
 	ts := store.FormatTime(now)
-	if err := s.ensureWorkspace(ctx, now); err != nil {
-		writeErr(w, http.StatusInternalServerError, "Could not prepare the workspace.")
-		return
+	if !s.IsHosted() {
+		if err := s.ensureWorkspace(ctx, now); err != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not prepare the workspace.")
+			return
+		}
 	}
 	u := &store.User{
 		ID:           id,
@@ -227,13 +254,22 @@ func (s *Server) handleAdminCreateMember(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusConflict, "An account with this email already exists.")
 		return
 	}
-	if err := s.store.AddMembership(ctx, WorkspaceID, id, req.Role, ts); err != nil {
+	if err := s.store.AddMembership(ctx, wsID, id, req.Role, ts); err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not add the account to the workspace.")
 		return
 	}
-	s.reloadWorkspace("member-added")
-	m, _ := s.store.GetMembership(ctx, WorkspaceID, id)
-	view := s.memberView(ctx, *m, s.hub.OnlineUserIDs(WorkspaceID))
+	if s.IsHosted() {
+		wsName := wsID
+		if ws, err := s.loadWorkspace(ctx, wsID); err == nil {
+			wsName = ws.Name
+		}
+		s.sendEmail(ctx, wsID, u.Email, "welcome", map[string]string{
+			"Name": u.DisplayName, "Workspace": wsName, "Plan": "Free", "Link": s.emailLink("/"),
+		})
+	}
+	s.reloadWorkspace(wsID, "member-added")
+	member, _ := s.store.GetMembership(ctx, wsID, id)
+	view := s.memberView(ctx, *member, s.hub.OnlineUserIDs(wsID))
 	_ = admin
 	writeJSON(w, http.StatusCreated, map[string]any{"member": view})
 }
@@ -244,7 +280,7 @@ type updateMemberRequest struct {
 }
 
 func (s *Server) handleAdminUpdateMember(w http.ResponseWriter, r *http.Request) {
-	admin, _, _, ok := s.requireAdmin(w, r)
+	admin, m, _, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
@@ -253,20 +289,21 @@ func (s *Server) handleAdminUpdateMember(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	ctx := r.Context()
+	wsID := m.WorkspaceID
 	targetID := r.PathValue("id")
-	target, err := s.store.GetMembership(ctx, WorkspaceID, targetID)
+	target, err := s.store.GetMembership(ctx, wsID, targetID)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "Member not found.")
 		return
 	}
-	memberships, err := s.store.ListMemberships(ctx, WorkspaceID)
+	memberships, err := s.store.ListMemberships(ctx, wsID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not load members.")
 		return
 	}
 	admins := 0
-	for _, m := range memberships {
-		if m.Role == "Admin" && !m.Disabled {
+	for _, mm := range memberships {
+		if mm.Role == "Admin" && !mm.Disabled {
 			admins++
 		}
 	}
@@ -299,13 +336,13 @@ func (s *Server) handleAdminUpdateMember(w http.ResponseWriter, r *http.Request)
 	currentlyCounts := !target.Disabled && target.Role != "Guest"
 	willCount := !newDisabled && newRole != "Guest"
 	if !currentlyCounts && willCount {
-		if ok, limitMsg := s.canCreateSeatUser(ctx, newRole); !ok {
+		if ok, limitMsg := s.canCreateSeatUser(ctx, wsID, newRole); !ok {
 			writeErr(w, http.StatusForbidden, limitMsg)
 			return
 		}
 	}
 	if newRole != target.Role {
-		if err := s.store.UpdateMembershipRole(ctx, WorkspaceID, targetID, newRole); err != nil {
+		if err := s.store.UpdateMembershipRole(ctx, wsID, targetID, newRole); err != nil {
 			writeErr(w, http.StatusInternalServerError, "Could not update the role.")
 			return
 		}
@@ -318,43 +355,44 @@ func (s *Server) handleAdminUpdateMember(w http.ResponseWriter, r *http.Request)
 		}
 		if newDisabled {
 			_ = s.store.DeleteSessionsForUser(ctx, targetID, "")
-			s.hub.ClearPresence(WorkspaceID, targetID)
-			s.hub.Broadcast(WorkspaceID, Event{Type: "reload", Data: map[string]string{"reason": "account-deactivated"}}, map[string]bool{targetID: true})
+			s.hub.ClearPresence(wsID, targetID)
+			s.hub.Broadcast(wsID, Event{Type: "reload", Data: map[string]string{"reason": "account-deactivated"}}, map[string]bool{targetID: true})
 		}
 	}
 	if newDisabled && !target.Disabled {
-		s.broadcastPresence(WorkspaceID)
+		s.broadcastPresence(wsID)
 	}
-	s.reloadWorkspace("member-updated")
-	updated, err := s.store.GetMembership(ctx, WorkspaceID, targetID)
+	s.reloadWorkspace(wsID, "member-updated")
+	updated, err := s.store.GetMembership(ctx, wsID, targetID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not load the member.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"member": s.memberView(ctx, *updated, s.hub.OnlineUserIDs(WorkspaceID))})
+	writeJSON(w, http.StatusOK, map[string]any{"member": s.memberView(ctx, *updated, s.hub.OnlineUserIDs(wsID))})
 }
 
 func (s *Server) handleAdminDeleteMember(w http.ResponseWriter, r *http.Request) {
-	admin, _, _, ok := s.requireAdmin(w, r)
+	admin, m, _, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
 	ctx := r.Context()
+	wsID := m.WorkspaceID
 	targetID := r.PathValue("id")
 	if targetID == admin.ID {
 		writeErr(w, http.StatusBadRequest, "You cannot remove your own account. Ask another Admin to do it.")
 		return
 	}
-	target, err := s.store.GetMembership(ctx, WorkspaceID, targetID)
+	target, err := s.store.GetMembership(ctx, wsID, targetID)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "Member not found.")
 		return
 	}
 	if target.Role == "Admin" && !target.Disabled {
-		memberships, _ := s.store.ListMemberships(ctx, WorkspaceID)
+		memberships, _ := s.store.ListMemberships(ctx, wsID)
 		admins := 0
-		for _, m := range memberships {
-			if m.Role == "Admin" && !m.Disabled {
+		for _, mm := range memberships {
+			if mm.Role == "Admin" && !mm.Disabled {
 				admins++
 			}
 		}
@@ -363,16 +401,21 @@ func (s *Server) handleAdminDeleteMember(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	if err := s.store.DeleteMembership(ctx, WorkspaceID, targetID); err != nil {
+	if err := s.store.DeleteMembership(ctx, wsID, targetID); err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not remove the member.")
 		return
 	}
 	_ = s.store.DeleteSessionsForUser(ctx, targetID, "")
-	_ = s.store.DeleteUser(ctx, targetID)
-	s.hub.ClearPresence(WorkspaceID, targetID)
-	s.hub.Broadcast(WorkspaceID, Event{Type: "reload", Data: map[string]string{"reason": "member-removed"}}, map[string]bool{targetID: true})
-	s.reloadWorkspace("member-removed")
-	s.broadcastPresence(WorkspaceID)
+	if s.IsHosted() {
+		// Hosted accounts belong to one workspace; remove the account row too.
+		_ = s.store.DeleteUser(ctx, targetID)
+	} else {
+		_ = s.store.DeleteUser(ctx, targetID)
+	}
+	s.hub.ClearPresence(wsID, targetID)
+	s.hub.Broadcast(wsID, Event{Type: "reload", Data: map[string]string{"reason": "member-removed"}}, map[string]bool{targetID: true})
+	s.reloadWorkspace(wsID, "member-removed")
+	s.broadcastPresence(wsID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -382,7 +425,7 @@ type createInviteRequest struct {
 }
 
 func (s *Server) handleAdminCreateInvite(w http.ResponseWriter, r *http.Request) {
-	admin, _, _, ok := s.requireAdmin(w, r)
+	admin, m, _, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
@@ -391,6 +434,7 @@ func (s *Server) handleAdminCreateInvite(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	ctx := r.Context()
+	wsID := m.WorkspaceID
 	email := auth.NormalizeEmail(req.Email)
 	if email != "" && !auth.ValidEmail(email) {
 		writeErr(w, http.StatusBadRequest, "Enter a valid email address, or leave it empty for a link anyone can use once.")
@@ -403,7 +447,7 @@ func (s *Server) handleAdminCreateInvite(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadRequest, "Pick a role: Admin, Member, Observer or Guest.")
 		return
 	}
-	if ok, limitMsg := s.canCreateSeatUser(ctx, req.Role); !ok {
+	if ok, limitMsg := s.canCreateSeatUser(ctx, wsID, req.Role); !ok {
 		writeErr(w, http.StatusForbidden, limitMsg)
 		return
 	}
@@ -415,7 +459,7 @@ func (s *Server) handleAdminCreateInvite(w http.ResponseWriter, r *http.Request)
 	now := s.now()
 	inv := &store.Invitation{
 		Token:       token,
-		WorkspaceID: WorkspaceID,
+		WorkspaceID: wsID,
 		Email:       email,
 		Role:        req.Role,
 		InvitedBy:   admin.ID,
@@ -425,6 +469,15 @@ func (s *Server) handleAdminCreateInvite(w http.ResponseWriter, r *http.Request)
 	if err := s.store.CreateInvitation(ctx, inv); err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not create the invite.")
 		return
+	}
+	if s.IsHosted() && email != "" {
+		wsName := wsID
+		if ws, err := s.loadWorkspace(ctx, wsID); err == nil {
+			wsName = ws.Name
+		}
+		s.sendEmail(ctx, wsID, email, "invite", map[string]string{
+			"Inviter": admin.DisplayName, "Workspace": wsName, "Role": req.Role, "Link": s.emailLink("/invite/" + token),
+		})
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"invite": adminInviteView{
 		Token:       inv.Token,
@@ -438,15 +491,17 @@ func (s *Server) handleAdminCreateInvite(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleAdminDeleteInvite(w http.ResponseWriter, r *http.Request) {
-	if _, _, _, ok := s.requireAdmin(w, r); !ok {
+	_, m, _, ok := s.requireAdmin(w, r)
+	if !ok {
 		return
 	}
 	token := r.PathValue("token")
-	if _, err := s.store.GetInvitation(r.Context(), token); err != nil {
+	inv, err := s.store.GetInvitation(r.Context(), token)
+	if err != nil || inv.WorkspaceID != m.WorkspaceID {
 		writeErr(w, http.StatusNotFound, "Invite not found.")
 		return
 	}
-	if err := s.store.DeleteInvitation(r.Context(), token); err != nil {
+	if err := s.store.DeleteInvitation(r.Context(), token, m.WorkspaceID); err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not revoke the invite.")
 		return
 	}
@@ -460,7 +515,8 @@ type adminSettingsRequest struct {
 }
 
 func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Request) {
-	if _, _, _, ok := s.requireAdmin(w, r); !ok {
+	_, m, _, ok := s.requireAdmin(w, r)
+	if !ok {
 		return
 	}
 	var req adminSettingsRequest
@@ -468,6 +524,11 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	ctx := r.Context()
+	wsID := m.WorkspaceID
+	if s.IsHosted() {
+		writeErr(w, http.StatusForbidden, "Server settings are managed by the Kando operator in hosted mode. Use Plan & billing for your plan.")
+		return
+	}
 	if req.ServerName != nil {
 		name := strings.TrimSpace(*req.ServerName)
 		if name == "" {
@@ -511,8 +572,8 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
-	s.reloadWorkspace("settings-updated")
-	ov, err := s.adminOverview(ctx)
+	s.reloadWorkspace(wsID, "settings-updated")
+	ov, err := s.adminOverview(ctx, wsID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not load the settings.")
 		return
@@ -526,11 +587,18 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleAdminBackup(w http.ResponseWriter, r *http.Request) {
-	if _, _, _, ok := s.requireAdmin(w, r); !ok {
+	_, m, _, ok := s.requireAdmin(w, r)
+	if !ok {
 		return
 	}
 	now := s.now()
-	backup, err := s.store.ExportBackup(r.Context(), now)
+	var backup *store.Backup
+	var err error
+	if s.IsHosted() {
+		backup, err = s.store.ExportWorkspaceBackup(r.Context(), m.WorkspaceID, now)
+	} else {
+		backup, err = s.store.ExportBackup(r.Context(), now)
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not create the backup.")
 		return
@@ -549,16 +617,25 @@ func (s *Server) handleAdminBackup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminRunBackup(w http.ResponseWriter, r *http.Request) {
-	if _, _, _, ok := s.requireAdmin(w, r); !ok {
+	_, m, _, ok := s.requireAdmin(w, r)
+	if !ok {
 		return
 	}
-	path, err := s.RunDailyBackup(r.Context())
+	ctx := r.Context()
+	wsID := m.WorkspaceID
+	var path string
+	var err error
+	if s.IsHosted() {
+		path, err = s.store.WriteWorkspaceDailyBackup(ctx, wsID, s.now())
+	} else {
+		path, err = s.RunDailyBackup(ctx)
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not write the backup.")
 		return
 	}
 	name := filepath.Base(path)
-	ov, err := s.adminOverview(r.Context())
+	ov, err := s.adminOverview(ctx, wsID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not load the backups.")
 		return
@@ -575,7 +652,7 @@ type restoreResponse struct {
 }
 
 func (s *Server) handleAdminRestore(w http.ResponseWriter, r *http.Request) {
-	admin, _, _, ok := s.requireAdmin(w, r)
+	admin, m, _, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
@@ -588,29 +665,67 @@ func (s *Server) handleAdminRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	wsID := m.WorkspaceID
 	now := s.now()
+	if s.IsHosted() {
+		if backup.WorkspaceID != "" && backup.WorkspaceID != wsID {
+			writeErr(w, http.StatusBadRequest, "This backup belongs to another workspace.")
+			return
+		}
+		found := false
+		for _, w := range backup.Workspaces {
+			if w.ID == wsID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			writeErr(w, http.StatusBadRequest, "This backup belongs to another workspace.")
+			return
+		}
+	}
 	// Keep a safety copy of the current state before replacing it.
-	if current, err := s.store.ExportBackup(ctx, now); err == nil {
+	var current *store.Backup
+	var exportErr error
+	if s.IsHosted() {
+		current, exportErr = s.store.ExportWorkspaceBackup(ctx, wsID, now)
+	} else {
+		current, exportErr = s.store.ExportBackup(ctx, now)
+	}
+	if exportErr == nil {
 		if data, err := json.MarshalIndent(current, "", "  "); err == nil {
-			dir := s.store.BackupDir()
+			dir := s.backupDirFor(wsID)
 			if err := os.MkdirAll(dir, 0o755); err == nil {
 				name := "pre-restore-" + now.UTC().Format("2006-01-02-150405") + ".json"
 				_ = os.WriteFile(filepath.Join(dir, name), data, 0o600)
 			}
 		}
 	}
-	if err := s.store.RestoreBackup(ctx, &backup); err != nil {
+	if s.IsHosted() {
+		if err := s.store.RestoreWorkspaceBackup(ctx, wsID, &backup); err != nil {
+			writeErr(w, http.StatusBadRequest, "The backup could not be restored. The current data was not changed. "+err.Error())
+			return
+		}
+	} else if err := s.store.RestoreBackup(ctx, &backup); err != nil {
 		writeErr(w, http.StatusBadRequest, "The backup could not be restored. The current data was not changed.")
 		return
 	}
 	// Pick the account to sign in again: the current admin's email if it
 	// exists in the backup, otherwise the first Admin, otherwise the first user.
-	users, err := s.store.ListUsers(ctx)
+	var users []store.User
+	var err error
+	if s.IsHosted() {
+		users, err = s.store.ListUsersInWorkspace(ctx, wsID)
+	} else {
+		users, err = s.store.ListUsers(ctx)
+	}
 	if err != nil || len(users) == 0 {
 		writeErr(w, http.StatusInternalServerError, "The backup was restored, but accounts could not be read.")
 		return
 	}
-	_ = s.ensureWorkspace(ctx, now)
+	if !s.IsHosted() {
+		_ = s.ensureWorkspace(ctx, now)
+	}
 	var target *store.User
 	for i := range users {
 		if strings.EqualFold(users[i].Email, admin.Email) {
@@ -629,29 +744,28 @@ func (s *Server) handleAdminRestore(w http.ResponseWriter, r *http.Request) {
 	if target == nil {
 		target = &users[0]
 	}
-	// Make sure the signed-in account is an active Admin with a membership.
 	if target.Disabled {
 		_ = s.store.SetUserDisabled(ctx, target.ID, false)
 	}
-	m, err := s.store.GetMembership(ctx, WorkspaceID, target.ID)
+	mm, err := s.store.GetMembership(ctx, wsID, target.ID)
 	if err != nil {
-		_ = s.store.AddMembership(ctx, WorkspaceID, target.ID, "Admin", store.FormatTime(now))
+		_ = s.store.AddMembership(ctx, wsID, target.ID, "Admin", store.FormatTime(now))
 		_ = s.store.SetUserAdmin(ctx, target.ID, true)
-		m = &store.Membership{Role: "Admin"}
+		mm = &store.Membership{Role: "Admin"}
 	}
-	if m.Role != "Admin" {
-		_ = s.store.UpdateMembershipRole(ctx, WorkspaceID, target.ID, "Admin")
+	if mm.Role != "Admin" {
+		_ = s.store.UpdateMembershipRole(ctx, wsID, target.ID, "Admin")
 		_ = s.store.SetUserAdmin(ctx, target.ID, true)
-		m.Role = "Admin"
+		mm.Role = "Admin"
 	}
 	if _, err := s.setSessionCookie(w, r, target.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, "The backup was restored, but a new session could not be started.")
 		return
 	}
-	s.hub.Broadcast(WorkspaceID, Event{Type: "reload", Data: map[string]string{"reason": "restored"}}, nil)
+	s.hub.Broadcast(wsID, Event{Type: "reload", Data: map[string]string{"reason": "restored"}}, nil)
 	writeJSON(w, http.StatusOK, restoreResponse{
 		OK:         true,
-		SignedInAs: userView(target),
+		SignedInAs: s.viewUser(target),
 		Role:       "Admin",
 		Server:     s.serverInfo(ctx),
 		Counts: map[string]int{

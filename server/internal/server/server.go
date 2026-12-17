@@ -1,8 +1,10 @@
 // Package server implements the Kando team server HTTP API: accounts,
-// workspaces, board sync, presence, notifications, admin and backups.
+// workspaces, board sync, presence, notifications, admin, backups, plans,
+// billing and the owner console.
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,31 +16,48 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"text/template"
 	"time"
 	"unicode/utf8"
 
 	"kando/internal/auth"
+	"kando/internal/billing"
+	"kando/internal/email"
 	"kando/internal/licensing"
 	"kando/internal/store"
 )
 
 const (
-	// WorkspaceID is the single workspace managed by this server.
+	// WorkspaceID is the single workspace managed by a self-hosted server.
 	WorkspaceID = "workspace-team"
 	cookieName  = "kando_session"
 
 	settingServerName = "server_name"
 	settingSignupOpen = "signup_open"
+	settingSignupMode = "signup_mode"
 	settingLicenseKey = "license_key"
+
+	// ModeSelfHosted is the default single-workspace server.
+	ModeSelfHosted = "selfhosted"
+	// ModeHosted runs many separate customer workspaces on one server.
+	ModeHosted = "hosted"
 )
 
 // Config holds server startup options.
 type Config struct {
-	DataDir string
-	WebFS   fs.FS
-	WebDir  string
-	Version string
-	Now     func() time.Time
+	DataDir        string
+	WebFS          fs.FS
+	WebDir         string
+	Version        string
+	Now            func() time.Time
+	Mode           string
+	Production     bool
+	LicenseSeed    string
+	OperatorEmails []string
+	Billing        billing.Provider
+	BillingNote    string
+	EmailSender    email.Sender
+	BaseURL        string
 }
 
 // Server is the HTTP server and its dependencies.
@@ -51,10 +70,106 @@ type Server struct {
 	version string
 	now     func() time.Time
 	wsMu    sync.Mutex
+
+	mode        string
+	production  bool
+	operators   map[string]bool
+	billing     billing.Provider
+	billingNote string
+	testBilling *billing.TestProvider
+	mailer      email.Sender
+	baseURL     string
+}
+
+func envTrue(key string) bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	return v == "1" || v == "true" || v == "yes" || v == "on"
+}
+
+func normalizeMode(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", ModeSelfHosted, "self-hosted", "single", "single-workspace":
+		return ModeSelfHosted, nil
+	case ModeHosted, "host":
+		return ModeHosted, nil
+	default:
+		return "", fmt.Errorf("unknown KANDO_MODE %q. Use \"selfhosted\" or \"hosted\".", raw)
+	}
+}
+
+func parseOperators(values []string) map[string]bool {
+	out := map[string]bool{}
+	for _, value := range values {
+		for _, part := range strings.Split(value, ",") {
+			email := strings.ToLower(strings.TrimSpace(part))
+			if email != "" {
+				out[email] = true
+			}
+		}
+	}
+	return out
 }
 
 // New opens the data folder and prepares the server.
 func New(cfg Config) (*Server, error) {
+	modeRaw := cfg.Mode
+	if strings.TrimSpace(modeRaw) == "" {
+		modeRaw = os.Getenv("KANDO_MODE")
+	}
+	mode, err := normalizeMode(modeRaw)
+	if err != nil {
+		return nil, err
+	}
+	production := cfg.Production || envTrue("KANDO_PRODUCTION")
+	seed := strings.TrimSpace(cfg.LicenseSeed)
+	if seed == "" {
+		seed = strings.TrimSpace(os.Getenv("KANDO_LICENSE_SEED"))
+	}
+	if mode == ModeHosted || production {
+		if seed == "" {
+			return nil, errors.New("KANDO_LICENSE_SEED is required in hosted mode or when KANDO_PRODUCTION=1. Generate one with: kando seed")
+		}
+		if err := licensing.ValidateSeed(seed); err != nil {
+			return nil, err
+		}
+	}
+	licensing.Configure(seed)
+
+	operatorList := cfg.OperatorEmails
+	if len(operatorList) == 0 {
+		if v := os.Getenv("KANDO_OPERATOR_EMAILS"); v != "" {
+			operatorList = append(operatorList, v)
+		}
+		if v := os.Getenv("KANDO_OPERATOR_EMAIL"); v != "" {
+			operatorList = append(operatorList, v)
+		}
+	}
+	operators := parseOperators(operatorList)
+
+	baseURL := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
+	if baseURL == "" {
+		baseURL = strings.TrimRight(strings.TrimSpace(os.Getenv("KANDO_BASE_URL")), "/")
+	}
+
+	provider := cfg.Billing
+	note := cfg.BillingNote
+	if provider == nil {
+		provider, note = billing.FromOptions(billing.Options{
+			Provider:      os.Getenv("KANDO_BILLING_PROVIDER"),
+			SecretKey:     os.Getenv("STRIPE_SECRET_KEY"),
+			WebhookSecret: os.Getenv("STRIPE_WEBHOOK_SECRET"),
+			PricePro:      os.Getenv("STRIPE_PRICE_PRO"),
+			PriceTeam:     os.Getenv("STRIPE_PRICE_TEAM"),
+			BaseURL:       baseURL,
+			APIBase:       os.Getenv("STRIPE_API_BASE"),
+		})
+	}
+
+	mailer := cfg.EmailSender
+	if mailer == nil {
+		mailer = email.FromConfig(email.FromEnv())
+	}
+
 	st, err := store.Open(cfg.DataDir)
 	if err != nil {
 		return nil, err
@@ -67,15 +182,41 @@ func New(cfg Config) (*Server, error) {
 	if version == "" {
 		version = "1.0.0"
 	}
-	return &Server{
-		store:   st,
-		hub:     NewHub(),
-		dataDir: st.DataDir,
-		webFS:   cfg.WebFS,
-		webDir:  cfg.WebDir,
-		version: version,
-		now:     nowFn,
-	}, nil
+	s := &Server{
+		store:       st,
+		hub:         NewHub(),
+		dataDir:     st.DataDir,
+		webFS:       cfg.WebFS,
+		webDir:      cfg.WebDir,
+		version:     version,
+		now:         nowFn,
+		mode:        mode,
+		production:  production,
+		operators:   operators,
+		billing:     provider,
+		billingNote: note,
+		mailer:      mailer,
+		baseURL:     baseURL,
+	}
+	if tp, ok := provider.(*billing.TestProvider); ok {
+		tp.ListInvoicesFn = func(ctx context.Context, customerID string) ([]billing.Invoice, error) {
+			records, err := st.ListInvoicesByCustomer(ctx, customerID)
+			if err != nil {
+				return nil, err
+			}
+			out := make([]billing.Invoice, 0, len(records))
+			for _, r := range records {
+				out = append(out, billing.Invoice{
+					ID: r.ID, Number: r.Number, AmountCents: r.AmountCents, Currency: r.Currency,
+					Status: r.Status, Description: r.Description, PeriodStart: r.PeriodStart,
+					PeriodEnd: r.PeriodEnd, CreatedAt: r.CreatedAt, URL: r.URL,
+				})
+			}
+			return out, nil
+		}
+		s.testBilling = tp
+	}
+	return s, nil
 }
 
 // Close releases the database.
@@ -90,16 +231,32 @@ func (s *Server) Hub() *Hub { return s.hub }
 // Now returns the server clock.
 func (s *Server) Now() time.Time { return s.now() }
 
+// Mode returns "hosted" or "selfhosted".
+func (s *Server) Mode() string { return s.mode }
+
+// IsHosted reports whether this server runs in hosted multi-workspace mode.
+func (s *Server) IsHosted() bool { return s.mode == ModeHosted }
+
+// BillingProvider exposes the configured billing provider for tests.
+func (s *Server) BillingProvider() billing.Provider { return s.billing }
+
+// BillingNote explains a billing fallback, for example missing Stripe keys.
+func (s *Server) BillingNote() string { return s.billingNote }
+
 // Handler wires every HTTP route, the API and the static web app.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
+	mux.HandleFunc("GET /api/plans", s.handlePlans)
 	mux.HandleFunc("GET /api/auth/me", s.handleMe)
 	mux.HandleFunc("POST /api/auth/signup", s.handleSignup)
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
 	mux.HandleFunc("POST /api/auth/password", s.handleChangePassword)
+	mux.HandleFunc("POST /api/auth/password-reset", s.handlePasswordResetHook)
 	mux.HandleFunc("PATCH /api/auth/me", s.handleUpdateMe)
+	mux.HandleFunc("POST /api/auth/verify", s.handleVerifyEmail)
+	mux.HandleFunc("POST /api/auth/verify/resend", s.handleResendVerification)
 	mux.HandleFunc("GET /api/invites/{token}", s.handleGetInvite)
 	mux.HandleFunc("POST /api/invites/{token}/accept", s.handleAcceptInvite)
 
@@ -125,6 +282,29 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/admin/backup", s.handleAdminBackup)
 	mux.HandleFunc("POST /api/admin/restore", s.handleAdminRestore)
 	mux.HandleFunc("POST /api/admin/backups/run", s.handleAdminRunBackup)
+
+	// Billing (hosted plans).
+	mux.HandleFunc("GET /api/billing", s.handleBillingOverview)
+	mux.HandleFunc("POST /api/billing/checkout", s.handleBillingCheckout)
+	mux.HandleFunc("POST /api/billing/portal", s.handleBillingPortal)
+	mux.HandleFunc("POST /api/billing/cancel", s.handleBillingCancel)
+	mux.HandleFunc("POST /api/billing/webhook", s.handleBillingWebhook)
+	mux.HandleFunc("GET /api/billing/test/session/{id}", s.handleTestSession)
+	mux.HandleFunc("POST /api/billing/test/session/{id}/complete", s.handleTestSessionComplete)
+	mux.HandleFunc("POST /api/billing/test/session/{id}/fail", s.handleTestSessionFail)
+	mux.HandleFunc("POST /api/billing/test/renew", s.handleTestRenew)
+	mux.HandleFunc("POST /api/billing/test/fail", s.handleTestFail)
+	mux.HandleFunc("POST /api/billing/test/cancel", s.handleTestCancel)
+	mux.HandleFunc("GET /api/license/keys", s.handleMyLicenseKeys)
+
+	// Owner console (operator account).
+	mux.HandleFunc("GET /api/owner/overview", s.handleOwnerOverview)
+	mux.HandleFunc("PUT /api/owner/settings", s.handleOwnerSettings)
+	mux.HandleFunc("POST /api/owner/waitlist/{id}/approve", s.handleOwnerWaitlistApprove)
+	mux.HandleFunc("POST /api/owner/waitlist/{id}/decline", s.handleOwnerWaitlistDecline)
+	mux.HandleFunc("POST /api/owner/waitlist/{id}/invite", s.handleOwnerWaitlistInvite)
+	mux.HandleFunc("POST /api/owner/keys", s.handleOwnerIssueKey)
+	mux.HandleFunc("POST /api/owner/keys/{id}/revoke", s.handleOwnerRevokeKey)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "API route not found.")
@@ -187,40 +367,86 @@ func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 // ---------- auth helpers ----------
 
 type UserView struct {
-	ID          string `json:"id"`
-	Email       string `json:"email"`
-	DisplayName string `json:"displayName"`
-	IsAdmin     bool   `json:"isAdmin"`
+	ID            string `json:"id"`
+	Email         string `json:"email"`
+	DisplayName   string `json:"displayName"`
+	IsAdmin       bool   `json:"isAdmin"`
+	EmailVerified bool   `json:"emailVerified"`
+	Operator      bool   `json:"operator,omitempty"`
 }
 
 func userView(u *store.User) UserView {
-	return UserView{ID: u.ID, Email: u.Email, DisplayName: u.DisplayName, IsAdmin: u.IsAdmin}
+	return UserView{ID: u.ID, Email: u.Email, DisplayName: u.DisplayName, IsAdmin: u.IsAdmin, EmailVerified: u.EmailVerified}
 }
 
+func (s *Server) viewUser(u *store.User) UserView {
+	v := userView(u)
+	v.Operator = s.isOperator(u)
+	return v
+}
+
+// ServerInfo is the public description of the server.
 type ServerInfo struct {
-	Name       string `json:"name"`
-	SignupOpen bool   `json:"signupOpen"`
-	NeedsSetup bool   `json:"needsSetup"`
-	Version    string `json:"version"`
-	Team       bool   `json:"team"`
+	Name            string `json:"name"`
+	SignupOpen      bool   `json:"signupOpen"`
+	SignupMode      string `json:"signupMode"`
+	NeedsSetup      bool   `json:"needsSetup"`
+	Version         string `json:"version"`
+	Team            bool   `json:"team"`
+	Mode            string `json:"mode"`
+	BillingProvider string `json:"billingProvider"`
+	TestMode        bool   `json:"testMode"`
+	BillingNote     string `json:"billingNote,omitempty"`
+}
+
+func (s *Server) signupMode(ctx context.Context) string {
+	if s.IsHosted() {
+		mode, _ := s.store.GetSetting(ctx, settingSignupMode)
+		switch mode {
+		case "closed", "waitlist", "open":
+			return mode
+		default:
+			return "open"
+		}
+	}
+	if raw, _ := s.store.GetSetting(ctx, settingSignupOpen); raw == "closed" || raw == "false" || raw == "0" {
+		return "closed"
+	}
+	return "open"
 }
 
 func (s *Server) serverInfo(ctx context.Context) ServerInfo {
 	name, _ := s.store.GetSetting(ctx, settingServerName)
 	if strings.TrimSpace(name) == "" {
-		name = "Kando team server"
+		if s.IsHosted() {
+			name = "Kando"
+		} else {
+			name = "Kando team server"
+		}
 	}
-	signupOpen := true
-	if raw, _ := s.store.GetSetting(ctx, settingSignupOpen); raw == "closed" || raw == "false" || raw == "0" {
-		signupOpen = false
+	mode := s.signupMode(ctx)
+	needsSetup := false
+	if !s.IsHosted() {
+		users, _ := s.store.CountUsers(ctx)
+		needsSetup = users == 0
 	}
-	users, _ := s.store.CountUsers(ctx)
+	provider := ""
+	testMode := false
+	if s.billing != nil {
+		provider = s.billing.Name()
+		testMode = s.billing.TestMode()
+	}
 	return ServerInfo{
-		Name:       name,
-		SignupOpen: signupOpen,
-		NeedsSetup: users == 0,
-		Version:    s.version,
-		Team:       true,
+		Name:            name,
+		SignupOpen:      mode != "closed",
+		SignupMode:      mode,
+		NeedsSetup:      needsSetup,
+		Version:         s.version,
+		Team:            true,
+		Mode:            s.mode,
+		BillingProvider: provider,
+		TestMode:        testMode,
+		BillingNote:     s.billingNote,
 	}
 }
 
@@ -304,10 +530,19 @@ func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) (*store.Use
 	return user, hash, true
 }
 
+// membershipFor returns the caller's membership. Self-hosted servers have one
+// workspace; hosted accounts belong to one workspace.
+func (s *Server) membershipFor(ctx context.Context, user *store.User) (*store.Membership, error) {
+	if s.IsHosted() {
+		return s.store.GetMembershipForUser(ctx, user.ID)
+	}
+	return s.store.GetMembership(ctx, WorkspaceID, user.ID)
+}
+
 func (s *Server) requireMembership(w http.ResponseWriter, r *http.Request, user *store.User) (*store.Membership, bool) {
-	m, err := s.store.GetMembership(r.Context(), WorkspaceID, user.ID)
+	m, err := s.membershipFor(r.Context(), user)
 	if err != nil {
-		writeErr(w, http.StatusForbidden, "Your account is not part of this workspace.")
+		writeErr(w, http.StatusForbidden, "Your account is not part of a workspace on this server.")
 		return nil, false
 	}
 	return m, true
@@ -327,6 +562,104 @@ func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request) (*store.Us
 		return nil, nil, "", false
 	}
 	return user, m, hash, true
+}
+
+// ---------- owner (operator) helpers ----------
+
+func (s *Server) isOperator(user *store.User) bool {
+	if user == nil {
+		return false
+	}
+	if len(s.operators) == 0 {
+		// Self-hosted servers have no operator list: the workspace Admin is the owner.
+		return !s.IsHosted() && user.IsAdmin
+	}
+	return s.operators[strings.ToLower(user.Email)]
+}
+
+func (s *Server) requireOperator(w http.ResponseWriter, r *http.Request) (*store.User, string, bool) {
+	user, hash, ok := s.requireUser(w, r)
+	if !ok {
+		return nil, "", false
+	}
+	if !s.isOperator(user) {
+		writeErr(w, http.StatusForbidden, "The owner console is not available for this account.")
+		return nil, "", false
+	}
+	return user, hash, true
+}
+
+// ---------- email layer helper ----------
+
+// sendEmail renders a template, sends it through the email layer and stores a
+// row in the outbox. When SMTP is not configured the console sender logs it.
+func (s *Server) sendEmail(ctx context.Context, workspaceID, to, templateName string, data map[string]string) *store.EmailOutboxEntry {
+	tpl, ok := email.Templates[templateName]
+	if !ok {
+		return nil
+	}
+	to = auth.NormalizeEmail(to)
+	if to == "" {
+		return nil
+	}
+	subject, err := renderTemplate("subject:"+templateName, tpl.Subject, data)
+	if err != nil {
+		subject = tpl.Subject
+	}
+	body, err := renderTemplate("body:"+templateName, tpl.Body, data)
+	if err != nil {
+		body = tpl.Body
+	}
+	id, _ := auth.NewID("eml")
+	if id == "" {
+		id = "eml_" + store.FormatTime(s.now())
+	}
+	entry := &store.EmailOutboxEntry{
+		ID:          id,
+		WorkspaceID: workspaceID,
+		ToEmail:     to,
+		Template:    templateName,
+		Subject:     subject,
+		Body:        body,
+		Status:      "logged",
+		CreatedAt:   store.FormatTime(s.now()),
+	}
+	err = s.mailer.Send(ctx, email.Message{To: to, Subject: subject, Text: body})
+	if err != nil {
+		entry.Status = "failed"
+		entry.Error = err.Error()
+	} else {
+		entry.SentAt = store.FormatTime(s.now())
+		if s.mailer.Name() == "console" {
+			entry.Status = "logged"
+		} else {
+			entry.Status = "sent"
+		}
+	}
+	_ = s.store.AddEmailOutbox(ctx, entry)
+	return entry
+}
+
+func renderTemplate(name, text string, data map[string]string) (string, error) {
+	tpl, err := template.New(name).Option("missingkey=zero").Parse(text)
+	if err != nil {
+		return "", err
+	}
+	var buf bytes.Buffer
+	if err := tpl.Execute(&buf, data); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}
+
+func (s *Server) emailLink(path string) string {
+	if s.baseURL == "" {
+		return path
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return s.baseURL + path
 }
 
 // ---------- workspace ----------
@@ -382,6 +715,7 @@ func initialsFor(name string) string {
 	return strings.ToUpper(string(r1[0]) + string(r2[0]))
 }
 
+// ensureWorkspace creates the single self-hosted workspace if it is missing.
 func (s *Server) ensureWorkspace(ctx context.Context, now time.Time) error {
 	s.wsMu.Lock()
 	defer s.wsMu.Unlock()
@@ -410,9 +744,43 @@ func (s *Server) ensureWorkspace(ctx context.Context, now time.Time) error {
 	return s.store.UpsertWorkspace(ctx, WorkspaceID, string(data), ts)
 }
 
-// loadWorkspace reads the workspace and rebuilds its members from accounts.
-func (s *Server) loadWorkspace(ctx context.Context) (*Workspace, error) {
-	rec, err := s.store.GetWorkspace(ctx, WorkspaceID)
+// createWorkspace makes a new customer workspace on a hosted server.
+func (s *Server) createWorkspace(ctx context.Context, name, description string, now time.Time) (string, error) {
+	id, err := auth.NewID("ws")
+	if err != nil {
+		return "", err
+	}
+	ts := store.FormatTime(now)
+	ws := Workspace{
+		ID:                id,
+		Name:              name,
+		Description:       description,
+		DefaultBackground: "sunset",
+		Members:           []WorkspaceMember{},
+		Collections:       []json.RawMessage{},
+		CreatedAt:         ts,
+		UpdatedAt:         ts,
+	}
+	data, err := json.Marshal(ws)
+	if err != nil {
+		return "", err
+	}
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	if err := s.store.UpsertWorkspace(ctx, id, string(data), ts); err != nil {
+		return "", err
+	}
+	if err := s.store.SaveWorkspacePlan(ctx, &store.WorkspacePlan{
+		WorkspaceID: id, Plan: "free", Status: "active", UpdatedAt: ts,
+	}); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// loadWorkspace reads one workspace and rebuilds its members from accounts.
+func (s *Server) loadWorkspace(ctx context.Context, workspaceID string) (*Workspace, error) {
+	rec, err := s.store.GetWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -421,7 +789,7 @@ func (s *Server) loadWorkspace(ctx context.Context) (*Workspace, error) {
 		return nil, fmt.Errorf("workspace data is damaged: %w", err)
 	}
 	if ws.ID == "" {
-		ws.ID = WorkspaceID
+		ws.ID = workspaceID
 	}
 	if ws.Collections == nil {
 		ws.Collections = []json.RawMessage{}
@@ -429,7 +797,7 @@ func (s *Server) loadWorkspace(ctx context.Context) (*Workspace, error) {
 	if ws.DefaultBackground == "" {
 		ws.DefaultBackground = "sunset"
 	}
-	members, err := s.store.ListMemberships(ctx, WorkspaceID)
+	members, err := s.store.ListMemberships(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -558,12 +926,12 @@ type SyncResponse struct {
 	ServerTime    string                 `json:"serverTime"`
 }
 
-func (s *Server) buildState(ctx context.Context, user *store.User, role string) (StateOut, map[string]int, error) {
-	ws, err := s.loadWorkspace(ctx)
+func (s *Server) buildState(ctx context.Context, workspaceID string, user *store.User, role string) (StateOut, map[string]int, error) {
+	ws, err := s.loadWorkspace(ctx, workspaceID)
 	if err != nil {
 		return StateOut{}, nil, err
 	}
-	recs, err := s.store.ListBoards(ctx, WorkspaceID)
+	recs, err := s.store.ListBoards(ctx, workspaceID)
 	if err != nil {
 		return StateOut{}, nil, err
 	}
@@ -583,7 +951,7 @@ func (s *Server) buildState(ctx context.Context, user *store.User, role string) 
 	state := StateOut{
 		Version:           5,
 		Workspaces:        []Workspace{*ws},
-		ActiveWorkspaceID: WorkspaceID,
+		ActiveWorkspaceID: workspaceID,
 		RecentBoardIDs:    []string{},
 		Boards:            boards,
 		Settings: StateSettings{
@@ -596,12 +964,33 @@ func (s *Server) buildState(ctx context.Context, user *store.User, role string) 
 	return state, revisions, nil
 }
 
-func (s *Server) entitlements(ctx context.Context) (licensing.Entitlements, error) {
+// planFor returns the stored plan state and the effective plan table row for a
+// workspace. Held in one place so every entitlement check uses the same rule.
+func (s *Server) planFor(ctx context.Context, workspaceID string) (*store.WorkspacePlan, licensing.Plan, error) {
+	wp, err := s.store.GetWorkspacePlan(ctx, workspaceID)
+	if err != nil {
+		return nil, licensing.Plan{}, err
+	}
+	plan, ok := licensing.PlanByID(wp.Plan)
+	if !ok {
+		plan, _ = licensing.PlanByID("free")
+	}
+	return wp, plan, nil
+}
+
+func (s *Server) entitlements(ctx context.Context, workspaceID string) (licensing.Entitlements, error) {
 	now := s.now()
 	cutoff := store.FormatTime(now.AddDate(0, 0, -licensing.ActiveWindowDays))
-	active, err := s.store.CountActiveSeats(ctx, cutoff)
+	active, err := s.store.CountActiveSeats(ctx, workspaceID, cutoff)
 	if err != nil {
 		return licensing.Entitlements{}, err
+	}
+	if s.IsHosted() {
+		wp, plan, err := s.planFor(ctx, workspaceID)
+		if err != nil {
+			return licensing.Entitlements{}, err
+		}
+		return licensing.ComputePlan(active, plan, wp.Status, now), nil
 	}
 	key, err := s.store.GetSetting(ctx, settingLicenseKey)
 	if err != nil {
@@ -617,9 +1006,9 @@ func isActiveWithinWindow(u *store.User, cutoff string) bool {
 }
 
 // canUserBecomeActive checks the seat limit for an account that is about to
-// sign in. Existing active users, Admins and Guests always get in so a server
-// that is over its limit stays repairable and data stays readable.
-func (s *Server) canUserBecomeActive(ctx context.Context, u *store.User, role string) (bool, string) {
+// sign in. Existing active users, Admins and Guests always get in so a
+// workspace that is over its limit stays repairable and data stays readable.
+func (s *Server) canUserBecomeActive(ctx context.Context, workspaceID string, u *store.User, role string) (bool, string) {
 	if u.IsAdmin || role == "Admin" || role == "Guest" {
 		return true, ""
 	}
@@ -628,13 +1017,13 @@ func (s *Server) canUserBecomeActive(ctx context.Context, u *store.User, role st
 	if isActiveWithinWindow(u, cutoff) {
 		return true, ""
 	}
-	ent, err := s.entitlements(ctx)
+	ent, err := s.entitlements(ctx, workspaceID)
 	if err != nil {
 		return true, ""
 	}
 	if !ent.CanAddSeat() {
 		return false, fmt.Sprintf(
-			"This server is over its user limit (%d active users, limit %d). Boards stay readable. Ask an Admin to remove users or add a license key with more seats.",
+			"This workspace is over its user limit (%d active users, limit %d). Boards stay readable. Ask an Admin to remove users or upgrade the plan.",
 			ent.ActiveUsers, ent.Limit,
 		)
 	}
@@ -642,17 +1031,17 @@ func (s *Server) canUserBecomeActive(ctx context.Context, u *store.User, role st
 }
 
 // canCreateSeatUser checks whether a new non-guest user fits under the limit.
-func (s *Server) canCreateSeatUser(ctx context.Context, role string) (bool, string) {
+func (s *Server) canCreateSeatUser(ctx context.Context, workspaceID, role string) (bool, string) {
 	if role == "Guest" {
 		return true, ""
 	}
-	ent, err := s.entitlements(ctx)
+	ent, err := s.entitlements(ctx, workspaceID)
 	if err != nil {
 		return true, ""
 	}
 	if !ent.CanAddSeat() {
 		return false, fmt.Sprintf(
-			"This server has reached its limit of %d active users. Add a license key for more seats, or remove an active user first. Boards stay readable.",
+			"This workspace has reached its limit of %d active users. Upgrade the plan for more seats, or remove an active user first. Boards stay readable.",
 			ent.Limit,
 		)
 	}
@@ -664,12 +1053,17 @@ func (s *Server) canCreateSeatUser(ctx context.Context, role string) (bool, stri
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	info := s.serverInfo(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":         true,
-		"name":       info.Name,
-		"signupOpen": info.SignupOpen,
-		"needsSetup": info.NeedsSetup,
-		"version":    info.Version,
-		"team":       true,
+		"ok":              true,
+		"name":            info.Name,
+		"signupOpen":      info.SignupOpen,
+		"signupMode":      info.SignupMode,
+		"needsSetup":      info.NeedsSetup,
+		"version":         info.Version,
+		"team":            true,
+		"mode":            info.Mode,
+		"billingProvider": info.BillingProvider,
+		"testMode":        info.TestMode,
+		"billingNote":     info.BillingNote,
 	})
 }
 
@@ -682,7 +1076,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	m, err := s.store.GetMembership(r.Context(), WorkspaceID, user.ID)
+	m, err := s.membershipFor(r.Context(), user)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"authenticated": false,
@@ -690,11 +1084,14 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	ent, _ := s.entitlements(r.Context(), m.WorkspaceID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authenticated": true,
-		"user":          userView(user),
+		"user":          s.viewUser(user),
 		"role":          m.Role,
+		"workspaceId":   m.WorkspaceID,
 		"server":        s.serverInfo(r.Context()),
+		"entitlements":  ent,
 	})
 }
 
@@ -708,27 +1105,28 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	state, revisions, err := s.buildState(ctx, user, m.Role)
+	wsID := m.WorkspaceID
+	state, revisions, err := s.buildState(ctx, wsID, user, m.Role)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not load the workspace.")
 		return
 	}
-	ent, err := s.entitlements(ctx)
+	ent, err := s.entitlements(ctx, wsID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "Could not check the server limits.")
+		writeErr(w, http.StatusInternalServerError, "Could not check the workspace limits.")
 		return
 	}
-	unread, _ := s.store.UnreadCount(ctx, user.ID)
+	unread, _ := s.store.UnreadCount(ctx, wsID, user.ID)
 	writeJSON(w, http.StatusOK, SyncResponse{
 		Authenticated: true,
-		User:          userView(user),
+		User:          s.viewUser(user),
 		Role:          m.Role,
 		Server:        s.serverInfo(ctx),
 		State:         state,
 		Revisions:     revisions,
 		Unread:        unread,
 		Entitlements:  ent,
-		Presence:      s.hub.Presence(WorkspaceID, s.now()),
+		Presence:      s.hub.Presence(wsID, s.now()),
 		ServerTime:    store.FormatTime(s.now()),
 	})
 }
@@ -745,11 +1143,42 @@ func validateDisplayName(name string) (string, string) {
 	return name, ""
 }
 
+// validateWorkspaceName returns a trimmed workspace name or a plain-word error.
+func validateWorkspaceName(name string) (string, string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", "Enter a workspace name."
+	}
+	if utf8.RuneCountInString(name) > 80 {
+		return "", "Use 80 characters or fewer for the workspace name."
+	}
+	return name, ""
+}
+
 // ---------- startup maintenance ----------
 
-// RunDailyBackup writes today's automatic backup if it is missing.
+// RunDailyBackup writes today's automatic backup if it is missing. In hosted
+// mode every workspace gets its own folder and file.
 func (s *Server) RunDailyBackup(ctx context.Context) (string, error) {
-	return s.store.WriteDailyBackup(ctx, s.now())
+	if !s.IsHosted() {
+		return s.store.WriteDailyBackup(ctx, s.now())
+	}
+	workspaces, err := s.store.ListWorkspaces(ctx)
+	if err != nil {
+		return "", err
+	}
+	last := ""
+	for _, w := range workspaces {
+		path, err := s.store.WriteWorkspaceDailyBackup(ctx, w.ID, s.now())
+		if err != nil {
+			return "", err
+		}
+		last = path
+	}
+	if last == "" {
+		last = s.store.BackupDir()
+	}
+	return last, nil
 }
 
 // StartBackground runs daily backups and presence cleanup until ctx is done.

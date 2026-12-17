@@ -14,7 +14,57 @@ import (
 	"kando/internal/store"
 )
 
-// handleGetBoard returns one board after checking read access.
+// canUseAutomation checks the plan feature gate for automation rules. On a
+// hosted Free workspace, existing rules stay readable and editable, but new
+// rules need a plan with the automations feature. Self-hosted keeps everything.
+func (s *Server) canUseAutomation(ctx context.Context, workspaceID string, existingRaw []byte, incoming map[string]any) bool {
+	if !s.IsHosted() {
+		return true
+	}
+	ent, err := s.entitlements(ctx, workspaceID)
+	if err != nil || ent.HasFeature("automations") {
+		return true
+	}
+	incomingIDs := automationRuleIDs(incoming)
+	if len(incomingIDs) == 0 {
+		return true
+	}
+	existingIDs := map[string]bool{}
+	if len(existingRaw) > 0 {
+		var prev map[string]any
+		if err := json.Unmarshal(existingRaw, &prev); err == nil {
+			for _, id := range automationRuleIDs(prev) {
+				existingIDs[id] = true
+			}
+		}
+	}
+	for _, id := range incomingIDs {
+		if !existingIDs[id] {
+			return false
+		}
+	}
+	return true
+}
+
+func automationRuleIDs(board map[string]any) []string {
+	auto, _ := board["automation"].(map[string]any)
+	if auto == nil {
+		return nil
+	}
+	rules, _ := auto["rules"].([]any)
+	var ids []string
+	for _, r := range rules {
+		if rm, ok := r.(map[string]any); ok {
+			if id, _ := rm["id"].(string); id != "" {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
+// handleGetBoard returns one board after checking read access. Boards of
+// another workspace are reported as not found.
 func (s *Server) handleGetBoard(w http.ResponseWriter, r *http.Request) {
 	user, _, ok := s.requireUser(w, r)
 	if !ok {
@@ -25,7 +75,7 @@ func (s *Server) handleGetBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rec, err := s.store.GetBoard(r.Context(), r.PathValue("id"))
-	if err != nil {
+	if err != nil || rec.WorkspaceID != m.WorkspaceID {
 		writeErr(w, http.StatusNotFound, "Board not found.")
 		return
 	}
@@ -63,6 +113,8 @@ func (s *Server) handleCreateBoard(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "Observers and Guests cannot create boards.")
 		return
 	}
+	ctx := r.Context()
+	wsID := m.WorkspaceID
 	var req createBoardRequest
 	if !readJSON(w, r, &req) {
 		return
@@ -82,7 +134,11 @@ func (s *Server) handleCreateBoard(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "The board needs a title.")
 		return
 	}
-	if _, err := s.store.GetBoard(r.Context(), id); err == nil {
+	if !s.canUseAutomation(ctx, wsID, nil, board) {
+		writeErr(w, http.StatusForbidden, "Automations need the Pro plan. Upgrade in Plan & billing to add rules.")
+		return
+	}
+	if _, err := s.store.GetBoard(ctx, id); err == nil {
 		writeErr(w, http.StatusConflict, "A board with this id already exists.")
 		return
 	} else if !errors.Is(err, store.ErrNotFound) {
@@ -91,7 +147,7 @@ func (s *Server) handleCreateBoard(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	nowStr := store.FormatTime(now)
-	board["workspaceId"] = WorkspaceID
+	board["workspaceId"] = wsID
 	ensurePermissions(board)
 	roles, _ := nestedMap(board, "permissions", "roles")
 	if roles != nil {
@@ -107,18 +163,18 @@ func (s *Server) handleCreateBoard(w http.ResponseWriter, r *http.Request) {
 	}
 	rec := &store.BoardRecord{
 		ID:          id,
-		WorkspaceID: WorkspaceID,
+		WorkspaceID: wsID,
 		Data:        string(normalized),
 		Revision:    1,
 		UpdatedBy:   user.DisplayName,
 		UpdatedAt:   nowStr,
 	}
-	if err := s.store.InsertBoard(r.Context(), rec); err != nil {
+	if err := s.store.InsertBoard(ctx, rec); err != nil {
 		writeErr(w, http.StatusConflict, "A board with this id already exists.")
 		return
 	}
 	meta, _ := parseBoardMeta(normalized)
-	s.broadcastBoard(r.Context(), meta, Event{Type: "board", Data: map[string]any{
+	s.broadcastBoard(ctx, wsID, meta, Event{Type: "board", Data: map[string]any{
 		"board":     json.RawMessage(normalized),
 		"revision":  1,
 		"updatedBy": user.DisplayName,
@@ -147,9 +203,10 @@ func (s *Server) handleUpdateBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	wsID := m.WorkspaceID
 	boardID := r.PathValue("id")
 	existing, err := s.store.GetBoard(ctx, boardID)
-	if err != nil {
+	if err != nil || existing.WorkspaceID != wsID {
 		writeErr(w, http.StatusNotFound, "Board not found.")
 		return
 	}
@@ -180,7 +237,7 @@ func (s *Server) handleUpdateBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	incoming["id"] = boardID
-	incoming["workspaceId"] = WorkspaceID
+	incoming["workspaceId"] = wsID
 	// Only a workspace Admin or a board Admin may change sharing (visibility and
 	// role overrides). Other writers keep the stored sharing settings, so a
 	// plain board member cannot widen access or promote themselves.
@@ -200,6 +257,10 @@ func (s *Server) handleUpdateBoard(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if !s.canUseAutomation(ctx, wsID, []byte(existing.Data), incoming) {
+		writeErr(w, http.StatusForbidden, "Automations need the Pro plan. Upgrade in Plan & billing to add rules.")
+		return
+	}
 	now := s.now()
 	nowStr := store.FormatTime(now)
 	normalized, newMeta, mentions, err := normalizeBoardWrite([]byte(existing.Data), incoming, user.DisplayName, nowStr)
@@ -207,8 +268,12 @@ func (s *Server) handleUpdateBoard(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "The board data is not valid.")
 		return
 	}
-	revision, err := s.store.UpdateBoard(ctx, boardID, string(normalized), user.DisplayName, nowStr)
+	revision, err := s.store.UpdateBoard(ctx, boardID, wsID, string(normalized), user.DisplayName, nowStr)
 	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeErr(w, http.StatusNotFound, "Board not found.")
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "Could not save the board.")
 		return
 	}
@@ -223,7 +288,7 @@ func (s *Server) handleUpdateBoard(w http.ResponseWriter, r *http.Request) {
 	if stale {
 		response["previousUpdatedBy"] = existing.UpdatedBy
 	}
-	s.broadcastBoard(ctx, newMeta, Event{Type: "board", Data: map[string]any{
+	s.broadcastBoard(ctx, wsID, newMeta, Event{Type: "board", Data: map[string]any{
 		"board":     json.RawMessage(normalized),
 		"revision":  revision,
 		"updatedBy": user.DisplayName,
@@ -233,10 +298,10 @@ func (s *Server) handleUpdateBoard(w http.ResponseWriter, r *http.Request) {
 	if sharingChanged(oldMeta, newMeta) {
 		// Sharing changed: tell every client to reload its workspace so newly
 		// removed users drop the board and newly added users see it at once.
-		s.reloadWorkspace("sharing-changed")
+		s.reloadWorkspace(wsID, "sharing-changed")
 	}
 	if len(mentions) > 0 {
-		s.notifyMentions(ctx, boardID, mentions, user, nowStr)
+		s.notifyMentions(ctx, wsID, boardID, mentions, user, nowStr)
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -266,9 +331,11 @@ func (s *Server) handleDeleteBoard(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	ctx := r.Context()
+	wsID := m.WorkspaceID
 	boardID := r.PathValue("id")
-	existing, err := s.store.GetBoard(r.Context(), boardID)
-	if err != nil {
+	existing, err := s.store.GetBoard(ctx, boardID)
+	if err != nil || existing.WorkspaceID != wsID {
 		writeErr(w, http.StatusNotFound, "Board not found.")
 		return
 	}
@@ -282,11 +349,11 @@ func (s *Server) handleDeleteBoard(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "Only a board Admin or a workspace Admin can delete this board.")
 		return
 	}
-	if err := s.store.DeleteBoard(r.Context(), boardID); err != nil {
+	if err := s.store.DeleteBoard(ctx, boardID, wsID); err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not delete the board.")
 		return
 	}
-	s.broadcastBoard(r.Context(), meta, Event{Type: "board_deleted", Data: map[string]any{
+	s.broadcastBoard(ctx, wsID, meta, Event{Type: "board_deleted", Data: map[string]any{
 		"boardId":  boardID,
 		"userId":   user.ID,
 		"userName": user.DisplayName,
@@ -316,7 +383,8 @@ func (s *Server) handleUpdateWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	current, err := s.loadWorkspace(ctx)
+	wsID := m.WorkspaceID
+	current, err := s.loadWorkspace(ctx, wsID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not load the workspace.")
 		return
@@ -347,11 +415,11 @@ func (s *Server) handleUpdateWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "Could not save the workspace.")
 		return
 	}
-	if err := s.store.UpsertWorkspace(ctx, WorkspaceID, string(data), nowStr); err != nil {
+	if err := s.store.UpsertWorkspace(ctx, wsID, string(data), nowStr); err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not save the workspace.")
 		return
 	}
-	s.hub.Broadcast(WorkspaceID, Event{Type: "workspace", Data: map[string]any{
+	s.hub.Broadcast(wsID, Event{Type: "workspace", Data: map[string]any{
 		"workspace": current,
 		"updatedBy": user.DisplayName,
 		"userId":    user.ID,
@@ -374,13 +442,14 @@ func (s *Server) handlePresence(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	wsID := m.WorkspaceID
 	var req presenceRequest
 	if !readJSON(w, r, &req) {
 		return
 	}
 	if req.BoardID != "" {
 		rec, err := s.store.GetBoard(r.Context(), req.BoardID)
-		if err != nil {
+		if err != nil || rec.WorkspaceID != wsID {
 			writeErr(w, http.StatusNotFound, "Board not found.")
 			return
 		}
@@ -390,8 +459,8 @@ func (s *Server) handlePresence(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.hub.SetPresence(WorkspaceID, user.ID, user.DisplayName, req.BoardID, s.now())
-	s.broadcastPresence(WorkspaceID)
+	s.hub.SetPresence(wsID, user.ID, user.DisplayName, req.BoardID, s.now())
+	s.broadcastPresence(wsID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -400,9 +469,11 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, ok := s.requireMembership(w, r, user); !ok {
+	m, ok := s.requireMembership(w, r, user)
+	if !ok {
 		return
 	}
+	wsID := m.WorkspaceID
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeErr(w, http.StatusInternalServerError, "Streaming is not supported by this connection.")
@@ -413,10 +484,10 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	client := s.hub.Register(WorkspaceID, user.ID)
+	client := s.hub.Register(wsID, user.ID)
 	defer func() {
 		if s.hub.Unregister(client) {
-			s.broadcastPresence(WorkspaceID)
+			s.broadcastPresence(wsID)
 		}
 	}()
 	_, _ = io.WriteString(w, "retry: 3000\n\n")
@@ -454,8 +525,8 @@ func writeEvent(w io.Writer, ev Event) bool {
 }
 
 // broadcastBoard sends an event only to workspace members who may read board.
-func (s *Server) broadcastBoard(ctx context.Context, meta boardMeta, ev Event, extra map[string]bool) {
-	ws, err := s.loadWorkspace(ctx)
+func (s *Server) broadcastBoard(ctx context.Context, workspaceID string, meta boardMeta, ev Event, extra map[string]bool) {
+	ws, err := s.loadWorkspace(ctx, workspaceID)
 	if err != nil {
 		return
 	}
@@ -470,7 +541,7 @@ func (s *Server) broadcastBoard(ctx context.Context, meta boardMeta, ev Event, e
 			only[member.ID] = true
 		}
 	}
-	s.hub.Broadcast(WorkspaceID, ev, only)
+	s.hub.Broadcast(workspaceID, ev, only)
 }
 
 // ---------- notifications ----------
@@ -480,15 +551,18 @@ func (s *Server) handleListNotifications(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	if _, ok := s.requireMembership(w, r, user); !ok {
+	m, ok := s.requireMembership(w, r, user)
+	if !ok {
 		return
 	}
-	list, err := s.store.ListNotifications(r.Context(), user.ID, 100)
+	ctx := r.Context()
+	wsID := m.WorkspaceID
+	list, err := s.store.ListNotifications(ctx, wsID, user.ID, 100)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not load notifications.")
 		return
 	}
-	unread, _ := s.store.UnreadCount(r.Context(), user.ID)
+	unread, _ := s.store.UnreadCount(ctx, wsID, user.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"notifications": list, "unread": unread})
 }
 
@@ -497,11 +571,14 @@ func (s *Server) handleReadNotification(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	if _, ok := s.requireMembership(w, r, user); !ok {
+	m, ok := s.requireMembership(w, r, user)
+	if !ok {
 		return
 	}
+	ctx := r.Context()
+	wsID := m.WorkspaceID
 	id := r.PathValue("id")
-	if err := s.store.MarkNotificationRead(r.Context(), user.ID, id, store.FormatTime(s.now())); err != nil {
+	if err := s.store.MarkNotificationRead(ctx, wsID, user.ID, id, store.FormatTime(s.now())); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, "Notification not found.")
 			return
@@ -509,7 +586,7 @@ func (s *Server) handleReadNotification(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, "Could not update the notification.")
 		return
 	}
-	unread, _ := s.store.UnreadCount(r.Context(), user.ID)
+	unread, _ := s.store.UnreadCount(ctx, wsID, user.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "unread": unread})
 }
 
@@ -518,10 +595,12 @@ func (s *Server) handleReadAllNotifications(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	if _, ok := s.requireMembership(w, r, user); !ok {
+	m, ok := s.requireMembership(w, r, user)
+	if !ok {
 		return
 	}
-	if err := s.store.MarkAllNotificationsRead(r.Context(), user.ID, store.FormatTime(s.now())); err != nil {
+	ctx := r.Context()
+	if err := s.store.MarkAllNotificationsRead(ctx, m.WorkspaceID, user.ID, store.FormatTime(s.now())); err != nil {
 		writeErr(w, http.StatusInternalServerError, "Could not update notifications.")
 		return
 	}
@@ -663,8 +742,8 @@ func normalizeBoardWrite(prevRaw []byte, next map[string]any, authorName, nowStr
 	return normalized, meta, mentions, nil
 }
 
-func (s *Server) notifyMentions(ctx context.Context, boardID string, mentions []commentMention, author *store.User, nowStr string) {
-	ws, err := s.loadWorkspace(ctx)
+func (s *Server) notifyMentions(ctx context.Context, workspaceID, boardID string, mentions []commentMention, author *store.User, nowStr string) {
+	ws, err := s.loadWorkspace(ctx, workspaceID)
 	if err != nil {
 		return
 	}
@@ -682,7 +761,7 @@ func (s *Server) notifyMentions(ctx context.Context, boardID string, mentions []
 			}
 			n := &store.Notification{
 				ID:          id,
-				WorkspaceID: WorkspaceID,
+				WorkspaceID: workspaceID,
 				UserID:      member.ID,
 				Type:        "mention",
 				Text:        fmt.Sprintf("%s mentioned you in “%s”", author.DisplayName, cm.CardTitle),
@@ -695,8 +774,8 @@ func (s *Server) notifyMentions(ctx context.Context, boardID string, mentions []
 			if err := s.store.AddNotification(ctx, n); err != nil {
 				continue
 			}
-			unread, _ := s.store.UnreadCount(ctx, member.ID)
-			s.hub.Broadcast(WorkspaceID, Event{Type: "notification", Data: map[string]any{
+			unread, _ := s.store.UnreadCount(ctx, workspaceID, member.ID)
+			s.hub.Broadcast(workspaceID, Event{Type: "notification", Data: map[string]any{
 				"userId":       member.ID,
 				"unread":       unread,
 				"notification": n,

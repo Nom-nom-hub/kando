@@ -63,9 +63,12 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [workspaceName, setWorkspaceName] = useState('');
+  const [waitlistedMessage, setWaitlistedMessage] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const firstFieldRef = useRef<HTMLInputElement>(null);
+  const hosted = server?.mode === 'hosted';
 
   useEffect(() => {
     if (initialMessage) setSubmitError(initialMessage);
@@ -115,6 +118,7 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
   const switchMode = (next: AuthMode) => {
     setMode(next);
     setSubmitError(null);
+    setWaitlistedMessage(null);
     setPassword('');
   };
 
@@ -127,11 +131,19 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
       if (mode === 'signin') {
         await teamApi.login({ email: email.trim(), password });
       } else if (mode === 'signup') {
-        await teamApi.signup({
+        const res = await teamApi.signup({
           email: email.trim(),
           displayName: displayName.trim(),
           password,
+          ...(hosted ? { workspaceName: workspaceName.trim() } : {}),
         });
+        if (res.waitlisted) {
+          setWaitlistedMessage(
+            res.message ||
+              'You are on the waiting list. We will email you when your workspace is ready.',
+          );
+          return;
+        }
       } else {
         if (!inviteToken) {
           setSubmitError('This invite link is missing its token. Ask an Admin for a new link.');
@@ -196,8 +208,11 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
   }
 
   const serverName = server?.name || invite?.server.name || 'Kando team server';
-  const needsSetup = Boolean(server?.needsSetup && !invite);
+  const hostedMode = Boolean(hosted);
+  const needsSetup = Boolean(server?.needsSetup && !invite && !hostedMode);
   const signupOpen = server?.signupOpen ?? true;
+  const signupMode = server?.signupMode ?? (signupOpen ? 'open' : 'closed');
+  const waitlistMode = hostedMode && signupMode === 'waitlist';
   const effectiveMode: AuthMode = mode === 'invite' && !inviteToken ? 'signin' : mode;
 
   const heading =
@@ -206,27 +221,43 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
       : effectiveMode === 'signup'
         ? needsSetup
           ? 'Set up your team server'
-          : `Create your ${serverName} account`
+          : hostedMode
+            ? waitlistMode
+              ? 'Join the waiting list'
+              : 'Create your workspace'
+            : `Create your ${serverName} account`
         : `Join ${invite?.workspaceName || 'the workspace'}`;
   const subtitle =
     effectiveMode === 'signin'
-      ? 'Use the account your Admin created for you, or the one you signed up with.'
+      ? hostedMode
+        ? 'Use the account you signed up with, or the one your workspace Admin created for you.'
+        : 'Use the account your Admin created for you, or the one you signed up with.'
       : effectiveMode === 'signup'
         ? needsSetup
           ? 'Create the first account. It becomes the workspace Admin and can invite the rest of the team.'
-          : 'Create a local account on this server. No email is sent and no cloud service is used.'
+          : hostedMode
+            ? waitlistMode
+              ? 'Sign-ups open in steps. Leave your details and we will email you when your workspace is ready. No account is created yet.'
+              : 'Start free with up to 10 active users. No card needed. We will email you a verification link.'
+            : 'Create a local account on this server. No email is sent and no cloud service is used.'
         : 'Create your account to join the workspace. This invite link works once.';
 
   const submitLabel = submitting
     ? effectiveMode === 'signin'
       ? 'Signing in…'
       : effectiveMode === 'signup'
-        ? 'Creating account…'
+        ? waitlistMode
+          ? 'Joining…'
+          : 'Creating workspace…'
         : 'Joining…'
     : effectiveMode === 'signin'
       ? 'Sign in'
       : effectiveMode === 'signup'
-        ? 'Create account'
+        ? waitlistMode
+          ? 'Join waiting list'
+          : hostedMode
+            ? 'Create workspace'
+            : 'Create account'
         : 'Join workspace';
 
   const emailLocked = effectiveMode === 'invite' && Boolean(invite?.email);
@@ -253,19 +284,26 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
         </div>
         <div className="relative z-10 max-w-[30rem]">
           <p className="text-[11.5px] font-bold uppercase tracking-[0.2em] text-[#f2b49c]">
-            Team server
+            {hostedMode ? 'Kando hosted' : 'Team server'}
           </p>
           <h1 className="mt-3 font-display text-[46px] font-semibold leading-[1.04] tracking-[-0.03em] xl:text-[54px]">
-            Your team&apos;s boards, on your own server.
+            {hostedMode
+              ? "Your team's boards, ready in a minute."
+              : "Your team's boards, on your own server."}
           </h1>
           <p className="mt-4 max-w-[26rem] text-[15.5px] leading-relaxed text-[#f8f4ec]/75">
-            Sign in, share boards, and see each other&apos;s changes in seconds. Runs on a computer
-            in your office or a small VPS — no cloud needed.
+            {hostedMode
+              ? "Sign up free, invite your team, and see each other's changes in seconds. Upgrade to Pro or Team when you need more."
+              : "Sign in, share boards, and see each other's changes in seconds. Runs on a computer in your office or a small VPS — no cloud needed."}
           </p>
           <ul className="mt-8 space-y-3.5 text-[14px] text-[#f8f4ec]/90">
             <li className="flex items-start gap-3">
               <Users size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-[#f2b49c]" />
-              <span>Local accounts and roles for a team of 5 to 15 people.</span>
+              <span>
+                {hostedMode
+                  ? 'One private workspace per team, with roles for Admins, Members and Guests.'
+                  : 'Local accounts and roles for a team of 5 to 15 people.'}
+              </span>
             </li>
             <li className="flex items-start gap-3">
               <WifiOff size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-[#f2b49c]" />
@@ -273,12 +311,18 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
             </li>
             <li className="flex items-start gap-3">
               <ShieldCheck size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-[#f2b49c]" />
-              <span>Free for up to 10 active users. Your data stays in your hands.</span>
+              <span>
+                {hostedMode
+                  ? 'Free for up to 10 active users. Pro $39 a year, Team $3 per user a month — paid plans arrive at launch.'
+                  : 'Free for up to 10 active users. Your data stays in your hands.'}
+              </span>
             </li>
           </ul>
         </div>
         <p className="relative z-10 text-[11.5px] font-semibold uppercase tracking-[0.16em] text-[#f8f4ec]/45">
-          Self-hosted · No telemetry · No external services
+          {hostedMode
+            ? 'Hosted by Kando · Free up to 10 active users · No card needed'
+            : 'Self-hosted · No telemetry · No external services'}
         </p>
       </aside>
 
@@ -314,7 +358,30 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
           ) : null}
 
           <div className="mt-6 rounded-[28px] border border-line bg-surface p-5 shadow-card sm:p-7">
-            {effectiveMode === 'invite' && inviteError ? (
+            {waitlistedMessage ? (
+              <div data-testid="waitlist-confirmation" role="status">
+                <span className="grid h-11 w-11 place-items-center rounded-full bg-fern-soft text-fern">
+                  <ShieldCheck size={20} aria-hidden="true" />
+                </span>
+                <h3 className="mt-3 font-display text-[24px] font-semibold leading-tight tracking-[-0.02em] text-ink">
+                  You are on the waiting list
+                </h3>
+                <p className="mt-2 text-[13.5px] leading-relaxed text-ink-soft">
+                  {waitlistedMessage}
+                </p>
+                <p className="mt-2 text-[12.5px] leading-relaxed text-muted">
+                  No account was created yet. We sent a confirmation email. When your workspace is
+                  approved, we will email you a verification link.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => switchMode('signin')}
+                  className="mt-5 inline-flex h-11 items-center justify-center rounded-full bg-ink px-5 text-sm font-bold text-paper transition hover:bg-[#2b352f]"
+                >
+                  Back to sign in
+                </button>
+              </div>
+            ) : effectiveMode === 'invite' && inviteError ? (
               <div role="alert" className="rounded-2xl border border-[#F0D79A] bg-[#FBF0D2] p-4 text-[13px] leading-relaxed text-[#71500A]">
                 <p className="flex items-start gap-2 font-bold">
                   <TriangleAlert size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
@@ -345,11 +412,32 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
                 ) : null}
 
                 <form onSubmit={handleSubmit} className="space-y-4" noValidate={false}>
+                  {effectiveMode === 'signup' && hostedMode ? (
+                    <label className="block">
+                      <span className="text-[12px] font-bold text-ink-soft">Workspace name</span>
+                      <input
+                        ref={firstFieldRef}
+                        id="auth-workspace-name"
+                        name="workspaceName"
+                        value={workspaceName}
+                        onChange={(event) => setWorkspaceName(event.target.value)}
+                        required
+                        maxLength={80}
+                        autoComplete="organization"
+                        placeholder="Acme Team"
+                        className={FIELD_CLASS}
+                      />
+                    </label>
+                  ) : null}
                   {effectiveMode !== 'signin' ? (
                     <label className="block">
                       <span className="text-[12px] font-bold text-ink-soft">Display name</span>
                       <input
-                        ref={effectiveMode === 'signup' || effectiveMode === 'invite' ? firstFieldRef : undefined}
+                        ref={
+                          effectiveMode === 'invite' || (effectiveMode === 'signup' && !hostedMode)
+                            ? firstFieldRef
+                            : undefined
+                        }
                         id="auth-display-name"
                         name="name"
                         value={displayName}
@@ -424,18 +512,24 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
             {effectiveMode === 'signin' ? (
               signupOpen ? (
                 <p>
-                  New to this server?{' '}
+                  {hostedMode ? (waitlistMode ? 'Want to try Kando?' : 'New to Kando?') : 'New to this server?'}{' '}
                   <button
                     type="button"
                     onClick={() => switchMode('signup')}
                     className="font-bold text-ink underline decoration-ember/60 decoration-2 underline-offset-4 transition hover:text-ember-strong"
                   >
-                    Create an account
+                    {hostedMode
+                      ? waitlistMode
+                        ? 'Join the waiting list'
+                        : 'Create a free workspace'
+                      : 'Create an account'}
                   </button>
                 </p>
               ) : (
                 <p className="text-muted">
-                  Sign-up is closed on this server. Ask an Admin for an invite link.
+                  {hostedMode
+                    ? 'Sign-up is closed right now. Ask for an invite link or check back later.'
+                    : 'Sign-up is closed on this server. Ask an Admin for an invite link.'}
                 </p>
               )
             ) : (
@@ -464,8 +558,21 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
             ) : null}
           </div>
 
+          {hostedMode ? (
+            <p className="mt-5 text-center text-[12.5px] font-semibold text-ink-soft">
+              Free for up to 10 active users ·{' '}
+              <a
+                href="/pricing"
+                className="font-bold text-ink underline decoration-ember/60 decoration-2 underline-offset-4 transition hover:text-ember-strong"
+              >
+                See plans and pricing
+              </a>
+            </p>
+          ) : null}
           <p className="mt-8 text-center text-[11.5px] leading-relaxed text-muted">
-            No email is sent by this server. Trouble signing in? Ask a workspace Admin to help.
+            {hostedMode
+              ? 'We send a verification email after sign-up. Trouble signing in? Ask a workspace Admin to help.'
+              : 'No email is sent by this server. Trouble signing in? Ask a workspace Admin to help.'}
           </p>
         </div>
       </main>

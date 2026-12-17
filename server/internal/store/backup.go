@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -17,19 +18,29 @@ const BackupFormat = "kando-server-backup"
 // BackupVersion is the current backup file shape.
 const BackupVersion = 1
 
-// Backup is a complete, human-readable export of the server data. Password
-// hashes are included so a restore keeps every sign-in working.
+// Backup is a complete, human-readable export of server data. For a hosted
+// workspace backup, WorkspaceID is set and every row belongs to that workspace.
+// Password hashes are included so a restore keeps every sign-in working.
 type Backup struct {
-	Format        string            `json:"format"`
-	Version       int               `json:"version"`
-	ExportedAt    string            `json:"exportedAt"`
-	Settings      map[string]string `json:"settings"`
-	Users         []User            `json:"users"`
-	Workspaces    []WorkspaceRecord `json:"workspaces"`
-	Memberships   []Membership      `json:"memberships"`
-	Boards        []BoardRecord     `json:"boards"`
-	Invitations   []Invitation      `json:"invitations"`
-	Notifications []Notification    `json:"notifications"`
+	Format             string              `json:"format"`
+	Version            int                 `json:"version"`
+	ExportedAt         string              `json:"exportedAt"`
+	WorkspaceID        string              `json:"workspaceId,omitempty"`
+	Settings           map[string]string   `json:"settings"`
+	Users              []User              `json:"users"`
+	Workspaces         []WorkspaceRecord   `json:"workspaces"`
+	Memberships        []Membership        `json:"memberships"`
+	Boards             []BoardRecord       `json:"boards"`
+	Invitations        []Invitation        `json:"invitations"`
+	Notifications      []Notification      `json:"notifications"`
+	Plan               *WorkspacePlan      `json:"plan,omitempty"`
+	WorkspacePlans     []WorkspacePlan     `json:"workspacePlans,omitempty"`
+	EmailVerifications []EmailVerification `json:"emailVerifications,omitempty"`
+	EmailOutbox        []EmailOutboxEntry  `json:"emailOutbox,omitempty"`
+	SignupRequests     []SignupRequest     `json:"signupRequests,omitempty"`
+	Invoices           []InvoiceRecord     `json:"invoices,omitempty"`
+	LicenseKeys        []LicenseKey        `json:"licenseKeys,omitempty"`
+	BillingEvents      []BillingEvent      `json:"billingEvents,omitempty"`
 }
 
 // ExportBackup reads every table into a Backup value.
@@ -140,6 +151,94 @@ func (s *Store) ExportBackup(ctx context.Context, now time.Time) (*Backup, error
 	}
 	nrows.Close()
 
+	if plans, err := s.ListWorkspacePlans(ctx); err == nil {
+		b.WorkspacePlans = plans
+	}
+	if list, err := s.listEmailVerifications(ctx); err == nil {
+		b.EmailVerifications = list
+	}
+	if list, err := s.ListEmailOutbox(ctx, 500); err == nil {
+		b.EmailOutbox = list
+	}
+	if list, err := s.ListSignupRequests(ctx, ""); err == nil {
+		b.SignupRequests = list
+	}
+	if list, err := s.listAllInvoices(ctx); err == nil {
+		b.Invoices = list
+	}
+	if list, err := s.ListLicenseKeys(ctx); err == nil {
+		b.LicenseKeys = list
+	}
+	if list, err := s.listBillingEvents(ctx); err == nil {
+		b.BillingEvents = list
+	}
+	return b, nil
+}
+
+// ExportWorkspaceBackup reads only one workspace's rows. Hosted admin backups
+// use this so a workspace never sees another workspace's data.
+func (s *Store) ExportWorkspaceBackup(ctx context.Context, workspaceID string, now time.Time) (*Backup, error) {
+	b := &Backup{
+		Format:        BackupFormat,
+		Version:       BackupVersion,
+		ExportedAt:    FormatTime(now),
+		WorkspaceID:   workspaceID,
+		Settings:      map[string]string{},
+		Users:         []User{},
+		Workspaces:    []WorkspaceRecord{},
+		Memberships:   []Membership{},
+		Boards:        []BoardRecord{},
+		Invitations:   []Invitation{},
+		Notifications: []Notification{},
+	}
+	ws, err := s.GetWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	b.Workspaces = []WorkspaceRecord{*ws}
+
+	users, err := s.ListUsersInWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if users == nil {
+		users = []User{}
+	}
+	b.Users = users
+
+	memberships, err := s.ListMemberships(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range memberships {
+		b.Memberships = append(b.Memberships, Membership{
+			WorkspaceID: m.WorkspaceID, UserID: m.UserID, Role: m.Role, CreatedAt: m.CreatedAt,
+		})
+	}
+
+	boards, err := s.ListBoards(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if boards != nil {
+		b.Boards = boards
+	}
+
+	invites, err := s.listAllInvitations(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	b.Invitations = invites
+
+	notifications, err := s.listAllNotifications(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	b.Notifications = notifications
+
+	if plan, err := s.GetWorkspacePlan(ctx, workspaceID); err == nil {
+		b.Plan = plan
+	}
 	return b, nil
 }
 
@@ -174,7 +273,11 @@ func (s *Store) RestoreBackup(ctx context.Context, b *Backup) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"sessions", "notifications", "invitations", "boards", "memberships", "workspaces", "users", "settings"} {
+	for _, table := range []string{
+		"sessions", "notifications", "invitations", "boards", "memberships", "workspaces",
+		"workspace_plans", "email_verifications", "password_resets", "email_outbox",
+		"signup_requests", "billing_events", "invoices", "license_keys", "users", "settings",
+	} {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM `+table); err != nil {
 			return err
 		}
@@ -186,9 +289,9 @@ func (s *Store) RestoreBackup(ctx context.Context, b *Backup) error {
 	}
 	for _, u := range b.Users {
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO users(id, email, display_name, password_hash, is_admin, disabled, created_at, last_login_at, last_seen_at)
-			 VALUES(?,?,?,?,?,?,?,?,?)`,
-			u.ID, u.Email, u.DisplayName, u.PasswordHash, boolInt(u.IsAdmin), boolInt(u.Disabled), u.CreatedAt, u.LastLoginAt, u.LastSeenAt); err != nil {
+			`INSERT INTO users(id, email, display_name, password_hash, is_admin, disabled, email_verified, created_at, last_login_at, last_seen_at)
+			 VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			u.ID, u.Email, u.DisplayName, u.PasswordHash, boolInt(u.IsAdmin), boolInt(u.Disabled), boolInt(u.EmailVerified), u.CreatedAt, u.LastLoginAt, u.LastSeenAt); err != nil {
 			return fmt.Errorf("restore user %s: %w", u.Email, err)
 		}
 	}
@@ -227,26 +330,212 @@ func (s *Store) RestoreBackup(ctx context.Context, b *Backup) error {
 			return fmt.Errorf("restore notification: %w", err)
 		}
 	}
+	for _, p := range b.WorkspacePlans {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO workspace_plans(workspace_id, plan, status, provider, customer_id, subscription_id, seats, current_period_end, cancel_at_period_end, updated_at)
+			 VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			p.WorkspaceID, p.Plan, p.Status, p.Provider, p.CustomerID, p.SubscriptionID, p.Seats, p.CurrentPeriodEnd, boolInt(p.CancelAtPeriodEnd), p.UpdatedAt); err != nil {
+			return fmt.Errorf("restore plan: %w", err)
+		}
+	}
+	for _, v := range b.EmailVerifications {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO email_verifications(token_hash, user_id, email, created_at, expires_at, used_at) VALUES(?,?,?,?,?,?)`,
+			v.TokenHash, v.UserID, v.Email, v.CreatedAt, v.ExpiresAt, v.UsedAt); err != nil {
+			return fmt.Errorf("restore verification: %w", err)
+		}
+	}
+	for _, e := range b.EmailOutbox {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO email_outbox(id, workspace_id, to_email, template, subject, body, status, error, created_at, sent_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			e.ID, e.WorkspaceID, e.ToEmail, e.Template, e.Subject, e.Body, e.Status, e.Error, e.CreatedAt, e.SentAt); err != nil {
+			return fmt.Errorf("restore outbox: %w", err)
+		}
+	}
+	for _, r := range b.SignupRequests {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO signup_requests(id, email, display_name, workspace_name, password_hash, status, created_at, decided_at, decided_by) VALUES(?,?,?,?,?,?,?,?,?)`,
+			r.ID, r.Email, r.DisplayName, r.WorkspaceName, r.PasswordHash, r.Status, r.CreatedAt, r.DecidedAt, r.DecidedBy); err != nil {
+			return fmt.Errorf("restore signup request: %w", err)
+		}
+	}
+	for _, inv := range b.Invoices {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO invoices(id, workspace_id, customer_id, provider, number, amount_cents, currency, status, description, period_start, period_end, created_at, url) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			inv.ID, inv.WorkspaceID, inv.CustomerID, inv.Provider, inv.Number, inv.AmountCents, inv.Currency, inv.Status, inv.Description, inv.PeriodStart, inv.PeriodEnd, inv.CreatedAt, inv.URL); err != nil {
+			return fmt.Errorf("restore invoice: %w", err)
+		}
+	}
+	for _, k := range b.LicenseKeys {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO license_keys(id, workspace_id, customer, email, seats, expires, key, status, created_at, revoked_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			k.ID, k.WorkspaceID, k.Customer, k.Email, k.Seats, k.Expires, k.Key, k.Status, k.CreatedAt, k.RevokedAt); err != nil {
+			return fmt.Errorf("restore license key: %w", err)
+		}
+	}
+	for _, e := range b.BillingEvents {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO billing_events(id, provider, type, workspace_id, received_at) VALUES(?,?,?,?,?)`,
+			e.ID, e.Provider, e.Type, e.WorkspaceID, e.ReceivedAt); err != nil {
+			return fmt.Errorf("restore billing event: %w", err)
+		}
+	}
 	return tx.Commit()
+}
+
+// RestoreWorkspaceBackup replaces one workspace's data with a workspace backup
+// in one transaction. Other workspaces, billing records and sessions of other
+// users are left alone.
+func (s *Store) RestoreWorkspaceBackup(ctx context.Context, workspaceID string, b *Backup) error {
+	if err := ValidateBackup(b); err != nil {
+		return err
+	}
+	found := false
+	for _, w := range b.Workspaces {
+		if w.ID == workspaceID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return fmt.Errorf("This backup belongs to another workspace.")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	currentUsers, err := usersOfWorkspace(ctx, tx, workspaceID)
+	if err != nil {
+		return err
+	}
+	currentEmails := map[string]bool{}
+	for _, id := range currentUsers {
+		if u, err := scanUser(tx.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE id = ?`, id)); err == nil {
+			currentEmails[u.Email] = true
+		}
+	}
+	for _, u := range b.Users {
+		if currentEmails[strings.ToLower(u.Email)] {
+			continue
+		}
+		if _, err := scanUser(tx.QueryRowContext(ctx, `SELECT `+userColumns+` FROM users WHERE email = ?`, strings.ToLower(u.Email))); err == nil {
+			return fmt.Errorf("The account %s already belongs to another workspace.", u.Email)
+		}
+	}
+	for _, id := range currentUsers {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id); err != nil {
+			return err
+		}
+	}
+	for _, stmt := range []string{
+		`DELETE FROM notifications WHERE workspace_id = ?`,
+		`DELETE FROM invitations WHERE workspace_id = ?`,
+		`DELETE FROM boards WHERE workspace_id = ?`,
+		`DELETE FROM memberships WHERE workspace_id = ?`,
+		`DELETE FROM workspaces WHERE id = ?`,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt, workspaceID); err != nil {
+			return err
+		}
+	}
+	for _, w := range b.Workspaces {
+		if w.ID != workspaceID {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO workspaces(id, data, updated_at) VALUES(?,?,?)`, w.ID, w.Data, w.UpdatedAt); err != nil {
+			return fmt.Errorf("restore workspace: %w", err)
+		}
+	}
+	for _, u := range b.Users {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO users(id, email, display_name, password_hash, is_admin, disabled, email_verified, created_at, last_login_at, last_seen_at)
+			 VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			u.ID, strings.ToLower(u.Email), u.DisplayName, u.PasswordHash, boolInt(u.IsAdmin), boolInt(u.Disabled), boolInt(u.EmailVerified), u.CreatedAt, u.LastLoginAt, u.LastSeenAt); err != nil {
+			return fmt.Errorf("restore user %s: %w", u.Email, err)
+		}
+	}
+	for _, m := range b.Memberships {
+		if m.WorkspaceID != workspaceID {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO memberships(workspace_id, user_id, role, created_at) VALUES(?,?,?,?)`,
+			m.WorkspaceID, m.UserID, m.Role, m.CreatedAt); err != nil {
+			return fmt.Errorf("restore membership: %w", err)
+		}
+	}
+	for _, br := range b.Boards {
+		if br.WorkspaceID != workspaceID {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO boards(id, workspace_id, data, revision, updated_by, updated_at) VALUES(?,?,?,?,?,?)`,
+			br.ID, br.WorkspaceID, br.Data, br.Revision, br.UpdatedBy, br.UpdatedAt); err != nil {
+			return fmt.Errorf("restore board %s: %w", br.ID, err)
+		}
+	}
+	for _, inv := range b.Invitations {
+		if inv.WorkspaceID != workspaceID {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO invitations(token, workspace_id, email, role, invited_by, created_at, expires_at, accepted_at, accepted_user_id)
+			 VALUES(?,?,?,?,?,?,?,?,?)`,
+			inv.Token, inv.WorkspaceID, inv.Email, inv.Role, inv.InvitedBy, inv.CreatedAt, inv.ExpiresAt, inv.AcceptedAt, inv.AcceptedUserID); err != nil {
+			return fmt.Errorf("restore invitation: %w", err)
+		}
+	}
+	for _, n := range b.Notifications {
+		if n.WorkspaceID != workspaceID {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO notifications(id, workspace_id, user_id, type, text, board_id, card_id, actor_id, actor_name, created_at, read_at)
+			 VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+			n.ID, n.WorkspaceID, n.UserID, n.Type, n.Text, n.BoardID, n.CardID, n.ActorID, n.ActorName, n.CreatedAt, n.ReadAt); err != nil {
+			return fmt.Errorf("restore notification: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+func usersOfWorkspace(ctx context.Context, tx *sql.Tx, workspaceID string) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT user_id FROM memberships WHERE workspace_id = ?`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // BackupDir returns the backups folder inside the data folder.
 func (s *Store) BackupDir() string { return filepath.Join(s.DataDir, "backups") }
 
-// WriteDailyBackup writes backups/backup-YYYY-MM-DD.json for the given day.
-// A backup for the same day is kept as-is. The newest 7 files are kept.
-func (s *Store) WriteDailyBackup(ctx context.Context, now time.Time) (string, error) {
-	dir := s.BackupDir()
+// WorkspaceBackupDir returns the backup folder for one hosted workspace.
+func (s *Store) WorkspaceBackupDir(workspaceID string) string {
+	return filepath.Join(s.BackupDir(), workspaceID)
+}
+
+func writeBackupFile(dir string, b *Backup, now time.Time) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
 	path := filepath.Join(dir, "backup-"+now.UTC().Format("2006-01-02")+".json")
 	if _, err := os.Stat(path); err == nil {
 		return path, nil
-	}
-	b, err := s.ExportBackup(ctx, now)
-	if err != nil {
-		return "", err
 	}
 	data, err := json.MarshalIndent(b, "", "  ")
 	if err != nil {
@@ -263,6 +552,36 @@ func (s *Store) WriteDailyBackup(ctx context.Context, now time.Time) (string, er
 		return "", err
 	}
 	return path, nil
+}
+
+// WriteDailyBackup writes backups/backup-YYYY-MM-DD.json for the whole server.
+// A backup for the same day is kept as-is. The newest 7 files are kept.
+func (s *Store) WriteDailyBackup(ctx context.Context, now time.Time) (string, error) {
+	path := filepath.Join(s.BackupDir(), "backup-"+now.UTC().Format("2006-01-02")+".json")
+	if _, err := os.Stat(path); err == nil {
+		return path, nil
+	}
+	b, err := s.ExportBackup(ctx, now)
+	if err != nil {
+		return "", err
+	}
+	return writeBackupFile(s.BackupDir(), b, now)
+}
+
+// WriteWorkspaceDailyBackup writes backups/<workspaceID>/backup-YYYY-MM-DD.json
+// with only that workspace's data. A backup for the same day is kept as-is.
+// The newest 7 files are kept.
+func (s *Store) WriteWorkspaceDailyBackup(ctx context.Context, workspaceID string, now time.Time) (string, error) {
+	dir := s.WorkspaceBackupDir(workspaceID)
+	path := filepath.Join(dir, "backup-"+now.UTC().Format("2006-01-02")+".json")
+	if _, err := os.Stat(path); err == nil {
+		return path, nil
+	}
+	b, err := s.ExportWorkspaceBackup(ctx, workspaceID, now)
+	if err != nil {
+		return "", err
+	}
+	return writeBackupFile(dir, b, now)
 }
 
 // BackupFiles lists automatic backup files, newest first.
@@ -297,4 +616,89 @@ func PruneBackups(dir string, keep int) error {
 		}
 	}
 	return nil
+}
+
+// ---------- small list helpers for backups ----------
+
+func (s *Store) listAllInvitations(ctx context.Context, workspaceID string) ([]Invitation, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT token, workspace_id, email, role, invited_by, created_at, expires_at, accepted_at, accepted_user_id
+		 FROM invitations WHERE workspace_id = ? ORDER BY created_at`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []Invitation{}
+	for rows.Next() {
+		var inv Invitation
+		if err := rows.Scan(&inv.Token, &inv.WorkspaceID, &inv.Email, &inv.Role, &inv.InvitedBy, &inv.CreatedAt, &inv.ExpiresAt, &inv.AcceptedAt, &inv.AcceptedUserID); err != nil {
+			return nil, err
+		}
+		list = append(list, inv)
+	}
+	return list, rows.Err()
+}
+
+func (s *Store) listAllNotifications(ctx context.Context, workspaceID string) ([]Notification, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, workspace_id, user_id, type, text, board_id, card_id, actor_id, actor_name, created_at, read_at
+		 FROM notifications WHERE workspace_id = ? ORDER BY created_at`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []Notification{}
+	for rows.Next() {
+		var n Notification
+		if err := rows.Scan(&n.ID, &n.WorkspaceID, &n.UserID, &n.Type, &n.Text, &n.BoardID, &n.CardID, &n.ActorID, &n.ActorName, &n.CreatedAt, &n.ReadAt); err != nil {
+			return nil, err
+		}
+		list = append(list, n)
+	}
+	return list, rows.Err()
+}
+
+func (s *Store) listEmailVerifications(ctx context.Context) ([]EmailVerification, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT token_hash, user_id, email, created_at, expires_at, used_at FROM email_verifications ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []EmailVerification{}
+	for rows.Next() {
+		var v EmailVerification
+		if err := rows.Scan(&v.TokenHash, &v.UserID, &v.Email, &v.CreatedAt, &v.ExpiresAt, &v.UsedAt); err != nil {
+			return nil, err
+		}
+		list = append(list, v)
+	}
+	return list, rows.Err()
+}
+
+func (s *Store) listAllInvoices(ctx context.Context) ([]InvoiceRecord, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, workspace_id, customer_id, provider, number, amount_cents, currency, status, description, period_start, period_end, created_at, url
+		 FROM invoices ORDER BY created_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanInvoices(rows)
+}
+
+func (s *Store) listBillingEvents(ctx context.Context) ([]BillingEvent, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, provider, type, workspace_id, received_at FROM billing_events ORDER BY received_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []BillingEvent{}
+	for rows.Next() {
+		var e BillingEvent
+		if err := rows.Scan(&e.ID, &e.Provider, &e.Type, &e.WorkspaceID, &e.ReceivedAt); err != nil {
+			return nil, err
+		}
+		list = append(list, e)
+	}
+	return list, rows.Err()
 }

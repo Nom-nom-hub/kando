@@ -11,14 +11,21 @@ export interface TeamUser {
   email: string;
   displayName: string;
   isAdmin: boolean;
+  emailVerified?: boolean;
+  operator?: boolean;
 }
 
 export interface TeamServerInfo {
   name: string;
   signupOpen: boolean;
+  signupMode?: 'open' | 'closed' | 'waitlist';
   needsSetup: boolean;
   version: string;
   team: boolean;
+  mode?: 'hosted' | 'selfhosted';
+  billingProvider?: string;
+  testMode?: boolean;
+  billingNote?: string;
 }
 
 export interface TeamEntitlements {
@@ -32,6 +39,11 @@ export interface TeamEntitlements {
   overLimit: boolean;
   notice?: string;
   licenseProblem?: string;
+  plan?: string;
+  planName?: string;
+  planStatus?: string;
+  planPriceLabel?: string;
+  features?: string[];
 }
 
 export interface TeamNotification {
@@ -72,6 +84,10 @@ export interface TeamAuthResponse {
   user: TeamUser;
   role: WorkspaceRole;
   server: TeamServerInfo;
+  workspace?: { id: string; name: string };
+  verificationSent?: boolean;
+  waitlisted?: boolean;
+  message?: string;
 }
 
 export interface TeamInviteInfo {
@@ -130,13 +146,156 @@ export interface TeamLicenseInfo {
 
 export interface TeamAdminOverview {
   server: TeamServerInfo;
-  settings: { serverName: string; signupOpen: boolean };
+  settings: { serverName: string; signupOpen: boolean; workspaceName?: string; signupMode?: string };
   members: TeamAdminMember[];
   invites: TeamAdminInvite[];
   entitlements: TeamEntitlements;
   license: { key: string; info: TeamLicenseInfo };
   backups: TeamAdminBackup[];
   you: { id: string };
+  hosted?: boolean;
+  workspace?: { id: string; name: string };
+}
+
+export interface TeamPlan {
+  id: string;
+  name: string;
+  priceCents: number;
+  priceLabel: string;
+  interval: string;
+  perSeat: boolean;
+  activeUserLimit: number;
+  features: string[];
+  featureLabels?: string[];
+  available: boolean;
+  tagline: string;
+}
+
+export interface TeamBillingSubscription {
+  plan: string;
+  planName: string;
+  status: string;
+  provider: string;
+  seats: number;
+  currentPeriodEnd: string;
+  cancelAtPeriodEnd: boolean;
+  customerId?: string;
+  subscriptionId?: string;
+}
+
+export interface TeamBillingInvoice {
+  id: string;
+  number: string;
+  amountCents: number;
+  currency: string;
+  status: string;
+  description: string;
+  periodStart: string;
+  periodEnd: string;
+  createdAt: string;
+  url?: string;
+}
+
+export interface TeamBillingOverview {
+  hosted: boolean;
+  plan: TeamPlan;
+  subscription: TeamBillingSubscription;
+  entitlements: TeamEntitlements;
+  plans: TeamPlan[];
+  invoices: TeamBillingInvoice[];
+  provider: string;
+  testMode: boolean;
+  note?: string;
+  canManage: boolean;
+  license?: { key: string; info: TeamLicenseInfo };
+}
+
+export interface TeamCheckoutResponse {
+  url: string;
+  sessionId: string;
+  provider: string;
+}
+
+export interface TeamTestSession {
+  id: string;
+  plan: string;
+  planName: string;
+  priceLabel: string;
+  interval: string;
+  seats: number;
+  amountCents: number;
+  currency: string;
+  workspace: string;
+  successUrl: string;
+  cancelUrl: string;
+}
+
+export interface TeamLicenseKey {
+  id: string;
+  workspaceId?: string;
+  customer: string;
+  email?: string;
+  seats: number;
+  expires?: string;
+  key: string;
+  status: 'active' | 'revoked';
+  createdAt: string;
+  revokedAt?: string;
+}
+
+export interface TeamOwnerWorkspace {
+  id: string;
+  name: string;
+  plan: string;
+  planName: string;
+  status: string;
+  seats: number;
+  activeUsers: number;
+  limit: number;
+  users: number;
+  ownerEmail: string;
+  provider?: string;
+  customerId?: string;
+  subscriptionId?: string;
+  currentPeriodEnd?: string;
+  cancelAtPeriodEnd: boolean;
+  createdAt: string;
+}
+
+export interface TeamOwnerSignup {
+  id: string;
+  email: string;
+  displayName: string;
+  workspaceName: string;
+  status: string;
+  createdAt: string;
+  decidedAt?: string;
+}
+
+export interface TeamEmailOutboxEntry {
+  id: string;
+  workspaceId: string;
+  toEmail: string;
+  template: string;
+  subject: string;
+  body: string;
+  status: string;
+  error?: string;
+  createdAt: string;
+  sentAt?: string;
+}
+
+export interface TeamOwnerOverview {
+  mode: string;
+  signupMode: string;
+  billing: { provider: string; testMode: boolean; note?: string };
+  email: { sender: string };
+  seed: { usingDevSeed: boolean };
+  totals: { workspaces: number; users: number; activeSeats: number; waiting: number };
+  workspaces: TeamOwnerWorkspace[];
+  waitingList: TeamOwnerSignup[];
+  outbox: TeamEmailOutboxEntry[];
+  keys: TeamLicenseKey[];
 }
 
 interface TeamBoardEvent {
@@ -216,8 +375,17 @@ export const teamApi = {
     request<{ authenticated: boolean; server: TeamServerInfo; user?: TeamUser; role?: WorkspaceRole }>(
       '/api/auth/me',
     ),
-  signup: (body: { email: string; displayName: string; password: string }) =>
+  signup: (body: { email: string; displayName: string; password: string; workspaceName?: string }) =>
     request<TeamAuthResponse>('/api/auth/signup', { method: 'POST', body }),
+  verifyEmail: (token: string) =>
+    request<{ ok: boolean; verified?: boolean }>('/api/auth/verify', {
+      method: 'POST',
+      body: { token },
+    }),
+  resendVerification: () =>
+    request<{ ok: boolean; sent?: boolean; alreadyVerified?: boolean }>('/api/auth/verify/resend', {
+      method: 'POST',
+    }),
   login: (body: { email: string; password: string }) =>
     request<TeamAuthResponse>('/api/auth/login', { method: 'POST', body }),
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
@@ -290,6 +458,53 @@ export const teamApi = {
       '/api/admin/restore',
       { method: 'POST', body: backup },
     ),
+  plans: () =>
+    request<{ plans: TeamPlan[]; provider: string; testMode: boolean; note?: string; hosted: boolean }>(
+      '/api/plans',
+    ),
+  billing: () => request<TeamBillingOverview>('/api/billing'),
+  billingCheckout: (body: { plan: string; seats?: number }) =>
+    request<TeamCheckoutResponse>('/api/billing/checkout', { method: 'POST', body }),
+  billingPortal: () => request<{ url: string }>('/api/billing/portal', { method: 'POST' }),
+  billingCancel: () =>
+    request<{ ok: boolean; cancelAtPeriodEnd?: boolean; canceled?: boolean }>('/api/billing/cancel', {
+      method: 'POST',
+    }),
+  testSession: (id: string) =>
+    request<{ session: TeamTestSession }>(`/api/billing/test/session/${enc(id)}`),
+  testSessionComplete: (id: string) =>
+    request<{ ok: boolean; url: string }>(`/api/billing/test/session/${enc(id)}/complete`, {
+      method: 'POST',
+    }),
+  testSessionFail: (id: string) =>
+    request<{ ok: boolean; status: string }>(`/api/billing/test/session/${enc(id)}/fail`, {
+      method: 'POST',
+    }),
+  testRenew: () => request<{ ok: boolean }>('/api/billing/test/renew', { method: 'POST' }),
+  testFail: () => request<{ ok: boolean }>('/api/billing/test/fail', { method: 'POST' }),
+  testCancel: () => request<{ ok: boolean }>('/api/billing/test/cancel', { method: 'POST' }),
+  myLicenseKeys: () => request<{ keys: TeamLicenseKey[] }>('/api/license/keys'),
+  ownerOverview: () => request<TeamOwnerOverview>('/api/owner/overview'),
+  ownerSetSignupMode: (signupMode: 'open' | 'closed' | 'waitlist') =>
+    request<{ ok: boolean; signupMode: string }>('/api/owner/settings', {
+      method: 'PUT',
+      body: { signupMode },
+    }),
+  ownerWaitlistApprove: (id: string) =>
+    request<{ ok: boolean; workspaceId: string; email: string }>(
+      `/api/owner/waitlist/${enc(id)}/approve`,
+      { method: 'POST' },
+    ),
+  ownerWaitlistDecline: (id: string) =>
+    request<{ ok: boolean }>(`/api/owner/waitlist/${enc(id)}/decline`, { method: 'POST' }),
+  ownerWaitlistInvite: (id: string) =>
+    request<{ ok: boolean }>(`/api/owner/waitlist/${enc(id)}/invite`, { method: 'POST' }),
+  ownerIssueKey: (body: { customer: string; email?: string; seats: number; expires?: string }) =>
+    request<{ key: TeamLicenseKey }>('/api/owner/keys', { method: 'POST', body }),
+  ownerRevokeKey: (id: string) =>
+    request<{ ok: boolean; key: TeamLicenseKey }>(`/api/owner/keys/${enc(id)}/revoke`, {
+      method: 'POST',
+    }),
   adminBackupBlob: async (): Promise<{ blob: Blob; filename: string }> => {
     const response = await fetch('/api/admin/backup', {
       credentials: 'same-origin',
@@ -320,6 +535,20 @@ export const teamApi = {
 export function isTeamServed(): boolean {
   if (typeof window === 'undefined') return false;
   return (window as unknown as { __KANDO_TEAM__?: boolean }).__KANDO_TEAM__ === true;
+}
+
+/** Full-page paths served by the Go server (not hash routes). */
+export type PathPage = 'pricing' | 'billing' | 'owner' | 'verify' | 'checkout';
+
+export function pathPageFromLocation(): PathPage | null {
+  if (typeof window === 'undefined') return null;
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (path === '/pricing') return 'pricing';
+  if (path === '/billing') return 'billing';
+  if (path === '/billing/test-checkout') return 'checkout';
+  if (path === '/owner') return 'owner';
+  if (path === '/verify') return 'verify';
+  return null;
 }
 
 /** Reads a one-time invite token from /invite/<token> or #/invite/<token>. */

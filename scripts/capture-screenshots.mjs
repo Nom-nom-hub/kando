@@ -904,6 +904,229 @@ async function openBoard(page, boardId = 'board-product-launch') {
   }
 }
 
+// 21. Hosted mode: sign-up, pricing, plan & billing and owner console at 1440 and 390.
+// Starts the Go server in hosted mode with the built-in test billing provider and
+// the console email sender. No external account, key, charge or email is used.
+{
+  const HOSTED_PORT = 18081;
+  const HOSTED_BASE = `http://127.0.0.1:${HOSTED_PORT}`;
+  const hostedData = await mkdtemp(join(tmpdir(), 'kando-hosted-shots-'));
+  const hostedEnv = { ...process.env };
+  for (const key of [
+    'STRIPE_SECRET_KEY',
+    'STRIPE_WEBHOOK_SECRET',
+    'STRIPE_PRICE_PRO',
+    'STRIPE_PRICE_TEAM',
+    'KANDO_BILLING_PROVIDER',
+    'KANDO_SMTP_HOST',
+    'KANDO_OPERATOR_EMAILS',
+    'KANDO_LICENSE_SEED',
+  ]) {
+    delete hostedEnv[key];
+  }
+  const hostedServer = spawn(
+    'server/kando',
+    ['serve', '--port', String(HOSTED_PORT), '--data-dir', hostedData],
+    {
+      env: {
+        ...hostedEnv,
+        KANDO_WEB_DIR: 'dist',
+        KANDO_MODE: 'hosted',
+        KANDO_LICENSE_SEED: 'kando-seed-screenshots-0123456789abcdef0123456789',
+        KANDO_OPERATOR_EMAILS: 'owner@kando.test',
+        KANDO_BASE_URL: HOSTED_BASE,
+      },
+      stdio: 'ignore',
+    },
+  );
+  let hostedServerError = null;
+  hostedServer.on('error', (error) => {
+    hostedServerError = error;
+  });
+  const waitForHosted = async (url, attempts = 80) => {
+    for (let index = 0; index < attempts; index += 1) {
+      if (hostedServerError) {
+        throw new Error(
+          'Could not start server/kando for hosted screenshots. Run "npm run build", "npm run sync:web" and "go build -o kando ." in server/ first.',
+        );
+      }
+      try {
+        const res = await fetch(url);
+        if (res.ok) return;
+      } catch {
+        // Server still starting.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw new Error('Hosted server did not start for screenshots.');
+  };
+  const hostedContexts = [];
+  const openHostedPage = async (viewport, options = {}) => {
+    const opened = await openPage(viewport, options);
+    hostedContexts.push(opened.context);
+    return opened;
+  };
+  const hostedSignIn = async (page, email, password) => {
+    await page.goto(`${HOSTED_BASE}/`, { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('team-auth-title').waitFor();
+    await page.locator('#auth-email').fill(email);
+    await page.locator('#auth-password').fill(password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByTestId('team-bar').waitFor({ timeout: 15000 });
+  };
+
+  try {
+    await waitForHosted(`${HOSTED_BASE}/api/health`);
+
+    // Seed the hosted server through its real API.
+    const seedApi = await request.newContext({ baseURL: HOSTED_BASE });
+    const okSignup = async (data) => {
+      const res = await seedApi.post('/api/auth/signup', { data });
+      if (!res.ok()) throw new Error(`Hosted seed signup failed: ${res.status()}`);
+    };
+    await okSignup({ email: 'owner@kando.test', displayName: 'Maya Owner', password: 'kando-owner-1', workspaceName: 'Kando HQ' });
+
+    // Acme Studio: paid Team plan, 8 seats, 4 active users, two paid invoices.
+    const acme = await request.newContext({ baseURL: HOSTED_BASE });
+    const acmeSignup = await acme.post('/api/auth/signup', {
+      data: { email: 'alice@acme.test', displayName: 'Alice Morgan', password: 'kando-acme-1', workspaceName: 'Acme Studio' },
+    });
+    if (!acmeSignup.ok()) throw new Error(`Acme signup failed: ${acmeSignup.status()}`);
+    for (const [email, name] of [
+      ['ben@acme.test', 'Ben Carter'],
+      ['chloe@acme.test', 'Chloe Park'],
+      ['devon@acme.test', 'Devon Reed'],
+    ]) {
+      const created = await acme.post('/api/admin/members', {
+        data: { email, displayName: name, password: 'kando-acme-2', role: 'Member' },
+      });
+      if (!created.ok()) throw new Error(`Acme member seed failed: ${created.status()}`);
+      const memberCtx = await request.newContext({ baseURL: HOSTED_BASE });
+      await memberCtx.post('/api/auth/login', { data: { email, password: 'kando-acme-2' } });
+      await memberCtx.dispose();
+    }
+    const checkout = await (
+      await acme.post('/api/billing/checkout', { data: { plan: 'team', seats: 8 } })
+    ).json();
+    if (!checkout.sessionId) throw new Error('Hosted seed: test checkout did not start');
+    await acme.post(`/api/billing/test/session/${checkout.sessionId}/complete`);
+    await acme.post('/api/billing/test/renew');
+    await acme.dispose();
+
+    // Northwind Lab: a Free workspace next to Acme Studio in the owner console.
+    await okSignup({ email: 'nora@northwind.test', displayName: 'Nora Blake', password: 'kando-north-1', workspaceName: 'Northwind Lab' });
+
+    // Waiting-list entries, then back to open sign-up for the sign-up screenshot.
+    const ownerApi = await request.newContext({ baseURL: HOSTED_BASE });
+    await ownerApi.post('/api/auth/login', { data: { email: 'owner@kando.test', password: 'kando-owner-1' } });
+    await ownerApi.put('/api/owner/settings', { data: { signupMode: 'waitlist' } });
+    for (const data of [
+      { email: 'sam@studionine.test', displayName: 'Sam Rivera', password: 'kando-wait-1', workspaceName: 'Studio Nine' },
+      { email: 'lee@craft.test', displayName: 'Lee Park', password: 'kando-wait-2', workspaceName: 'Craft & Co' },
+    ]) {
+      const waitCtx = await request.newContext({ baseURL: HOSTED_BASE });
+      await waitCtx.post('/api/auth/signup', { data });
+      await waitCtx.dispose();
+    }
+    await ownerApi.put('/api/owner/settings', { data: { signupMode: 'open' } });
+    await ownerApi.post('/api/owner/keys', {
+      data: { customer: 'Harbor Studio', email: 'buyer@harbor.test', seats: 25, expires: '2027-12-31' },
+    });
+    await ownerApi.dispose();
+    await seedApi.dispose();
+
+    // Hosted sign-up screen (workspace name, name, email, password) at both widths.
+    for (const [width, height, name, mobile] of [
+      [1440, 900, 'hosted-signup-1440.png', false],
+      [390, 844, 'hosted-signup-390.png', true],
+    ]) {
+      const { context, page } = await openHostedPage(
+        { width, height },
+        mobile ? { mobile: true, dpr: 2 } : {},
+      );
+      await page.goto(`${HOSTED_BASE}/`, { waitUntil: 'domcontentloaded' });
+      await page.getByTestId('team-auth-title').waitFor();
+      await page.getByRole('button', { name: 'Create a free workspace' }).click();
+      await page.locator('#auth-workspace-name').waitFor();
+      await page.locator('#auth-workspace-name').fill('Studio Nine');
+      await page.locator('#auth-display-name').fill('Ada Lovelace');
+      await page.locator('#auth-email').fill('ada@studionine.test');
+      await page.locator('#auth-password').fill('kando-demo-1');
+      await settle(page, 450);
+      await shot(page, name);
+      await context.close();
+    }
+
+    // Public read-only pricing page at both widths (full page, all four plans).
+    for (const [width, height, name, mobile] of [
+      [1440, 900, 'pricing-1440.png', false],
+      [390, 844, 'pricing-390.png', true],
+    ]) {
+      const { context, page } = await openHostedPage(
+        { width, height },
+        mobile ? { mobile: true, dpr: 2 } : {},
+      );
+      await page.goto(`${HOSTED_BASE}/pricing`, { waitUntil: 'networkidle' });
+      await page.getByTestId('pricing-page').waitFor();
+      await page.getByTestId('plan-card-business').waitFor();
+      await settle(page, 450);
+      await shot(page, name, { fullPage: true });
+      await context.close();
+    }
+
+    // Plan & billing page for the Acme Studio Admin (Team plan, invoices, test actions).
+    for (const [width, height, name, mobile] of [
+      [1440, 900, 'hosted-billing-1440.png', false],
+      [390, 844, 'hosted-billing-390.png', true],
+    ]) {
+      const { context, page } = await openHostedPage(
+        { width, height },
+        mobile ? { mobile: true, dpr: 2 } : {},
+      );
+      await hostedSignIn(page, 'alice@acme.test', 'kando-acme-1');
+      await page.goto(`${HOSTED_BASE}/billing`, { waitUntil: 'networkidle' });
+      await page.getByTestId('billing-current-plan').waitFor();
+      await page.getByTestId('billing-plan-name').filter({ hasText: 'Team' }).waitFor();
+      await page.getByTestId('billing-invoice-row').first().waitFor();
+      await settle(page, 500);
+      await shot(page, name, { fullPage: true });
+      await context.close();
+    }
+
+    // Owner console for the operator account at both widths.
+    for (const [width, height, name, mobile] of [
+      [1440, 900, 'owner-console-1440.png', false],
+      [390, 844, 'owner-console-390.png', true],
+    ]) {
+      const { context, page } = await openHostedPage(
+        { width, height },
+        mobile ? { mobile: true, dpr: 2 } : {},
+      );
+      await hostedSignIn(page, 'owner@kando.test', 'kando-owner-1');
+      await page.goto(`${HOSTED_BASE}/owner`, { waitUntil: 'networkidle' });
+      await page.getByTestId('owner-workspaces').waitFor();
+      await page.getByTestId('owner-workspace-row').first().waitFor();
+      await page.getByTestId('owner-outbox-row').first().waitFor();
+      await settle(page, 500);
+      await shot(page, name, { fullPage: true });
+      await context.close();
+    }
+  } finally {
+    for (const context of hostedContexts) {
+      await context.close().catch(() => {});
+    }
+    hostedServer.kill('SIGTERM');
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 2000);
+      hostedServer.once('exit', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    await rm(hostedData, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 await browser.close();
 
 if (errors.length > 0) {
