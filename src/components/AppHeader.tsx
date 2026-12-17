@@ -51,13 +51,14 @@ function ProfileButton({ displayName, onClick, compact = false }: ProfileButtonP
       type="button"
       onClick={onClick}
       aria-label={`Open settings. Local profile: ${displayName}`}
-      className="inline-flex h-10 items-center gap-2 rounded-full border border-ink/10 bg-surface/80 pl-1.5 pr-3 text-[13px] font-bold text-ink transition hover:bg-surface"
+      title={displayName}
+      className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-ink/10 bg-surface/80 pl-1.5 pr-3 text-[13px] font-bold text-ink transition hover:bg-surface xl:h-9 xl:w-9 xl:justify-center xl:pl-0 xl:pr-0"
     >
-      <span className="grid h-7 w-7 place-items-center rounded-full bg-ink text-[11px] font-bold text-paper">
+      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink text-[11px] font-bold text-paper">
         {initial}
       </span>
-      <span className="max-w-[80px] truncate">{displayName}</span>
-      <Settings2 size={15} aria-hidden="true" className="text-muted" />
+      <span className="hidden max-w-[80px] truncate">{displayName}</span>
+      <Settings2 size={15} aria-hidden="true" className="hidden text-muted" />
     </button>
   );
 }
@@ -89,7 +90,7 @@ function HeaderIconButton({
       aria-pressed={active || undefined}
       disabled={disabled}
       onClick={onClick}
-      className={`relative grid h-10 w-10 shrink-0 place-items-center rounded-full border transition disabled:opacity-35 ${
+      className={`relative grid h-10 w-10 shrink-0 place-items-center rounded-full border transition disabled:opacity-35 xl:h-9 xl:w-9 ${
         active
           ? 'border-ink bg-ink text-paper hover:bg-ink hover:text-paper'
           : 'border-ink/10 bg-surface/80 text-ink-soft hover:bg-surface hover:text-ink disabled:hover:bg-surface/80 disabled:hover:text-ink-soft'
@@ -226,9 +227,10 @@ export function AppHeader({
   const workspaceSwitcher = (
     <ActionMenu
       label={`Switch workspace: ${activeWorkspace.name}`}
+      title={activeWorkspace.name}
       actions={workspaceActions}
       align="start"
-      buttonClassName="inline-flex h-10 min-w-0 max-w-[132px] items-center gap-1.5 rounded-full border border-ink/10 bg-surface/80 px-3 text-[12.5px] font-bold text-ink transition hover:bg-surface sm:max-w-[200px]"
+      buttonClassName="inline-flex h-10 min-w-[96px] max-w-[220px] items-center gap-1.5 rounded-full border border-ink/10 bg-surface/80 px-3 text-[12.5px] font-bold text-ink transition hover:bg-surface"
     >
       <FolderKanban size={15} aria-hidden="true" className="shrink-0 text-ember-strong" />
       <span className="truncate">{activeWorkspace.name}</span>
@@ -243,7 +245,7 @@ export function AppHeader({
       aria-label="My cards"
       title="My cards"
       aria-current={activeView === 'my-cards' ? 'page' : undefined}
-      className={`grid h-10 w-10 place-items-center rounded-full border transition ${
+      className={`grid h-10 w-10 place-items-center rounded-full border transition xl:h-9 xl:w-9 ${
         activeView === 'my-cards'
           ? 'border-ink bg-ink text-paper'
           : 'border-ink/10 bg-surface/80 text-ink hover:bg-surface'
@@ -294,7 +296,7 @@ export function AppHeader({
         board ? 'bg-surface/85' : 'bg-canvas/85'
       }`}
     >
-      <div className="mx-auto flex w-full max-w-[1440px] flex-col px-4 pb-3 pt-3 sm:px-6 lg:h-[72px] lg:flex-row lg:items-center lg:gap-3 lg:px-8 lg:py-0">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col px-4 pb-3 pt-3 sm:px-6 xl:h-[72px] xl:flex-row xl:items-center xl:gap-2 xl:px-6 xl:py-0">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
           {showBack ? (
             <button
@@ -316,17 +318,17 @@ export function AppHeader({
               <button
                 type="button"
                 onClick={onGoHome}
-                className="ml-1 hidden h-9 items-center gap-1 rounded-full px-3 text-[13px] font-bold text-ink-soft transition hover:bg-ink/[0.06] hover:text-ink lg:inline-flex"
+                className="ml-1 hidden h-9 items-center gap-1 rounded-full px-3 text-[13px] font-bold text-ink-soft transition hover:bg-ink/[0.06] hover:text-ink xl:inline-flex"
               >
                 <ChevronLeft size={16} aria-hidden="true" />
                 All boards
               </button>
-              <span className="mx-0.5 hidden h-5 w-px bg-ink/10 lg:block" aria-hidden="true" />
+              <span className="mx-0.5 hidden h-5 w-px bg-ink/10 xl:block" aria-hidden="true" />
               <button
                 type="button"
                 onClick={onGoHome}
                 aria-label="Back to workspace"
-                className="ml-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-soft transition hover:bg-ink/[0.06] hover:text-ink lg:hidden"
+                className="ml-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-soft transition hover:bg-ink/[0.06] hover:text-ink xl:hidden"
               >
                 <ChevronLeft size={19} aria-hidden="true" />
               </button>
@@ -343,13 +345,10 @@ export function AppHeader({
               </div>
             </>
           ) : (
-            <>
-              <div className="ml-0.5 flex min-w-0 items-center sm:ml-1">{workspaceSwitcher}</div>
-              <div className="flex-1" />
-            </>
+            <div className="ml-0.5 flex min-w-0 flex-1 items-center sm:ml-1">{workspaceSwitcher}</div>
           )}
 
-          <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
+          <div className="flex shrink-0 items-center gap-1.5 xl:hidden">
             {!board ? (
               <>
                 <button
@@ -357,7 +356,7 @@ export function AppHeader({
                   onClick={onOpenMyCards}
                   aria-label="My cards"
                   aria-current={activeView === 'my-cards' ? 'page' : undefined}
-                  className={`grid h-10 w-10 place-items-center rounded-full border transition ${
+                  className={`hidden h-10 w-10 place-items-center rounded-full border transition sm:grid ${
                     activeView === 'my-cards'
                       ? 'border-ink bg-ink text-paper'
                       : 'border-ink/10 bg-surface/80 text-ink-soft hover:bg-surface hover:text-ink'
@@ -368,7 +367,8 @@ export function AppHeader({
                 <button
                   type="button"
                   onClick={onNewBoard}
-                  className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink pl-3 pr-3.5 text-[13px] font-bold text-paper transition hover:bg-[#2b352f]"
+                  aria-label="New board"
+                  className="hidden h-10 items-center gap-1.5 rounded-full bg-ink pl-3 pr-3.5 text-[13px] font-bold text-paper transition hover:bg-[#2b352f] sm:inline-flex"
                 >
                   <Plus size={16} aria-hidden="true" />
                   New
@@ -380,7 +380,7 @@ export function AppHeader({
         </div>
 
         {/* Mobile search + compact actions */}
-        <div className="mt-2.5 flex w-full items-center gap-1.5 lg:hidden">
+        <div className="mt-2.5 flex w-full items-center gap-1.5 xl:hidden">
           <div className="min-w-0 flex-1">
             <SearchBox
               workspace={workspace}
@@ -397,7 +397,7 @@ export function AppHeader({
           </div>
         </div>
 
-        <div className="hidden w-[220px] flex-none lg:block xl:w-[240px] 2xl:w-[340px]">
+        <div className="hidden w-[180px] flex-none xl:block 2xl:w-[240px]">
           <SearchBox
             workspace={workspace}
             currentBoardId={board?.id}
@@ -406,7 +406,7 @@ export function AppHeader({
           />
         </div>
 
-        <div className="hidden shrink-0 items-center gap-1 lg:flex">
+        <div className="hidden shrink-0 items-center gap-1 xl:flex xl:gap-0.5">
           {board ? workspaceSwitcher : null}
           <HeaderIconButton
             label="Open reports"
@@ -430,7 +430,7 @@ export function AppHeader({
             {undoLabel ? `Undo: ${undoLabel}` : 'Nothing to undo'}
           </span>
           {undoRedo}
-          <span className="mx-1 h-5 w-px bg-ink/10" aria-hidden="true" />
+          <span className="mx-0.5 h-5 w-px bg-ink/10" aria-hidden="true" />
           {captureButton}
           {inboxButton}
           {commandButton}
@@ -441,13 +441,13 @@ export function AppHeader({
             <button
               type="button"
               onClick={onNewBoard}
-              className="ml-1 inline-flex h-10 items-center gap-1.5 rounded-full bg-ink px-4 text-[13px] font-bold text-paper shadow-sm transition hover:bg-[#2b352f]"
+              className="ml-0.5 inline-flex h-9 items-center gap-1.5 rounded-full bg-ink px-3 text-[13px] font-bold text-paper shadow-sm transition hover:bg-[#2b352f]"
             >
               <Plus size={16} aria-hidden="true" />
               New board
             </button>
           ) : null}
-          <div className="ml-1">
+          <div className="ml-0.5">
             <ProfileButton displayName={workspace.settings.displayName} onClick={onOpenSettings} />
           </div>
         </div>

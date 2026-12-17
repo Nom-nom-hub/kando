@@ -65,6 +65,29 @@ async function dragCardOnto(
   await page.waitForTimeout(400);
 }
 
+async function listTitles(page: Page): Promise<string[]> {
+  return page.locator('[data-list-id] h3').allInnerTexts();
+}
+
+async function dragListOnto(page: Page, sourceTitle: string, targetTitle: string) {
+  const handle = page.getByRole('button', { name: `Drag list ${sourceTitle}` });
+  await handle.scrollIntoViewIfNeeded();
+  const handleBox = await handle.boundingBox();
+  const targetBox = await listByTitle(page, targetTitle).boundingBox();
+  if (!handleBox || !targetBox) throw new Error('Could not measure list drag source or target');
+  const startX = handleBox.x + handleBox.width / 2;
+  const startY = handleBox.y + handleBox.height / 2;
+  const endX = targetBox.x + targetBox.width / 2;
+  const endY = targetBox.y + Math.min(targetBox.height * 0.4, 90);
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + (endX > startX ? 14 : -14), startY + 10, { steps: 5 });
+  await page.mouse.move(endX, endY, { steps: 16 });
+  await page.waitForTimeout(250);
+  await page.mouse.up();
+  await page.waitForTimeout(450);
+}
+
 async function savedBoardLists(page: Page, boardTitle: string) {
   return page.evaluate(async (title) => {
     const state = await new Promise<{
@@ -130,6 +153,288 @@ async function touchDragCardOnto(
   await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForTimeout(350);
 }
+
+test('list drag reorders lists with their cards, stays dropped and persists after reload', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New board' }).first().click();
+  const createDialog = page.getByRole('dialog');
+  await createDialog.getByRole('textbox', { name: 'Board title' }).fill('List reorder check');
+  await createDialog.getByRole('button', { name: 'Create board' }).click();
+  await page.getByRole('textbox', { name: 'First list title' }).fill('Todo');
+  await page.getByRole('button', { name: 'Add first list' }).click();
+  await expect(listByTitle(page, 'Todo')).toBeVisible();
+  for (const title of ['Doing', 'Done']) {
+    await page.getByRole('button', { name: 'Add a list' }).click();
+    await page.getByRole('textbox', { name: 'New list title' }).fill(title);
+    await page.getByRole('button', { name: 'Add list', exact: true }).click();
+    await expect(listByTitle(page, title)).toBeVisible();
+  }
+
+  await addCardToList(page, 'Todo', 'Todo card');
+  await addCardToList(page, 'Doing', 'Doing card');
+  await addCardToList(page, 'Done', 'Done card');
+  for (const title of ['Todo', 'Doing', 'Done']) {
+    await listByTitle(page, title).getByRole('button', { name: 'Cancel adding card' }).click();
+  }
+
+  // Move a card into another list, then reorder the lists around it.
+  await dragCardOnto(page, 'Doing card', 'Todo card', 'after');
+  expect(await cardTitlesInList(page, 'Todo')).toEqual(['Todo card', 'Doing card']);
+  expect(await cardTitlesInList(page, 'Doing')).toEqual([]);
+
+  await dragListOnto(page, 'Done', 'Todo');
+  expect(await listTitles(page)).toEqual(['Done', 'Todo', 'Doing']);
+  expect(await cardTitlesInList(page, 'Done')).toEqual(['Done card']);
+  expect(await cardTitlesInList(page, 'Todo')).toEqual(['Todo card', 'Doing card']);
+  expect(await cardTitlesInList(page, 'Doing')).toEqual([]);
+
+  // The list stays dropped, including after the save settles and on reload.
+  await page.waitForTimeout(500);
+  expect(await listTitles(page)).toEqual(['Done', 'Todo', 'Doing']);
+  const expectedLists = [
+    { title: 'Done', cards: ['Done card'] },
+    { title: 'Todo', cards: ['Todo card', 'Doing card'] },
+    { title: 'Doing', cards: [] },
+  ];
+  await expect.poll(() => savedBoardLists(page, 'List reorder check')).toEqual(expectedLists);
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Edit board title' })).toHaveText('List reorder check');
+  await expect.poll(() => listTitles(page)).toEqual(['Done', 'Todo', 'Doing']);
+  expect(await cardTitlesInList(page, 'Done')).toEqual(['Done card']);
+  expect(await cardTitlesInList(page, 'Todo')).toEqual(['Todo card', 'Doing card']);
+  expect(await cardTitlesInList(page, 'Doing')).toEqual([]);
+  expect(await savedBoardLists(page, 'List reorder check')).toEqual(expectedLists);
+  expect(errors).toEqual([]);
+});
+
+test('touch drag reorders lists and keeps the new order after reload', async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 700, height: 900 },
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 2,
+  });
+  const page = await context.newPage();
+  const errors = collectErrors(page);
+  const client = await context.newCDPSession(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New board' }).first().click();
+  const createDialog = page.getByRole('dialog');
+  await createDialog.getByRole('textbox', { name: 'Board title' }).fill('Touch list order check');
+  await createDialog.getByRole('button', { name: 'Create board' }).click();
+  await page.getByRole('textbox', { name: 'First list title' }).fill('Todo');
+  await page.getByRole('button', { name: 'Add first list' }).click();
+  await expect(listByTitle(page, 'Todo')).toBeVisible();
+  await page.getByRole('button', { name: 'Add a list' }).click();
+  await page.getByRole('textbox', { name: 'New list title' }).fill('Doing');
+  await page.getByRole('button', { name: 'Add list', exact: true }).click();
+  await expect(listByTitle(page, 'Doing')).toBeVisible();
+  await addCardToList(page, 'Todo', 'Todo card');
+  await addCardToList(page, 'Doing', 'Doing card');
+  await listByTitle(page, 'Todo').getByRole('button', { name: 'Cancel adding card' }).click();
+  await listByTitle(page, 'Doing').getByRole('button', { name: 'Cancel adding card' }).click();
+
+  const handle = page.getByRole('button', { name: 'Drag list Doing' });
+  await handle.scrollIntoViewIfNeeded();
+  const handleBox = await handle.boundingBox();
+  const targetBox = await listByTitle(page, 'Todo').boundingBox();
+  if (!handleBox || !targetBox) throw new Error('Could not measure touch list drag source or target');
+  const startX = handleBox.x + handleBox.width / 2;
+  const startY = handleBox.y + handleBox.height / 2;
+  const endX = targetBox.x + targetBox.width / 2;
+  const endY = targetBox.y + Math.min(targetBox.height * 0.4, 90);
+  await client.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: startX, y: startY, id: 1 }],
+  });
+  for (let step = 1; step <= 14; step += 1) {
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [
+        {
+          x: startX + ((endX - startX) * step) / 14,
+          y: startY + ((endY - startY) * step) / 14,
+          id: 1,
+        },
+      ],
+    });
+    await page.waitForTimeout(20);
+  }
+  await page.waitForTimeout(200);
+  await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(500);
+
+  expect(await listTitles(page)).toEqual(['Doing', 'Todo']);
+  expect(await cardTitlesInList(page, 'Doing')).toEqual(['Doing card']);
+  expect(await cardTitlesInList(page, 'Todo')).toEqual(['Todo card']);
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Edit board title' })).toHaveText('Touch list order check');
+  await expect.poll(() => listTitles(page)).toEqual(['Doing', 'Todo']);
+  expect(await cardTitlesInList(page, 'Doing')).toEqual(['Doing card']);
+  expect(await cardTitlesInList(page, 'Todo')).toEqual(['Todo card']);
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test('header workspace switcher stays readable and clickable from desktop to phone widths', async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+  const longName = 'Very Long Workspace Name For The California Design Studio';
+  await page.getByRole('button', { name: 'Switch workspace: My workspace' }).click();
+  await page.getByRole('menuitem', { name: 'Workspace settings' }).click();
+  const settingsDialog = page.getByRole('dialog');
+  await settingsDialog.getByRole('textbox', { name: 'Workspace name', exact: true }).fill(longName);
+  await settingsDialog.getByRole('button', { name: 'Save workspace details' }).click();
+  await settingsDialog.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('button', { name: `Switch workspace: ${longName}` })).toBeVisible();
+
+  const measureHeader = async (width: number) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(150);
+    return page.evaluate(
+      ({ fullName, viewportWidth }) => {
+        const header = document.querySelector('header');
+        if (!header) throw new Error('Header is missing');
+        const isVisible = (element: Element) => {
+          const rect = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          return (
+            rect.width > 0 &&
+            rect.height > 0 &&
+            style.display !== 'none' &&
+            style.visibility !== 'hidden'
+          );
+        };
+        const controls = Array.from(header.querySelectorAll('button, input')).filter(isVisible);
+        const boxes = controls.map((element) => {
+          const rect = element.getBoundingClientRect();
+          return {
+            label:
+              element.getAttribute('aria-label') ||
+              element.getAttribute('placeholder') ||
+              element.textContent?.trim().slice(0, 30) ||
+              'control',
+            left: rect.left,
+            right: rect.right,
+            top: rect.top,
+            bottom: rect.bottom,
+          };
+        });
+        const outside = boxes
+          .filter((box) => box.left < -1 || box.right > viewportWidth + 1)
+          .map((box) => box.label);
+        const overlaps: string[] = [];
+        for (let first = 0; first < boxes.length; first += 1) {
+          for (let second = first + 1; second < boxes.length; second += 1) {
+            const a = boxes[first];
+            const b = boxes[second];
+            const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+            const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+            if (overlapX > 2 && overlapY > 2) overlaps.push(`${a.label} <> ${b.label}`);
+          }
+        }
+        const switcher = controls.find((element) =>
+          (element.getAttribute('aria-label') || '').startsWith('Switch workspace:'),
+        ) as HTMLElement | undefined;
+        let switcherInfo: Record<string, unknown> | null = null;
+        if (switcher) {
+          const rect = switcher.getBoundingClientRect();
+          const label = Array.from(switcher.querySelectorAll('span')).find(
+            (span) => span.textContent === fullName,
+          );
+          const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+          switcherInfo = {
+            label: switcher.getAttribute('aria-label'),
+            title: switcher.getAttribute('title'),
+            left: rect.left,
+            right: rect.right,
+            width: rect.width,
+            height: rect.height,
+            overflow: label ? getComputedStyle(label).textOverflow : '',
+            whiteSpace: label ? getComputedStyle(label).whiteSpace : '',
+            labelWidth: label ? label.getBoundingClientRect().width : 0,
+            scrollWidth: label?.scrollWidth ?? 0,
+            clientWidth: label?.clientWidth ?? 0,
+            hit: !!hit && (hit === switcher || switcher.contains(hit)),
+          };
+        }
+        const title = Array.from(
+          header.querySelectorAll('h1, [aria-label="board title"]'),
+        ).find(isVisible);
+        return {
+          documentWidth: document.documentElement.scrollWidth,
+          outside,
+          overlaps,
+          switcher: switcherInfo,
+          titleWidth: title ? title.getBoundingClientRect().width : null,
+        };
+      },
+      { fullName: longName, viewportWidth: width },
+    );
+  };
+
+  const homeWidths = [1440, 1280, 1100, 1024, 900, 768, 600, 390, 320];
+  for (const width of homeWidths) {
+    const layout = await measureHeader(width);
+    expect(layout.documentWidth, `home ${width}px page width`).toBeLessThanOrEqual(width + 1);
+    expect(layout.outside, `home ${width}px offscreen header controls`).toEqual([]);
+    expect(layout.overlaps, `home ${width}px header overlaps`).toEqual([]);
+    expect(layout.switcher, `home ${width}px workspace switcher`).not.toBeNull();
+    const switcher = layout.switcher as Record<string, unknown>;
+    expect(switcher.label).toBe(`Switch workspace: ${longName}`);
+    expect(switcher.title).toBe(longName);
+    expect(switcher.left as number).toBeGreaterThanOrEqual(0);
+    expect(switcher.right as number).toBeLessThanOrEqual(width);
+    expect(switcher.width as number).toBeGreaterThanOrEqual(96);
+    expect(switcher.height as number).toBeGreaterThanOrEqual(36);
+    expect(switcher.labelWidth as number).toBeGreaterThan(30);
+    expect(switcher.overflow).toBe('ellipsis');
+    expect(switcher.whiteSpace).toBe('nowrap');
+    expect(switcher.scrollWidth as number).toBeGreaterThan(switcher.clientWidth as number);
+    expect(switcher.hit).toBe(true);
+
+    await page.getByRole('button', { name: `Switch workspace: ${longName}` }).click();
+    await expect(page.getByRole('menuitem', { name: longName })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menuitem', { name: longName })).toHaveCount(0);
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('button', { name: 'Open board: Product launch' }).click();
+  await expect(page.getByRole('button', { name: 'Edit board title' })).toHaveText('Product launch');
+  const boardWidths = [1440, 1366, 1280, 1200, 1024, 768, 390, 320];
+  for (const width of boardWidths) {
+    const layout = await measureHeader(width);
+    expect(layout.documentWidth, `board ${width}px page width`).toBeLessThanOrEqual(width + 1);
+    expect(layout.outside, `board ${width}px offscreen header controls`).toEqual([]);
+    expect(layout.overlaps, `board ${width}px header overlaps`).toEqual([]);
+    expect(layout.titleWidth, `board ${width}px title width`).toBeGreaterThanOrEqual(60);
+    if (width >= 1280) {
+      expect(layout.switcher, `board ${width}px workspace switcher`).not.toBeNull();
+      const switcher = layout.switcher as Record<string, unknown>;
+      expect(switcher.title).toBe(longName);
+      expect(switcher.right as number).toBeLessThanOrEqual(width);
+      expect(switcher.width as number).toBeGreaterThanOrEqual(96);
+      expect(switcher.overflow).toBe('ellipsis');
+      expect(switcher.hit).toBe(true);
+    } else {
+      expect(layout.switcher, `board ${width}px compact header`).toBeNull();
+    }
+  }
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole('button', { name: `Switch workspace: ${longName}` }).click();
+  await expect(page.getByRole('menuitem', { name: longName })).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(errors).toEqual([]);
+});
 
 test('card drag stays in its new list and index after drop and reload', async ({ page }) => {
   const errors = collectErrors(page);

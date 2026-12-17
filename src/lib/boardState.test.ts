@@ -192,8 +192,17 @@ describe('lists', () => {
     const state = fixture();
     expect(moveList(state, 'board-1', 'list-a', -5)).toBe(state);
     expect(moveList(state, 'board-1', 'list-c', 99)).toBe(state);
+    expect(moveList(state, 'board-1', 'list-a', 0)).toBe(state);
     expect(moveList(state, 'board-1', 'list-b', -5).boards[0].lists[0].id).toBe('list-b');
     expect(moveList(state, 'board-1', 'list-b', 99).boards[0].lists[2].id).toBe('list-b');
+  });
+
+  it('moves a list with its cards attached', () => {
+    const state = fixture();
+    const moved = moveList(state, 'board-1', 'list-a', 2);
+    expect(moved.boards[0].lists.map((list) => list.id)).toEqual(['list-b', 'list-c', 'list-a']);
+    expect(cardTitles(moved, 'board-1', 'list-a')).toEqual(['First card', 'Second card', 'Third card']);
+    expect(cardTitles(moved, 'board-1', 'list-b')).toEqual(['Target card']);
   });
 
   it('rejects blank list titles', () => {

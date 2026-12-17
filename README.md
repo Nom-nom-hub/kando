@@ -299,8 +299,8 @@ One interface (`server/internal/billing`) with two providers behind it.
 
 ```bash
 npm run typecheck   # TypeScript, no emit
-npm test            # Vitest: state logic, feature helpers, stage 2 modules, Trello import, team helpers, IndexedDB persistence (11 files, 193 tests)
-npm run test:e2e    # Playwright: 34 end-to-end browser flows (starts Vite and the Go server)
+npm test            # Vitest: state logic, feature helpers, stage 2 modules, Trello import, team helpers, IndexedDB persistence (11 files, 194 tests)
+npm run test:e2e    # Playwright: 38 end-to-end browser flows (starts Vite and the Go server)
 cd server && go test ./...   # Go tests: auth, permissions, sync, active users, licensing, access, backups, SSE, hosted isolation, sign-up, billing, owner console
 node scripts/hosted-real-run.mjs  # Hosted real run: test billing + API checks + browser click-through (needs server/kando and dist/)
 node scripts/selfhost-real-run.mjs  # Self-hosted real run: release binaries, setup wizard, invite, backup, install script (needs Go and dist/)

@@ -10,7 +10,6 @@ import {
   useSensors,
   type CollisionDetection,
   type DragEndEvent,
-  type DragOverEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
 import {
@@ -722,31 +721,9 @@ export function BoardView({
     }
   };
 
-  // Lists still preview their new order while dragging. Cards keep their place
-  // until the drop, so the final position comes from one state update in
-  // finishDrag instead of a series of live moves that can disagree on drop.
-  const handleDragOver = (event: DragOverEvent) => {
-    if (readOnly) return;
-    const { active, over } = event;
-    if (!over) return;
-    const activeType = active.data.current?.type;
-    const overType = over.data.current?.type;
-
-    if (activeType === 'list') {
-      if (overType !== 'list' || active.id === over.id) return;
-      const activeListId = active.id as string;
-      const overListId = over.id as string;
-      onChange((state) => {
-        const currentBoard = state.boards.find((item) => item.id === board.id);
-        if (!currentBoard) return state;
-        const oldIndex = currentBoard.lists.findIndex((list) => list.id === activeListId);
-        const newIndex = currentBoard.lists.findIndex((list) => list.id === overListId);
-        if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return state;
-        return moveList(state, board.id, activeListId, newIndex);
-      }, 'Reorder lists');
-    }
-  };
-
+  // Both cards and lists preview their new spot while dragging, then finishDrag
+  // applies the final move in one state update against the latest board. Live
+  // moves during drag can disagree with the drop or be overwritten by a sync.
   const finishDrag = (event: DragEndEvent) => {
     const wasBlocked = dragBlockedRef.current;
     const startY = dragStartYRef.current;
@@ -754,9 +731,27 @@ export function BoardView({
     dragBlockedRef.current = false;
     dragStartYRef.current = null;
     setActiveDrag(null);
-    if (event.active.data.current?.type !== 'card') return;
-    const cardId = event.active.id as string;
+    const activeType = event.active.data.current?.type;
     const over = event.over;
+
+    if (activeType === 'list') {
+      if (!over || over.data.current?.type !== 'list') return;
+      const listId = event.active.id as string;
+      const overListId = over.id as string;
+      if (listId === overListId) return;
+      onChange((state) => {
+        const currentBoard = state.boards.find((item) => item.id === board.id);
+        if (!currentBoard) return state;
+        const from = currentBoard.lists.findIndex((list) => list.id === listId);
+        const to = currentBoard.lists.findIndex((list) => list.id === overListId);
+        if (from < 0 || to < 0 || from === to) return state;
+        return moveList(state, board.id, listId, to);
+      }, 'Reorder lists');
+      return;
+    }
+
+    if (activeType !== 'card') return;
+    const cardId = event.active.id as string;
     if (!over) return;
     const overType = over.data.current?.type as string | undefined;
     const overId = over.id as string;
@@ -907,8 +902,6 @@ export function BoardView({
         sensors={sensors}
         collisionDetection={collisionDetection}
         onDragStart={handleDragStart}
-        onDragOver={handleDragOver}
-        onDragMove={handleDragOver}
         onDragEnd={finishDrag}
         onDragCancel={cancelDrag}
       >

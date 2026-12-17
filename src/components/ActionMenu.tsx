@@ -23,6 +23,7 @@ export interface MenuAction {
 
 interface ActionMenuProps {
   label: string;
+  title?: string;
   actions: MenuAction[];
   align?: 'start' | 'end';
   buttonClassName?: string;
@@ -35,6 +36,7 @@ interface ActionMenuProps {
  */
 export function ActionMenu({
   label,
+  title,
   actions,
   align = 'end',
   buttonClassName = '',
@@ -163,6 +165,7 @@ export function ActionMenu({
         ref={buttonRef}
         type="button"
         aria-label={label}
+        title={title}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {

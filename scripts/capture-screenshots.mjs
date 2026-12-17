@@ -504,7 +504,7 @@ async function openBoard(page, boardId = 'board-product-launch') {
   const { context, page } = await openPage({ width: 390, height: 844 }, { mobile: true, dpr: 2 });
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: 'Open board: Product launch' }).waitFor();
-  await page.locator('header').getByRole('button', { name: 'My cards' }).click();
+  await page.getByRole('button', { name: 'My cards', exact: true }).click();
   await page.getByRole('heading', { name: 'My cards' }).waitFor();
   await settle(page, 450);
   await shot(page, 'my-cards-390.png', { fullPage: true });

@@ -34,6 +34,54 @@ async function addCardToList(page: Page, listTitle: string, cardTitle: string) {
   await expect(cardByTitle(page, cardTitle)).toBeVisible();
 }
 
+async function listTitles(page: Page): Promise<string[]> {
+  return page.locator('[data-list-id] h3').allInnerTexts();
+}
+
+async function cardTitlesInList(page: Page, listTitle: string): Promise<string[]> {
+  return listByTitle(page, listTitle).locator('[data-card-id] h4').allInnerTexts();
+}
+
+async function dragCardOnto(page: Page, sourceTitle: string, targetTitle: string) {
+  const source = cardByTitle(page, sourceTitle);
+  await source.scrollIntoViewIfNeeded();
+  await source.hover();
+  const handle = source.getByRole('button', { name: `Drag card ${sourceTitle}` });
+  const handleBox = await handle.boundingBox();
+  const targetBox = await cardByTitle(page, targetTitle).boundingBox();
+  if (!handleBox || !targetBox) throw new Error('Could not measure card drag source or target');
+  const startX = handleBox.x + handleBox.width / 2;
+  const startY = handleBox.y + handleBox.height / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + 14, startY + 10, { steps: 5 });
+  await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height * 0.25, {
+    steps: 14,
+  });
+  await page.waitForTimeout(250);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+}
+
+async function dragListOnto(page: Page, sourceTitle: string, targetTitle: string) {
+  const handle = page.getByRole('button', { name: `Drag list ${sourceTitle}` });
+  await handle.scrollIntoViewIfNeeded();
+  const handleBox = await handle.boundingBox();
+  const targetBox = await listByTitle(page, targetTitle).boundingBox();
+  if (!handleBox || !targetBox) throw new Error('Could not measure list drag source or target');
+  const startX = handleBox.x + handleBox.width / 2;
+  const startY = handleBox.y + handleBox.height / 2;
+  const endX = targetBox.x + targetBox.width / 2;
+  const endY = targetBox.y + Math.min(targetBox.height * 0.4, 90);
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + (endX > startX ? 14 : -14), startY + 10, { steps: 5 });
+  await page.mouse.move(endX, endY, { steps: 16 });
+  await page.waitForTimeout(250);
+  await page.mouse.up();
+  await page.waitForTimeout(450);
+}
+
 test('team mode: two accounts share a board, cards sync live, and a mention creates a notification', async ({
   browser,
 }) => {
@@ -351,4 +399,108 @@ test('admin access panel shows LAN addresses, QR, localhost-only warning and rem
 
   expect(errors).toEqual([]);
   await adminContext.close();
+});
+
+test('team mode: list reorder syncs live to teammates and survives reload with cards intact', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const adminContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const memberContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const adminPage = await adminContext.newPage();
+  const memberPage = await memberContext.newPage();
+  const adminErrors = collectErrors(adminPage);
+  const memberErrors = collectErrors(memberPage);
+
+  const signIn = async (page: Page, email: string, password: string) => {
+    await page.goto(`${SERVER}/`);
+    await expect(page.getByTestId('team-auth-title')).toContainText('Sign in to');
+    await page.locator('#auth-email').fill(email);
+    await page.locator('#auth-password').fill(password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByTestId('team-bar')).toBeVisible();
+  };
+
+  await signIn(adminPage, 'ada@example.com', 'password-ada-1');
+  await signIn(memberPage, 'bob@example.com', 'password-bob-1');
+
+  await adminPage.getByRole('button', { name: 'Open board: Team Launch' }).click();
+  await expect(adminPage.getByRole('button', { name: 'Edit board title' })).toHaveText('Team Launch');
+  for (const title of ['Doing', 'Done']) {
+    await adminPage.getByRole('button', { name: 'Add a list' }).click();
+    await adminPage.getByRole('textbox', { name: 'New list title' }).fill(title);
+    await adminPage.getByRole('button', { name: 'Add list', exact: true }).click();
+    await expect(listByTitle(adminPage, title)).toBeVisible();
+  }
+  await addCardToList(adminPage, 'Doing', 'Doing card');
+  await addCardToList(adminPage, 'Done', 'Done card');
+  await listByTitle(adminPage, 'Doing').getByRole('button', { name: 'Cancel adding card' }).click();
+  await listByTitle(adminPage, 'Done').getByRole('button', { name: 'Cancel adding card' }).click();
+
+  await memberPage.getByRole('button', { name: 'Open board: Team Launch' }).click();
+  await expect(memberPage.getByRole('button', { name: 'Edit board title' })).toHaveText('Team Launch');
+  await expect(listByTitle(memberPage, 'Doing')).toBeVisible({ timeout: 12_000 });
+  await expect(listByTitle(memberPage, 'Done')).toBeVisible();
+  await expect(cardByTitle(memberPage, 'Done card')).toBeVisible();
+
+  // Move a card into another list, then reorder the lists around it.
+  await dragCardOnto(adminPage, 'Plan the kickoff', 'Doing card');
+  expect(await cardTitlesInList(adminPage, 'Doing')).toContain('Plan the kickoff');
+  await expect(
+    listByTitle(memberPage, 'Doing').getByRole('button', { name: 'Open card: Plan the kickoff' }),
+  ).toBeVisible({ timeout: 12_000 });
+  await expect(
+    listByTitle(memberPage, 'To do').getByRole('button', { name: 'Open card: Plan the kickoff' }),
+  ).toHaveCount(0);
+
+  await dragListOnto(adminPage, 'Done', 'To do');
+  const expectedOrder = ['Done', 'To do', 'Doing'];
+  expect(await listTitles(adminPage)).toEqual(expectedOrder);
+  await adminPage.waitForTimeout(600);
+  expect(await listTitles(adminPage)).toEqual(expectedOrder);
+  expect(await cardTitlesInList(adminPage, 'Done')).toEqual(['Done card']);
+  expect(await cardTitlesInList(adminPage, 'Doing')).toEqual(
+    expect.arrayContaining(['Plan the kickoff', 'Doing card']),
+  );
+  await expect(
+    listByTitle(adminPage, 'To do').getByRole('button', { name: 'Open card: Plan the kickoff' }),
+  ).toHaveCount(0);
+
+  // The teammate sees the new list order and card positions live.
+  await expect.poll(() => listTitles(memberPage), { timeout: 12_000 }).toEqual(expectedOrder);
+  await expect(
+    listByTitle(memberPage, 'Done').getByRole('button', { name: 'Open card: Done card' }),
+  ).toBeVisible();
+  await expect(
+    listByTitle(memberPage, 'To do').getByRole('button', { name: 'Open card: Beta checklist' }),
+  ).toBeVisible();
+  await expect(
+    listByTitle(memberPage, 'Doing').getByRole('button', { name: 'Open card: Plan the kickoff' }),
+  ).toBeVisible();
+  await expect(
+    listByTitle(memberPage, 'Doing').getByRole('button', { name: 'Open card: Doing card' }),
+  ).toBeVisible();
+
+  // Both reload with the same list order and card positions.
+  await adminPage.reload();
+  await memberPage.reload();
+  await expect(adminPage.getByRole('button', { name: 'Edit board title' })).toHaveText('Team Launch');
+  await expect(memberPage.getByRole('button', { name: 'Edit board title' })).toHaveText('Team Launch');
+  await expect.poll(() => listTitles(adminPage)).toEqual(expectedOrder);
+  await expect.poll(() => listTitles(memberPage), { timeout: 12_000 }).toEqual(expectedOrder);
+  expect(await cardTitlesInList(adminPage, 'Done')).toEqual(['Done card']);
+  expect(await cardTitlesInList(adminPage, 'Doing')).toEqual(
+    expect.arrayContaining(['Plan the kickoff', 'Doing card']),
+  );
+  await expect(
+    listByTitle(memberPage, 'Done').getByRole('button', { name: 'Open card: Done card' }),
+  ).toBeVisible();
+  await expect(
+    listByTitle(memberPage, 'Doing').getByRole('button', { name: 'Open card: Plan the kickoff' }),
+  ).toBeVisible();
+
+  expect(adminErrors).toEqual([]);
+  expect(memberErrors).toEqual([]);
+  await adminContext.close();
+  await memberContext.close();
 });
