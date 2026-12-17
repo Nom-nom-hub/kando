@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'source.ready'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -18,10 +19,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: server/go.mod
-          cache-dependency-path: server/go.sum
       - name: Unpack source archive
         run: |
           cat source.b64.part* | base64 -d > /tmp/source.tar.xz
@@ -31,6 +28,10 @@ jobs:
           git apply --whitespace=nowarn /tmp/stage4/stage4.patch
           tar -xJf /tmp/stage4/stage4-new.tar.xz -C .
           rm -f source.b64.part* source.ready
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
       - name: Install dependencies and browser
         run: |
           npm ci
