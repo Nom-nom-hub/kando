@@ -21,7 +21,7 @@ jobs:
       - name: Unpack source archive
         run: |
           cat source.b64.part* | base64 -d > /tmp/source.tar.xz
-          echo "ba9acda4171005ca04c983c424177b12dfeb0186e088c141b04ca662a279761d  /tmp/source.tar.xz" | sha256sum -c -
+          echo "e6a5190886f92644453f75692d03eb2ea315d3f9c049f4e49a0a12c4d266e153  /tmp/source.tar.xz" | sha256sum -c -
           tar -xJf /tmp/source.tar.xz -C .
           rm -f source.b64.part* source.ready
       - name: Install dependencies and browser
