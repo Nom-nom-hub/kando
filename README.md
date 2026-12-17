@@ -1,6 +1,8 @@
 # Kando
 
-Kando is a calm, local-first project workspace that runs entirely in your browser. It is a local-first board app with multiple workspaces, collections, member roles, custom fields, card templates, recurring cards, links, subtasks, time tracking, per-board automation, dashboards, a timeline view, workspace reports, card history, workspace activity, and easy import from a Trello board export JSON file. There are no accounts, no login, no AI, no paid APIs, and no cloud service. Your data lives in IndexedDB on this device.
+Kando is a calm, local-first project workspace. Local mode runs entirely in your browser with no account and no server. It is a board app with multiple workspaces, collections, member roles, custom fields, card templates, recurring cards, links, subtasks, time tracking, per-board automation, dashboards, a timeline view, workspace reports, card history, workspace activity, and easy import from a Trello board export JSON file. Local mode has no cloud service, no AI and no paid APIs; your data lives in IndexedDB on this device.
+
+Stage 4 adds an optional **self-hosted team server** in [`server/`](server) for small teams (5 to 15 people) on their own computer, office network or VPS. It is one Go binary with SQLite and serves the same web app. Team mode adds local accounts, server-enforced roles and board visibility, live sync, offline caching, presence, @mention notifications, an admin area, backups and restore, local-to-server migration, and offline-verified license keys. There is no cloud service of ours, no telemetry, and no internet connection is needed.
 
 ## Quick start
 
@@ -28,18 +30,137 @@ npm run preview
 - The production build is an installable web app: `public/manifest.webmanifest` sets the name **Kando**, standalone display, theme colour `#1C231F`, and 192/512/maskable icons. Use the browser's Install app action after loading the preview or a deployed build.
 - The dev server (`npm run dev`) does not register the service worker.
 
+## Team server
+
+Kando ships with an optional self-hosted team server in [`server/`](server). It is one Go binary with SQLite that serves the same web app, with no cloud service, no CDN fonts, no external database, no internet connection, and no telemetry.
+
+### Build and run
+
+```bash
+# From the repo root: build the web app and copy it into the server for embedding
+npm install
+npm run build
+npm run sync:web
+
+# Build and run the single server binary
+cd server
+go build -o kando .
+./kando serve
+```
+
+- `go build` alone also works from a fresh clone: `server/web/` in the repo holds the built web app that gets embedded. Run `npm run build && npm run sync:web` after web changes to refresh it.
+- `kando serve` serves the app, the API and live events on one port. Open http://localhost:8080 (or the Network URL printed at start) and create the first account.
+- `KANDO_WEB_DIR=dist` serves a built web folder instead of the embedded copy (used by tests and development).
+- Other commands: `kando version`, `kando backup`, `kando restore <file>`.
+- Go 1.24 or newer is needed to build. The server uses `modernc.org/sqlite` (pure Go, no CGO) and `golang.org/x/crypto` (bcrypt).
+
+### Environment variables and flags
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `PORT` or `--port` | `8080` | Port for the app, API and live events |
+| `DATA_DIR` or `--data-dir` | `./kando-data` | Folder for `kando.db`, `uploads/` and `backups/` |
+| `KANDO_WEB_DIR` | unset | Optional folder with a built web app to serve instead of the embedded one |
+| `KANDO_SECURE_COOKIES` | unset | Set to `1` to force `Secure` session cookies behind a TLS proxy that does not send `X-Forwarded-Proto` |
+
+### Accounts and roles
+
+- The first account on a fresh server becomes the workspace **Admin**. Sign-up is open by default and can be closed in **Admin → Server → Server settings**.
+- Accounts use email and password (hashed with bcrypt). Sessions use an HttpOnly, SameSite=Lax cookie; the cookie is `Secure` when the request came over HTTPS or through a proxy that sends `X-Forwarded-Proto: https`. No email is sent: share temporary passwords or invite links directly.
+- Sign in at the server URL. From local mode, use **Workspace menu → Connect to server** or **Settings → Team server → Connect to server…**. Invite links look like `https://your-server/invite/<token>`, work once, and expire after 7 days.
+- Roles: **Admin** (full access and the admin area), **Member** (works on boards they can see), **Observer** (read-only everywhere), **Guest** (read-only everywhere, free, does not use a seat).
+- Board visibility and role overrides are enforced on the server for every read and write: `private` boards are hidden from members without a board role, role overrides (observer or guest) make a board read-only, and only a workspace Admin or board Admin can change sharing. Unauthenticated requests get `401`; forbidden requests get `403`.
+- **Admin → Members** lists everyone with role, status, last sign-in, active seat state and online state. Admins can create accounts with a temporary password, change roles, deactivate (signs the person out and keeps their data), remove accounts, and create or revoke one-time invite links.
+- **Change password** is in **Settings → Team account**. Changing a password signs out the other sessions of that account.
+
+### Team sync, presence and mentions
+
+- Board edits are pushed within a moment as a diff (create, update, delete). The server sends Server-Sent Events to open tabs, and the app also polls every 6 seconds as a fallback. A card added in one browser appears in the other without a reload.
+- **Offline:** team mode caches the workspace in IndexedDB (`kando-team`, separate from local mode's `kando-local`). A short disconnect keeps the UI usable; edits are saved on the device and pushed when the connection returns. The team strip shows **Online**, **Syncing…**, or **Offline — changes saved on this device**.
+- **Conflict rule:** last write wins per board. Each save carries the revision it was based on. If someone else saved first, the newest save wins and both clients show a plain toast: **“Updated by X.”** with a refresh. New comments and activity entries are stamped by the server with the real author and time, so they are never silently overwritten.
+- **Presence:** the team strip shows avatars and **“N people viewing this board”** (or the online count on other pages). Presence uses a heartbeat every 20 seconds and expires after 45 seconds without a heartbeat.
+- **@mentions:** type `@Display Name` (or `@email`) in a card comment. Each mentioned teammate gets one notification per comment (never for yourself). The bell button in the team strip shows an unread count; the inbox lists mentions, can mark one or all as read, and **Open board** jumps to the card.
+
+### Entitlements and license key
+
+- The **free self-hosted plan** includes unlimited local use of the web app and up to **10 active users** on a server. An active user is a non-Guest account that signed in within the last 30 days. Guests are free and read-only.
+- Active users over 10 need a license key, entered in **Admin → Server → License key**. The entitlement rules live in one place on the server: `server/internal/licensing`.
+- Keys are verified offline with Ed25519 signatures. Format: `KANDO1.<base64url payload>.<base64url signature>`. The payload holds `customer`, `seats`, `expires` (`YYYY-MM-DD`, valid through the end of that day UTC; empty means no expiry) and `issued_at`. The repo includes a small generator:
+  ```bash
+  cd server
+  go run ./cmd/kando-keygen -customer "Acme Studio" -seats 15 -expires 2027-12-31
+  ```
+  The command prints one key line. Paste it into **Admin → Server → License key** and save. This stage signs keys with the development seed in `server/internal/licensing/licensing.go`; replace that seed with your own secret before selling licenses and keep the keygen out of customer hands.
+- **Expiry and downgrades never lock or delete data.** Boards and cards stay readable and exportable; Admins and Guests can always sign in. When the workspace is over its limit, new sign-ups, new invites, new seat accounts and sign-ins for additional non-Admin accounts are blocked with a plain message that explains the limit. Free a seat by deactivating, removing, or changing a member to Guest in **Admin → Members**, or by letting 30 days pass with no sign-in. An expired or invalid key shows a notice in Admin, and the free limit applies again.
+
+### Backups and restore
+
+- The server writes a full JSON backup once a day to `DATA_DIR/backups/backup-YYYY-MM-DD.json` and keeps the newest 7. It runs at startup and every 6 hours after that, and skips a run when today's file already exists.
+- **Admin → Backups**: **Download backup** (full server export, including password hashes — keep it private), **Run today's backup**, the list of automatic backups, and **Restore from a backup file** with confirmation.
+- Restore replaces settings, accounts, boards, memberships, invites and notifications. All sessions are cleared and the restoring Admin is signed in again with their existing password. A safety copy `pre-restore-<timestamp>.json` is written to `DATA_DIR/backups/` before the restore.
+- CLI path (safest with the server stopped): `./kando backup --data-dir /var/lib/kando`, then `./kando restore --data-dir /var/lib/kando backups/backup-2026-12-17.json`. Start `kando serve` again afterwards; everyone signs in again.
+
+### Move local boards to the server (migration)
+
+- **Settings → Backup & restore → Bring boards from this browser** in team mode reads the local-mode workspace from the same browser, copies its non-archived boards into the team workspace (you become board Admin on each copy), and syncs them to the server. Local boards are not deleted.
+- Or export a JSON backup in local mode and import it in team mode: **Settings → Backup & restore → Import backup** always merges in team mode. Boards with matching ids get fresh copies, so nothing on the server is overwritten. New boards sync to the whole team.
+
+### LAN, VPS and HTTPS
+
+- **Office LAN:** run `./kando serve` on any computer. The start log prints the Network URL (for example `http://192.168.1.20:8080`). Teammates on the same network open that URL. Allow the port in the computer's firewall.
+- **Linux VPS with systemd:** keep the data folder outside the repo, for example:
+  ```ini
+  # /etc/systemd/system/kando.service
+  [Service]
+  WorkingDirectory=/opt/kando
+  Environment=PORT=8080
+  Environment=DATA_DIR=/var/lib/kando
+  ExecStart=/opt/kando/kando serve
+  Restart=always
+  [Install]
+  WantedBy=multi-user.target
+  ```
+- **HTTPS reverse proxy (needed on the public internet):** cookies are marked `Secure` automatically when the proxy sends `X-Forwarded-Proto: https`, or set `KANDO_SECURE_COOKIES=1`.
+  - Caddy (automatic TLS):
+    ```
+    kando.example.com {
+      reverse_proxy 127.0.0.1:8080
+    }
+    ```
+  - nginx:
+    ```nginx
+    server {
+      listen 443 ssl;
+      server_name kando.example.com;
+      # ssl_certificate / ssl_certificate_key ...
+      location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;      # keep Server-Sent Events live
+        proxy_read_timeout 1h;
+      }
+    }
+    ```
+  - Keep `proxy_buffering off` so live events (sync, presence, notifications) arrive immediately.
+
 ## Tests and checks
 
 ```bash
 npm run typecheck   # TypeScript, no emit
-npm test            # Vitest: state logic, feature helpers, stage 2 modules, Trello import, IndexedDB persistence (10 files, 183 tests)
-npm run test:e2e    # Playwright: 29 end-to-end browser flows
+npm test            # Vitest: state logic, feature helpers, stage 2 modules, Trello import, team helpers, IndexedDB persistence (11 files, 189 tests)
+npm run test:e2e    # Playwright: 30 end-to-end browser flows (starts Vite and the Go server)
+cd server && go test ./...   # Go tests: auth, permissions, sync, seats, licensing, backups, SSE
 ```
 
 - Vitest covers board/list/card operations, moving and reordering, checklists, comments and reactions, labels, members, due dates, filters, view helpers, archive/restore, duplicate/move, undo/redo history, Markdown sanitising, CSV export, digest selection, backup import/merge, v1–v3 → v4 migration, cross-tab sync helpers, and IndexedDB save/load. `src/lib/pro.test.ts` adds local-pro logic: workspace migration and isolation, board permissions and read-only roles, collections, custom fields, templates, recurrence dates, dependency rules and cycle prevention, subtask progress, votes and watch, time totals, sort logic, saved filters, search fields, My Cards grouping, and board activity. Stage 2 tests cover the automation engine (trigger matching, conditions, actions, loop caps, due-reached and scheduled checks, templates, import/export validation), dashboard aggregation, timeline placement and date scaling, reports (weekly trends, cycle time, lead time, burndown, CSV, empty states), card history versions and restore, workspace activity filtering, and completion tracking. `src/lib/trelloImport.test.ts` uses a realistic fixture (`src/lib/trelloFixture.json`) with lists, cards, labels, checklists, comments, link and uploaded attachments, due and start dates, covers, members, and closed items to test parsing, plain errors, preview counts, Markdown conversion, colour mapping, option toggles, name conflicts, progress on a 520-card board, workspace integration, and version 4 → 5 and Trello marker migration.
 - Playwright needs Chromium: `npx playwright install chromium`. The config starts the dev server automatically on port `5173` if it is not already running.
 - End-to-end flows cover the original board/card/drag/edit/reload path and home actions, templates, Board/List/Calendar views, filters, covers, attachments, members, archive/restore, undo/redo, command palette, quick capture, inbox digest, appearance, board settings, JSON backup export/import, CSV export, cross-tab sync, and 390/768 responsive layouts. `e2e/pro.spec.ts` adds eight local-pro flows: workspace switch, create, collections, recent boards and My Cards jump; custom field add, set, filter and delete; template save/use and recurring copy; blocking badges, move warning and `#` link picker; subtask progress, timer and overtime; bulk move/archive with undo and saved filters; board info, activity, list WIP, description, sort and collapse; and read-only Observer enforcement. `e2e/localPro2.spec.ts` adds nine stage 2 flows: create a rule and fire it on a move; add a template rule with undo and redo and fire it on assignment; dashboard stats, charts and activity; timeline bars, due-only markers, links, undated cards and zoom; reports range change, board filter, overdue jump, CSV export and print; card history view, edit snapshot and restore with undo; workspace activity filters and card jump; command palette entries for the new views; and phone/tablet layout for the new views. `e2e/trelloImport.spec.ts` adds five Trello import flows with `e2e/fixtures/trello-sample.json`: preview, import, board data, card details and marker; undo removes the new board; plain errors for invalid JSON, non-Trello JSON and empty files; board menu entry, command palette entry and name conflict suffix; and phone layout for the preview and imported board.
+- `npm run test:e2e` starts two servers: the Vite dev server on port `5173` and the real Go server on port `8080` with a fresh temp data folder (`/tmp/kando-e2e-data`), the built web app and the embedded binary. It needs the Go toolchain, builds `dist/`, runs `npm run sync:web`, and runs `go build` in `server/` before the tests start. `e2e/team.spec.ts` covers two browser contexts against the Go server: first-account Admin set-up, creating a member in the admin area, a shared board, presence (“2 people viewing this board”), a card added by one person appearing for the other without a reload, a comment that @mentions the Admin, the unread badge, the notification inbox and mark as read, with no console errors.
+- Go tests (`cd server && go test ./...`) cover unauthenticated `401` and forbidden `403` matrices, signup/login/logout, password change, cookies, role and board visibility enforcement including private boards and role overrides, sharing escalation, last-write-wins sync with `stale` and `previousUpdatedBy`, comment and activity author stamps, mention notifications and unread counts, seat counting (Guests free, 30-day active window), the free limit of 10, license key verification, expiry and over-limit behavior (data stays readable, Admin and Guest sign-in still works), admin member and invite flows, backup export/restore and daily retention of 7, SSE presence expiry, live board and notification events, and the team flag injected into the static web app.
 - Offline reload and the manifest/icons were verified against `npm run preview` with the browser set offline after the first load. The same offline check imports a Trello export while offline.
+- `npm run screenshots` also needs `server/kando` built (it starts the Go server on port `18080` for the team screenshots) and `dist/` built (it serves the app from `dist`).
 
 ## Screenshots
 
@@ -113,6 +234,14 @@ Real captures from the running app are in [`screenshots/`](screenshots):
 | `trello-imported-board-1440.png` | Board imported from Trello at 1440 wide |
 | `trello-import-390.png` | Import from Trello preview at 390 wide |
 | `trello-imported-board-390.png` | Board imported from Trello at 390 wide |
+| `team-signin-1440.png` | Team server sign-in screen at 1440 wide |
+| `team-signin-390.png` | Team server sign-in screen at 390 wide |
+| `team-admin-1440.png` | Admin area: active users of 10, add member form and member list with roles |
+| `team-admin-390.png` | Admin area members at 390 wide |
+| `team-presence-1440.png` | Team bar with Online status, presence avatars, “2 people viewing this board”, notifications and Admin |
+| `team-presence-390.png` | Presence and team bar on a phone-width board |
+| `team-notifications-1440.png` | Notification inbox with an unread @mention, unread badge and mark as read |
+| `team-notifications-390.png` | Notification inbox at 390 wide |
 
 Regenerate them with a server running:
 
@@ -208,6 +337,16 @@ Shortcuts do not fire while typing in a field or while a modal is open. Double-c
 - **Workspace activity**: open from the header activity button or **Workspace menu → Workspace activity**. Lists recent events across every active board in the workspace: card created, moved, completed, archived, comments and automation runs. Filter by board and by member; click any card title to jump to that card on its board and open it.
 - **Undo, palette and shortcuts**: undo and redo cover all new manual edits, including rule create, edit, enable, duplicate, delete, template add, import and clear log. Shortcuts do not fire while typing or while a modal is open. The command palette adds **Open automation**, **Switch to Dashboard view**, **Switch to Timeline view**, **Open reports** and **Open workspace activity**. The shortcut sheet lists keys `5` and `6`.
 
+### Team mode (stage 4)
+- **Connect to server**: in local mode, open **Workspace menu → Connect to server** or **Settings → Team server → Connect to server…**. Enter the server address (for example `http://192.168.1.20:8080` or `https://kando.example.com`) and the browser opens the server's sign-in screen. Local mode keeps working with no server: local boards, IndexedDB and cross-tab sync are unchanged, and local mode never calls `/api`.
+- **Sign-in screen**: sign in with email and password, create an account when sign-up is open (the first account on a fresh server becomes Admin), or join with an invite link (`/invite/<token>`). The server tells the screen the server name, whether sign-up is open, and whether setup is needed.
+- **Team strip** under the header shows **Online / Syncing… / Offline — changes saved on this device**, the server name, presence avatars and text, **Notifications** with an unread badge, **Admin** for Admins, the account name and role, and **Sign out**.
+- **Read-only roles on the server**: Observers and Guests see a view-only banner and no editing controls on every board; Members see it on boards where they have an observer or guest board role or on private boards without a role. The server enforces the same rules, so bypassing the UI does not grant access.
+- **Notifications inbox**: the bell button opens the inbox. Unread mentions are highlighted with a dot and **Mark as read**; **Mark all as read** clears the count; **Open board** marks the mention read and jumps to the card.
+- **Settings in team mode**: the local **View as** preview and sample reset are hidden. **Team account** shows your email, role and server, with **Change password**, **Open Admin** and **Sign out**. **Backup & restore** keeps JSON export and merge-only import, and adds **Bring local boards** to copy local boards into the team workspace. Comments show a hint: use `@Name` to notify a teammate.
+- **Conflict handling**: last write wins per board. A save based on an older revision still wins (the newest save is kept), and both clients see a toast: **“Updated by X.”** with a refresh; comments and activity keep server-stamped authors and times.
+- **Banner and storage errors**: the storage-error banner is local-mode only; team mode caches in `kando-team` and never touches `kando-local`.
+
 ### Trello import
 - **Where to find it**: **Import from Trello** is in the workspace home hero, the empty workspace state, the workspace menu in the header, the board menu, and the command palette. It opens a dedicated Import dialog.
 - **File**: drop a Trello board export JSON file (Trello board menu → Export as JSON) on the drop zone, or pick it from disk. The file is read in the browser only; there is no Trello link or API import and no network call. Empty files, files over 20 MB, invalid JSON, and JSON that is not a Trello board export show plain-word errors.
@@ -218,10 +357,12 @@ Shortcuts do not fire while typing in a field or while a modal is open. Double-c
 
 ## Data, privacy and limits
 
-- Everything is stored in IndexedDB database `kando-local` (object store `workspace`). Every change saves automatically, and writes are queued so an older save cannot overwrite a newer one.
+Kando has two modes. **Local mode** is the default in dev, preview and static builds: everything stays in this browser. **Team mode** runs when the app is served by the Go server (`server/`): boards, accounts and presence live on that server, and the browser keeps a cache for offline use. Both modes use the same board and state shape (state version 5).
+
+- Local mode stores everything in IndexedDB database `kando-local` (object store `workspace`). Team mode caches the latest server snapshot in a separate IndexedDB database `kando-team` (store `cache`). Every change saves automatically, and writes are queued so an older save cannot overwrite a newer one.
 - Saved workspaces from older versions migrate automatically to state version 5. Version 1 checklists become the first checklist, the 8 default labels and a local member list are added, appearance defaults are filled in, and activity is seeded. Version 2 data and any older boards are moved into a first workspace named **My workspace**, board members receive matching workspace roles (for example the first local member becomes Admin), boards are filed under **Product** when they fit or left uncategorised, and existing boards, labels, members, covers, attachments, and settings all carry over. Version 3 data keeps every board, card, comment, attachment and setting, and gains the stage 3 fields: each board gets an empty automation rule list, run log, scheduled and fired markers, and each card gets an empty history list. Version 4 data keeps everything and adds the stage 4 fields: each board gets `importedFrom: null`, and link attachments keep an optional http/https `url` (older attachments stay local files). Old backups import through the same migration.
-- Nothing is sent to a server. There are no analytics, accounts, or network calls at runtime.
-- Roles, permissions, visibility labels, and email labels are stored locally and are not enforced by a server. Real sharing, accounts, and a team server are planned for later stages; until then, **Public link** is only a local label.
+- In local mode nothing is sent to a server. There are no analytics, no accounts and no network calls at runtime. In team mode the app talks only to the server you run yourself (`/api/...` calls and the `/api/events` event stream); there is no telemetry and no third-party service.
+- In local mode, roles, permissions, visibility labels and email labels are stored locally and are not enforced by a server; **Public link** is a local label only. In team mode the server enforces accounts, workspace roles, board visibility and per-user role overrides on every request.
 - Recurring cards create the next copy only while Kando is open and the due-done tick is checked or a card is moved into a Done list. No background scheduler runs when the browser is closed.
 - Timers run locally while the card is open in a tab; tracked time is saved when the timer stops. Timer accuracy depends on the browser timer while a tab is in the background.
 - Custom fields belong to one board. Moving a card to another board keeps only values for fields with the same id on the target board.
@@ -237,9 +378,24 @@ Shortcuts do not fire while typing in a field or while a modal is open. Double-c
 - Trello import reads a JSON board export only. It does not use the Trello API, links, accounts, or keys, and it makes no network requests. Files over 20 MB are rejected. Uploaded Trello files are not downloaded (they are listed in the preview notes); link attachments are kept as URLs and show **Open link** on the card. Closed lists are skipped; closed cards go to the board archive by default and can be skipped with the **Archived cards** checkbox. The **Comments**, **Link attachments**, **Checklists**, and **Members** checkboxes skip those parts when unchecked. Trello member names match existing workspace members by name (case-insensitive) and reuse them; other members are added as new local members. Trello colours map to the closest Kando palette colour, and the Trello board background maps to the closest Kando background. Trello Markdown becomes Kando Markdown; strikethrough markers are removed and horizontal rules are dropped. The imported board is a normal Kando board with a small **Imported from Trello** marker; it has no link back to Trello. Names appear only to describe the import; Kando does not use Trello logos, assets, fonts, or colours. Importing adds one undo step and creates the board in the active workspace. Big boards build in chunks of 20 cards with a progress bar, so the UI stays responsive.
 - Attachments and uploaded covers are stored as data URLs in IndexedDB. Each file is capped at 10 MB; total workspace size is limited by the browser's storage quota. Link attachments from Trello store only the URL and do not add file data.
 - Clearing site data for the app removes your boards. Export a JSON backup first if you want a copy.
-- Single user only. There is no login, sharing, or sync between devices; cross-tab sync works only between tabs in the same browser profile.
-- Offline support and install apply to the production build after the first online load. The dev server does not register the service worker.
+- Local mode is single user: cross-tab sync works only between tabs in the same browser profile. Team mode syncs across browsers and devices through your server.
+- Offline support and install apply to the production build after the first online load. The dev server does not register the service worker. The service worker never caches `/api` calls; team offline caching is handled by the team session instead.
 - Tested in Chromium. Other modern browsers should work but were not verified.
+
+### Team mode limits
+
+- **Accounts and sessions:** email plus password (bcrypt), no email sending, so there is no password reset by email; an Admin can create a new account or reset a password by creating a fresh account. Sessions use HttpOnly, SameSite=Lax cookies (Secure on HTTPS or through a proxy sending `X-Forwarded-Proto: https`). Invite links are one-time and expire after 7 days. The first account on a fresh server is the workspace Admin, and the workspace needs at least one active Admin.
+- **One workspace per server:** the server stores one team workspace; its members come from server memberships. Server-side workspaces are not created in the admin area.
+- **Active users and seats:** active means a non-Guest account that signed in (or was seen) within the last 30 days. Free servers allow 10 active users. Over the limit, boards stay readable and exportable; Admins, Guests and existing active users can still sign in; new signups, invites, seat accounts and additional non-Admin sign-ins are blocked with a plain message until an Admin frees a seat or adds a license key.
+- **License keys:** signed with Ed25519 and checked offline; expiry date is valid through the end of that day UTC. An expired, invalid or removed key falls back to the free limit of 10 without locking or deleting data. Keys are generated by `server/cmd/kando-keygen`; the development signing seed is in `server/internal/licensing/licensing.go` and must be replaced before selling licenses.
+- **Sync and conflicts:** last write wins per board (newest save wins; both sides see an “Updated by X.” toast and refresh). The server stamps new comments and activity entries with the real author name and server time. Board diffs are pushed within about 120 ms; live events use Server-Sent Events with a 6-second poll fallback. When an event stream is unavailable the poll catches up.
+- **Offline cache:** team mode keeps the last snapshot and pending edits in IndexedDB `kando-team`; a short disconnect keeps edits on the device and pushes them when the connection returns. If the server rejects a push (for example the board was deleted or access was removed), the local pending edit is discarded and the server state is reloaded with a toast. Only the boards a user can see are cached; signing out clears the team cache.
+- **Presence:** in-memory per server process, heartbeats every 20 seconds, entries expire after 45 seconds. Presence resets when the server restarts.
+- **Mentions:** match `@Display Name` or `@email` against workspace member names, case-insensitive, on new comments only. One notification per mentioned member per comment, never for the comment author. Notifications are stored on the server; there is no email or push notification.
+- **Attachments:** attachments and covers stay inside the board JSON as data URLs (as in local mode), so they sync and back up with the board. Each file is capped at 10 MB in the UI; the server keeps uploads under `DATA_DIR/uploads/`.
+- **Backups:** full JSON export including password hashes, stored in `DATA_DIR/backups/` (newest 7). Download backups are sensitive; store them safely. Restore clears sessions and signs the restoring Admin back in; a `pre-restore-<timestamp>.json` safety copy is written first. The CLI `kando backup` / `kando restore` work with the server stopped.
+- **Shared-machine TLS:** on a LAN, plain HTTP on port 8080 is supported. On the public internet, put the server behind an HTTPS reverse proxy as shown above.
+- **No payment system yet:** license keys are created with the repo tool and entered by the Admin; buying and issuing keys is the next stage.
 
 ## Roadmap
 
@@ -249,9 +405,9 @@ Shortcuts do not fire while typing in a field or while a modal is open. Double-c
 | Stage 2 — Local pro, part 1 | Done | Workspaces, roles and View as, collections, custom fields, templates, recurrence, links, subtasks, votes and watch, time tracking, bulk edit, saved filters, My Cards |
 | Stage 3 — Local pro, part 2 | Done | Per-board automation, dashboard, timeline, workspace reports, card history, workspace activity |
 | Trello import | Done | JSON board export preview, import options, progress, undo, link attachments, Trello marker |
-| Stage 4 — Team server | Next | Accounts, server sync between devices, real sharing links, server-enforced roles and collaboration |
+| Stage 4 — Team server | Done | Go + SQLite server, local accounts and roles, team sync, presence, @mentions, admin area, backups, licensing, local-to-server migration |
 
-All features in stage 3 and the Trello import stay local in the browser. Stage 4 (team server) is next and is not started.
+Local mode (everything above except the server) still works with no server. Team mode runs on the self-hosted Go server in `server/` and adds accounts, server-enforced roles, live sync, presence, mentions, the admin area, backups and license keys. A payment system is not built yet.
 
 ## Tech stack
 
@@ -259,6 +415,8 @@ All features in stage 3 and the Trello import stay local in the browser. Stage 4
 - dnd-kit for drag and drop
 - `idb` for IndexedDB
 - Fraunces and Manrope variable fonts, bundled with `@fontsource-variable` (no runtime font requests)
+- Go 1.24, `modernc.org/sqlite` (pure Go, no CGO) and `golang.org/x/crypto/bcrypt` for the team server
+- Standard-library `crypto/ed25519` for offline license keys
 - Vitest and fake-indexeddb for logic tests
 - Playwright for end-to-end tests and screenshots
 
@@ -267,7 +425,7 @@ All features in stage 3 and the Trello import stay local in the browser. Stage 4
 ```
 src/
   App.tsx                 App shell, routing, load/save, history, sync, shortcuts, dialogs
-  components/             Home, board views, lists, cards, card modal, dialogs, header
+  components/             Home, board views, lists, cards, card modal, dialogs, header, team bar, auth screen, admin, notifications
   lib/
     boardState.ts         Pure immutable state functions
     boardState.test.ts    Core state logic tests
@@ -314,22 +472,36 @@ src/
     labels.ts             Label palette and styles
     date.ts               Due-date and timestamp formatting
     offline.ts            Service worker registration and shell caching
+    team.ts               Team API client, team IndexedDB cache, SSE/polling sync, presence, notifications
+    team.test.ts          Team helper tests (server URL, roles, read-only rules)
   index.css               Theme tokens, dark mode, compact density, Markdown styles
 public/
-  sw.js                   Offline shell service worker
+  sw.js                   Offline shell service worker (never caches /api)
   manifest.webmanifest    Installable app manifest
   icons/                  App icons (192, 512, maskable 512)
   favicon.svg             Kando mark
+server/
+  main.go                 CLI: serve, backup, restore, version; embeds server/web
+  go.mod, go.sum          Go module (modernc.org/sqlite, golang.org/x/crypto)
+  web/                    Built web app copied from dist/ for embedding (npm run sync:web)
+  cmd/kando-keygen/       Offline license key generator tool
+  internal/auth/          Password hashing, validation, ids
+  internal/licensing/     Entitlements, active-user rules, Ed25519 license keys
+  internal/store/         SQLite schema, sessions, boards, memberships, backups
+  internal/server/        HTTP handlers, permissions, sync, mentions, SSE hub, admin, static web
+  internal/server/server_test.go  Go tests for auth, permissions, sync, seats, licensing, backups, SSE
 e2e/
   kando.spec.ts           Core Playwright flows
   features.spec.ts        Feature, sync and responsive Playwright flows
   pro.spec.ts             Local-pro Playwright flows
   localPro2.spec.ts       Stage 2 automation, dashboard, timeline, reports, history and activity flows
   trelloImport.spec.ts    Trello import preview, import, undo, errors, entry points and phone layout flows
+  team.spec.ts            Two browsers against the real Go server: accounts, live card sync, mention notification
   fixtures/
     trello-sample.json    Small Trello export fixture for browser tests and screenshots
 scripts/
-  capture-screenshots.mjs Screenshot capture script
+  capture-screenshots.mjs Screenshot capture script (starts the Go server for team shots)
+  sync-server-web.mjs     Copies dist/ into server/web for the embedded web app
   generate-icons.mjs      App icon generator
 screenshots/              Captured app screenshots
 ```

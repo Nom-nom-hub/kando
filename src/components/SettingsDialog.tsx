@@ -2,11 +2,15 @@ import { useRef, useState, type FormEvent } from 'react';
 import {
   Check,
   Download,
+  KeyRound,
   Lock,
+  LogOut,
   Monitor,
   Moon,
   RotateCcw,
+  Server,
   Settings2,
+  ShieldCheck,
   Sun,
   Upload,
   X,
@@ -25,7 +29,19 @@ interface SettingsDialogProps {
   onExportJson: () => void;
   onImportJson: (text: string, mode: 'replace' | 'merge') => void;
   onRequestReset: () => void;
+  teamMode?: boolean;
+  teamEmail?: string | null;
+  teamRole?: string | null;
+  serverName?: string | null;
+  onConnectServer?: () => void;
+  onBringLocalBoards?: () => void;
+  onSignOut?: () => void;
+  onOpenAdmin?: () => void;
+  onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
 }
+
+const PASSWORD_FIELD =
+  'mt-1 h-11 w-full rounded-2xl border border-line bg-surface px-3.5 text-[13.5px] font-semibold text-ink transition focus:border-ember-strong';
 
 const THEMES: Array<{ id: ThemeMode; label: string; icon: typeof Sun }> = [
   { id: 'light', label: 'Light', icon: Sun },
@@ -48,8 +64,24 @@ export function SettingsDialog({
   onExportJson,
   onImportJson,
   onRequestReset,
+  teamMode = false,
+  teamEmail = null,
+  teamRole = null,
+  serverName = null,
+  onConnectServer,
+  onBringLocalBoards,
+  onSignOut,
+  onOpenAdmin,
+  onChangePassword,
 }: SettingsDialogProps) {
   const [name, setName] = useState(workspace.settings.displayName);
+  const [changeOpen, setChangeOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [passwordNotice, setPasswordNotice] = useState<string | null>(null);
   const [importText, setImportText] = useState('');
   const [importFileName, setImportFileName] = useState('');
   const [importMode, setImportMode] = useState<'replace' | 'merge'>('merge');
@@ -88,12 +120,13 @@ export function SettingsDialog({
       return;
     }
     setImportError(null);
+    if (teamMode) setImportMode('merge');
     setConfirmImport(true);
   };
 
   const confirmImportNow = () => {
     try {
-      onImportJson(importText, importMode);
+      onImportJson(importText, teamMode ? 'merge' : importMode);
       setConfirmImport(false);
       setImportText('');
       setImportFileName('');
@@ -101,6 +134,34 @@ export function SettingsDialog({
     } catch (error) {
       setConfirmImport(false);
       setImportError(error instanceof Error ? error.message : 'Could not import that backup.');
+    }
+  };
+
+  const handleChangePassword = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!onChangePassword) return;
+    setPasswordError(null);
+    setPasswordNotice(null);
+    if (newPassword !== confirmPassword) {
+      setPasswordError('The new passwords do not match.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordError('Use at least 8 characters for the new password.');
+      return;
+    }
+    setPasswordBusy(true);
+    try {
+      await onChangePassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setChangeOpen(false);
+      setPasswordNotice('Password changed. Other devices were signed out.');
+    } catch (error) {
+      setPasswordError(error instanceof Error ? error.message : 'Could not change the password.');
+    } finally {
+      setPasswordBusy(false);
     }
   };
 
@@ -162,42 +223,45 @@ export function SettingsDialog({
               />
             </label>
             <p className="mt-1.5 text-xs leading-relaxed text-muted">
-              Comments, activity, and reactions use this name. Leave it blank to use “You”.
-              Existing comments keep the name they were written with.
+              {teamMode
+                ? 'This is your account name on the server. Comments, activity, mentions and notifications use it, and teammates see this name.'
+                : 'Comments, activity, and reactions use this name. Leave it blank to use “You”. Existing comments keep the name they were written with.'}
             </p>
           </section>
 
-          {/* View as */}
-          <section aria-labelledby="settings-viewas-heading">
-            <h3
-              id="settings-viewas-heading"
-              className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted"
-            >
-              View as
-            </h3>
-            <label className="mt-2 block">
-              <span className="sr-only">View as member</span>
-              <select
-                aria-label="View as member"
-                value={viewAsId}
-                onChange={(event) => onSetViewAs(event.target.value || null)}
-                className="h-12 w-full rounded-2xl border border-line bg-surface px-4 text-[14px] font-semibold text-ink transition focus:border-ember-strong"
+          {/* View as (local preview only) */}
+          {!teamMode ? (
+            <section aria-labelledby="settings-viewas-heading">
+              <h3
+                id="settings-viewas-heading"
+                className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted"
               >
-                <option value="">
-                  {workspace.settings.displayName || 'You'} (current user, Admin)
-                </option>
-                {viewAsOptions.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.name} ({member.role})
+                View as
+              </h3>
+              <label className="mt-2 block">
+                <span className="sr-only">View as member</span>
+                <select
+                  aria-label="View as member"
+                  value={viewAsId}
+                  onChange={(event) => onSetViewAs(event.target.value || null)}
+                  className="h-12 w-full rounded-2xl border border-line bg-surface px-4 text-[14px] font-semibold text-ink transition focus:border-ember-strong"
+                >
+                  <option value="">
+                    {workspace.settings.displayName || 'You'} (current user, Admin)
                   </option>
-                ))}
-              </select>
-            </label>
-            <p className="mt-1.5 text-xs leading-relaxed text-muted">
-              Preview Kando as another member of {activeWorkspace.name}. On boards where they are an
-              Observer or Guest, editing controls are hidden and a read-only banner is shown.
-            </p>
-          </section>
+                  {viewAsOptions.map((member) => (
+                    <option key={member.id} value={member.id}>
+                      {member.name} ({member.role})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="mt-1.5 text-xs leading-relaxed text-muted">
+                Preview Kando as another member of {activeWorkspace.name}. On boards where they are
+                an Observer or Guest, editing controls are hidden and a read-only banner is shown.
+              </p>
+            </section>
+          ) : null}
 
           {/* Appearance */}
           <section aria-labelledby="settings-appearance-heading">
@@ -287,8 +351,9 @@ export function SettingsDialog({
                 <div className="min-w-0">
                   <p className="text-[13px] font-bold text-ink">Export workspace JSON</p>
                   <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                    Downloads every board, card, checklist, comment, and attachment as one JSON
-                    file.
+                    {teamMode
+                      ? 'Downloads the boards, cards, checklists, comments and attachments you can see as one JSON file. Admins can also download a full server backup in Admin → Backups.'
+                      : 'Downloads every board, card, checklist, comment, and attachment as one JSON file.'}
                   </p>
                 </div>
                 <button
@@ -304,8 +369,9 @@ export function SettingsDialog({
               <div className="mt-4 border-t border-line/80 pt-4">
                 <p className="text-[13px] font-bold text-ink">Import a backup</p>
                 <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                  Choose a Kando JSON backup. Merge adds its boards to yours; replace swaps the
-                  whole workspace.
+                  {teamMode
+                    ? 'Choose a Kando JSON backup (for example an export from local mode). Boards are merged into the team workspace and sync to everyone. Boards with the same id get fresh copies, so nothing is overwritten.'
+                    : 'Choose a Kando JSON backup. Merge adds its boards to yours; replace swaps the whole workspace.'}
                 </p>
                 <input
                   ref={fileRef}
@@ -348,18 +414,20 @@ export function SettingsDialog({
                   >
                     Merge boards
                   </button>
-                  <button
-                    type="button"
-                    aria-pressed={importMode === 'replace'}
-                    onClick={() => setImportMode('replace')}
-                    className={`h-9 rounded-full border px-3.5 text-[12px] font-bold transition ${
-                      importMode === 'replace'
-                        ? 'border-ink bg-ink text-paper'
-                        : 'border-line bg-surface text-ink-soft hover:border-line-strong'
-                    }`}
-                  >
-                    Replace workspace
-                  </button>
+                  {!teamMode ? (
+                    <button
+                      type="button"
+                      aria-pressed={importMode === 'replace'}
+                      onClick={() => setImportMode('replace')}
+                      className={`h-9 rounded-full border px-3.5 text-[12px] font-bold transition ${
+                        importMode === 'replace'
+                          ? 'border-ink bg-ink text-paper'
+                          : 'border-line bg-surface text-ink-soft hover:border-line-strong'
+                      }`}
+                    >
+                      Replace workspace
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     onClick={requestImport}
@@ -377,14 +445,18 @@ export function SettingsDialog({
                     className="mt-3 rounded-2xl border border-[#F0D79A] bg-[#FBF0D2] p-3.5"
                   >
                     <p className="text-[12.5px] font-bold text-[#71500A]">
-                      {importMode === 'replace'
-                        ? 'Replace your whole workspace with this backup?'
-                        : 'Merge the boards from this backup into your workspace?'}
+                      {teamMode
+                        ? 'Merge the boards from this backup into the team workspace?'
+                        : importMode === 'replace'
+                          ? 'Replace your whole workspace with this backup?'
+                          : 'Merge the boards from this backup into your workspace?'}
                     </p>
                     <p className="mt-1 text-[11.5px] leading-relaxed text-[#71500A]/85">
-                      {importMode === 'replace'
-                        ? 'Every current board, card, and setting in this browser will be replaced. This cannot be undone.'
-                        : 'Boards with matching ids get fresh copies, so nothing you already have is overwritten.'}
+                      {teamMode
+                        ? 'New boards sync to everyone on the team. Boards with matching ids get fresh copies, so nothing on the server is overwritten.'
+                        : importMode === 'replace'
+                          ? 'Every current board, card, and setting in this browser will be replaced. This cannot be undone.'
+                          : 'Boards with matching ids get fresh copies, so nothing you already have is overwritten.'}
                     </p>
                     <div className="mt-2.5 flex flex-wrap gap-2">
                       <button
@@ -392,7 +464,7 @@ export function SettingsDialog({
                         onClick={confirmImportNow}
                         className="h-9 rounded-full bg-ink px-4 text-[12px] font-bold text-paper transition hover:bg-[#2b352f]"
                       >
-                        {importMode === 'replace' ? 'Replace workspace' : 'Merge boards'}
+                        {!teamMode && importMode === 'replace' ? 'Replace workspace' : 'Merge boards'}
                       </button>
                       <button
                         type="button"
@@ -411,10 +483,32 @@ export function SettingsDialog({
                   </p>
                 ) : null}
               </div>
+
+              {teamMode && onBringLocalBoards ? (
+                <div className="mt-4 border-t border-line/80 pt-4">
+                  <p className="text-[13px] font-bold text-ink">Bring boards from this browser</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                    Copies the boards saved in local mode on this browser to your team workspace,
+                    then syncs them to the server. Your local boards are not deleted.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onBringLocalBoards();
+                      onClose();
+                    }}
+                    className="mt-2.5 inline-flex h-10 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-4 text-[12.5px] font-bold text-ink transition hover:bg-canvas"
+                  >
+                    <Upload size={14} aria-hidden="true" />
+                    Bring local boards
+                  </button>
+                </div>
+              ) : null}
             </div>
           </section>
 
-          {/* Reset */}
+          {/* Reset (local mode only) */}
+          {!teamMode ? (
           <section aria-labelledby="settings-reset-heading">
             <h3
               id="settings-reset-heading"
@@ -444,11 +538,193 @@ export function SettingsDialog({
               </div>
             </div>
           </section>
+          ) : null}
+
+          {teamMode ? (
+            <section aria-labelledby="settings-account-heading">
+              <h3
+                id="settings-account-heading"
+                className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted"
+              >
+                Team account
+              </h3>
+              <div className="mt-2.5 rounded-[22px] border border-line bg-paper p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-bold text-ink">
+                      {teamEmail ?? workspace.settings.displayName}
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted">
+                      {teamRole ?? 'Member'} on {serverName ?? 'this server'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {onOpenAdmin ? (
+                      <button
+                        type="button"
+                        onClick={onOpenAdmin}
+                        className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-4 text-[12.5px] font-bold text-ink transition hover:bg-canvas"
+                      >
+                        <ShieldCheck size={14} aria-hidden="true" />
+                        Open Admin
+                      </button>
+                    ) : null}
+                    {onSignOut ? (
+                      <button
+                        type="button"
+                        onClick={onSignOut}
+                        className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-4 text-[12.5px] font-bold text-ink transition hover:bg-canvas"
+                      >
+                        <LogOut size={14} aria-hidden="true" />
+                        Sign out
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                {passwordNotice ? (
+                  <p
+                    role="status"
+                    className="mt-3 rounded-2xl border border-fern/25 bg-fern-soft px-3.5 py-2.5 text-[12px] font-semibold text-ink"
+                  >
+                    {passwordNotice}
+                  </p>
+                ) : null}
+
+                {!changeOpen ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChangeOpen(true);
+                      setPasswordError(null);
+                      setPasswordNotice(null);
+                    }}
+                    className="mt-3 inline-flex h-10 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-4 text-[12.5px] font-bold text-ink transition hover:bg-canvas"
+                  >
+                    <KeyRound size={14} aria-hidden="true" />
+                    Change password
+                  </button>
+                ) : (
+                  <form
+                    onSubmit={(event) => void handleChangePassword(event)}
+                    className="mt-3 space-y-2.5"
+                    aria-label="Change password"
+                  >
+                    <label className="block">
+                      <span className="text-[11.5px] font-bold text-ink-soft">Current password</span>
+                      <input
+                        aria-label="Current password"
+                        type="password"
+                        value={currentPassword}
+                        onChange={(event) => setCurrentPassword(event.target.value)}
+                        required
+                        autoComplete="current-password"
+                        className={PASSWORD_FIELD}
+                      />
+                    </label>
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      <label className="block">
+                        <span className="text-[11.5px] font-bold text-ink-soft">
+                          New password (at least 8 characters)
+                        </span>
+                        <input
+                          aria-label="New password"
+                          type="password"
+                          value={newPassword}
+                          onChange={(event) => setNewPassword(event.target.value)}
+                          required
+                          minLength={8}
+                          autoComplete="new-password"
+                          className={PASSWORD_FIELD}
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-[11.5px] font-bold text-ink-soft">
+                          Confirm new password
+                        </span>
+                        <input
+                          aria-label="Confirm new password"
+                          type="password"
+                          value={confirmPassword}
+                          onChange={(event) => setConfirmPassword(event.target.value)}
+                          required
+                          autoComplete="new-password"
+                          className={PASSWORD_FIELD}
+                        />
+                      </label>
+                    </div>
+                    {passwordError ? (
+                      <p role="alert" className="text-xs font-semibold text-[#9F2C16]">
+                        {passwordError}
+                      </p>
+                    ) : null}
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="submit"
+                        disabled={passwordBusy}
+                        className="inline-flex h-10 items-center rounded-full bg-ink px-4 text-[12.5px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
+                      >
+                        {passwordBusy ? 'Changing…' : 'Change password'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChangeOpen(false);
+                          setPasswordError(null);
+                        }}
+                        className="inline-flex h-10 items-center rounded-full border border-line-strong bg-surface px-4 text-[12.5px] font-bold text-ink transition hover:bg-canvas"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    <p className="text-[11.5px] leading-relaxed text-muted">
+                      Other devices signed in to this account are signed out. This browser stays
+                      signed in.
+                    </p>
+                  </form>
+                )}
+              </div>
+            </section>
+          ) : (
+            <section aria-labelledby="settings-team-heading">
+              <h3
+                id="settings-team-heading"
+                className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted"
+              >
+                Team server
+              </h3>
+              <div className="mt-2.5 rounded-[22px] border border-line bg-paper p-4">
+                <div className="flex items-start gap-3">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-fern-soft text-fern">
+                    <Server size={17} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-bold text-ink">Working with a team?</h4>
+                    <p className="mt-1 text-xs leading-relaxed text-muted">
+                      Connect to your own Kando server to sign in and sync boards with your team.
+                      Local mode keeps working with no server: these boards stay in this browser.
+                    </p>
+                    {onConnectServer ? (
+                      <button
+                        type="button"
+                        onClick={onConnectServer}
+                        className="mt-3 inline-flex h-10 items-center gap-2 rounded-full border border-line-strong bg-surface px-4 text-[13px] font-semibold text-ink transition hover:border-ember/40 hover:bg-ember-soft/50"
+                      >
+                        <Server size={14} aria-hidden="true" />
+                        Connect to server…
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
 
           <p className="flex items-start gap-2 text-xs leading-relaxed text-muted">
             <Lock size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
-            Kando is local-first. Your boards, attachments, and settings live in this browser with
-            IndexedDB. There is no account and nothing is sent to a server.
+            {teamMode
+              ? `Team mode: boards are saved on ${serverName ?? 'your team server'} and cached in this browser so short disconnects do not lose work.`
+              : 'Kando is local-first. Your boards, attachments, and settings live in this browser with IndexedDB. There is no account and nothing is sent to a server.'}
           </p>
         </div>
 

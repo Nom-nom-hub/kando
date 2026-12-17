@@ -34,7 +34,8 @@ async function primeOfflineShell(): Promise<void> {
     for (const entry of performance.getEntriesByType('resource')) {
       try {
         const url = new URL(entry.name);
-        if (url.origin === window.location.origin) {
+        // Never cache API calls (sync, events, admin, auth) in the offline shell.
+        if (url.origin === window.location.origin && !url.pathname.startsWith('/api/')) {
           urls.add(`${url.pathname}${url.search}`);
         }
       } catch {

@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   Plus,
   Redo2,
+  Server,
   Settings2,
   Undo2,
 } from 'lucide-react';
@@ -55,7 +56,7 @@ function ProfileButton({ displayName, onClick, compact = false }: ProfileButtonP
       <span className="grid h-7 w-7 place-items-center rounded-full bg-ink text-[11px] font-bold text-paper">
         {initial}
       </span>
-      <span className="max-w-[92px] truncate">{displayName}</span>
+      <span className="max-w-[80px] truncate">{displayName}</span>
       <Settings2 size={15} aria-hidden="true" className="text-muted" />
     </button>
   );
@@ -132,6 +133,7 @@ interface AppHeaderProps {
   onOpenReports: () => void;
   onOpenActivity: () => void;
   onOpenTrelloImport: () => void;
+  onConnectToServer?: () => void;
   searchFocusRef: { current: HTMLInputElement | null };
 }
 
@@ -163,6 +165,7 @@ export function AppHeader({
   onOpenReports,
   onOpenActivity,
   onOpenTrelloImport,
+  onConnectToServer,
   searchFocusRef,
 }: AppHeaderProps) {
   const undoTitle = undoLabel ? `Undo: ${undoLabel}` : 'Undo';
@@ -197,10 +200,20 @@ export function AppHeader({
       icon: <Import size={15} />,
       onSelect: onOpenTrelloImport,
     },
+    ...(onConnectToServer
+      ? [
+          {
+            label: 'Connect to server',
+            icon: <Server size={15} />,
+            separatorBefore: true,
+            onSelect: onConnectToServer,
+          },
+        ]
+      : []),
     {
       label: 'Workspace settings',
       icon: <Settings2 size={15} />,
-      separatorBefore: true,
+      separatorBefore: onConnectToServer ? false : true,
       onSelect: onOpenWorkspaceSettings,
     },
     {
@@ -384,7 +397,7 @@ export function AppHeader({
           </div>
         </div>
 
-        <div className="hidden w-[300px] flex-none lg:block xl:w-[340px]">
+        <div className="hidden w-[220px] flex-none lg:block xl:w-[240px] 2xl:w-[340px]">
           <SearchBox
             workspace={workspace}
             currentBoardId={board?.id}

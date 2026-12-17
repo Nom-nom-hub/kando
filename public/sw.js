@@ -14,6 +14,9 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // API calls (sync, events, admin, auth) always go to the network: never
+  // answer them from the shell cache or cache their responses.
+  if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
   event.respondWith(handleRequest(request));
 });
 

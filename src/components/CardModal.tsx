@@ -105,6 +105,7 @@ interface CardModalProps {
   now: Date;
   readOnly: boolean;
   viewerKey: string;
+  teamMode?: boolean;
   onClose: () => void;
   onChange: (updater: (state: KandoState) => KandoState, label?: string) => void;
   onDelete: () => void;
@@ -799,12 +800,14 @@ function CommentsSection({
   displayName,
   now,
   onChange,
+  teamMode = false,
 }: {
   board: Board;
   card: Card;
   displayName: string;
   now: Date;
   onChange: CardModalProps['onChange'];
+  teamMode?: boolean;
 }) {
   const [draft, setDraft] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -833,11 +836,18 @@ function CommentsSection({
           onChange={(event) => setDraft(event.target.value)}
           rows={2}
           maxLength={1000}
-          placeholder={`Comment as ${displayName}…`}
+          placeholder={
+            teamMode
+              ? `Comment as ${displayName}… type @Name to mention a teammate`
+              : `Comment as ${displayName}…`
+          }
           className="w-full resize-none rounded-xl border border-line bg-surface px-3 py-2 text-[13px] leading-relaxed text-ink transition placeholder:text-muted focus:border-ember-strong"
         />
         <div className="mt-2 flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold text-muted">Commenting as {displayName}</span>
+          <span className="text-[11px] font-semibold text-muted">
+            Commenting as {displayName}
+            {teamMode ? ' · Use @Name to notify a teammate' : ''}
+          </span>
           <button
             type="submit"
             disabled={!draft.trim()}
@@ -1008,6 +1018,7 @@ export function CardModal({
   now,
   readOnly,
   viewerKey,
+  teamMode = false,
   onClose,
   onChange,
   onDelete,
@@ -1750,6 +1761,7 @@ export function CardModal({
                   displayName={displayName}
                   now={now}
                   onChange={onChange}
+                  teamMode={teamMode}
                 />
                 )}
               </Section>

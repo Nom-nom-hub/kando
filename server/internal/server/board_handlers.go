@@ -1,0 +1,781 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"kando/internal/auth"
+	"kando/internal/store"
+)
+
+// handleGetBoard returns one board after checking read access.
+func (s *Server) handleGetBoard(w http.ResponseWriter, r *http.Request) {
+	user, _, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	m, ok := s.requireMembership(w, r, user)
+	if !ok {
+		return
+	}
+	rec, err := s.store.GetBoard(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "Board not found.")
+		return
+	}
+	meta, err := parseBoardMeta([]byte(rec.Data))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "Board data is damaged.")
+		return
+	}
+	if !canReadBoard(m.Role, meta, user.ID) {
+		writeErr(w, http.StatusForbidden, "You do not have access to this board.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"board":     json.RawMessage(rec.Data),
+		"revision":  rec.Revision,
+		"updatedBy": rec.UpdatedBy,
+		"updatedAt": rec.UpdatedAt,
+	})
+}
+
+type createBoardRequest struct {
+	Board json.RawMessage `json:"board"`
+}
+
+func (s *Server) handleCreateBoard(w http.ResponseWriter, r *http.Request) {
+	user, _, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	m, ok := s.requireMembership(w, r, user)
+	if !ok {
+		return
+	}
+	if m.Role != "Admin" && m.Role != "Member" {
+		writeErr(w, http.StatusForbidden, "Observers and Guests cannot create boards.")
+		return
+	}
+	var req createBoardRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	var board map[string]any
+	if err := json.Unmarshal(req.Board, &board); err != nil || board == nil {
+		writeErr(w, http.StatusBadRequest, "The board data is not valid.")
+		return
+	}
+	id, _ := board["id"].(string)
+	if id == "" {
+		writeErr(w, http.StatusBadRequest, "The board needs an id.")
+		return
+	}
+	title, _ := board["title"].(string)
+	if strings.TrimSpace(title) == "" {
+		writeErr(w, http.StatusBadRequest, "The board needs a title.")
+		return
+	}
+	if _, err := s.store.GetBoard(r.Context(), id); err == nil {
+		writeErr(w, http.StatusConflict, "A board with this id already exists.")
+		return
+	} else if !errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusInternalServerError, "Could not check boards.")
+		return
+	}
+	now := s.now()
+	nowStr := store.FormatTime(now)
+	board["workspaceId"] = WorkspaceID
+	ensurePermissions(board)
+	roles, _ := nestedMap(board, "permissions", "roles")
+	if roles != nil {
+		if existing, ok := roles[user.ID].(string); !ok || !validBoardRole(existing) {
+			roles[user.ID] = "admin"
+		}
+	}
+	board["updatedAt"] = nowStr
+	normalized, err := json.Marshal(board)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "The board data is not valid.")
+		return
+	}
+	rec := &store.BoardRecord{
+		ID:          id,
+		WorkspaceID: WorkspaceID,
+		Data:        string(normalized),
+		Revision:    1,
+		UpdatedBy:   user.DisplayName,
+		UpdatedAt:   nowStr,
+	}
+	if err := s.store.InsertBoard(r.Context(), rec); err != nil {
+		writeErr(w, http.StatusConflict, "A board with this id already exists.")
+		return
+	}
+	meta, _ := parseBoardMeta(normalized)
+	s.broadcastBoard(r.Context(), meta, Event{Type: "board", Data: map[string]any{
+		"board":     json.RawMessage(normalized),
+		"revision":  1,
+		"updatedBy": user.DisplayName,
+		"userId":    user.ID,
+		"updatedAt": nowStr,
+	}}, nil)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"board":     json.RawMessage(normalized),
+		"revision":  rec.Revision,
+		"updatedBy": user.DisplayName,
+	})
+}
+
+type updateBoardRequest struct {
+	Board        json.RawMessage `json:"board"`
+	BaseRevision int             `json:"baseRevision"`
+}
+
+func (s *Server) handleUpdateBoard(w http.ResponseWriter, r *http.Request) {
+	user, _, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	m, ok := s.requireMembership(w, r, user)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	boardID := r.PathValue("id")
+	existing, err := s.store.GetBoard(ctx, boardID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "Board not found.")
+		return
+	}
+	oldMeta, err := parseBoardMeta([]byte(existing.Data))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "Board data is damaged.")
+		return
+	}
+	if !canReadBoard(m.Role, oldMeta, user.ID) {
+		writeErr(w, http.StatusForbidden, "You do not have access to this board.")
+		return
+	}
+	if !canWriteBoard(m.Role, oldMeta, user.ID) {
+		writeErr(w, http.StatusForbidden, "You have view-only access to this board.")
+		return
+	}
+	var req updateBoardRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	var incoming map[string]any
+	if err := json.Unmarshal(req.Board, &incoming); err != nil || incoming == nil {
+		writeErr(w, http.StatusBadRequest, "The board data is not valid.")
+		return
+	}
+	if id, _ := incoming["id"].(string); id != "" && id != boardID {
+		writeErr(w, http.StatusBadRequest, "The board id does not match the address.")
+		return
+	}
+	incoming["id"] = boardID
+	incoming["workspaceId"] = WorkspaceID
+	// Only a workspace Admin or a board Admin may change sharing (visibility and
+	// role overrides). Other writers keep the stored sharing settings, so a
+	// plain board member cannot widen access or promote themselves.
+	effRole, _ := effectiveBoardRole(m.Role, oldMeta, user.ID)
+	if m.Role != "Admin" && effRole != "admin" {
+		var oldMap map[string]any
+		if err := json.Unmarshal([]byte(existing.Data), &oldMap); err == nil {
+			if v, ok := oldMap["visibility"]; ok {
+				incoming["visibility"] = v
+			} else {
+				delete(incoming, "visibility")
+			}
+			if p, ok := oldMap["permissions"]; ok {
+				incoming["permissions"] = p
+			} else {
+				delete(incoming, "permissions")
+			}
+		}
+	}
+	now := s.now()
+	nowStr := store.FormatTime(now)
+	normalized, newMeta, mentions, err := normalizeBoardWrite([]byte(existing.Data), incoming, user.DisplayName, nowStr)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "The board data is not valid.")
+		return
+	}
+	revision, err := s.store.UpdateBoard(ctx, boardID, string(normalized), user.DisplayName, nowStr)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not save the board.")
+		return
+	}
+	stale := req.BaseRevision != existing.Revision
+	response := map[string]any{
+		"board":     json.RawMessage(normalized),
+		"revision":  revision,
+		"updatedBy": user.DisplayName,
+		"updatedAt": nowStr,
+		"stale":     stale,
+	}
+	if stale {
+		response["previousUpdatedBy"] = existing.UpdatedBy
+	}
+	s.broadcastBoard(ctx, newMeta, Event{Type: "board", Data: map[string]any{
+		"board":     json.RawMessage(normalized),
+		"revision":  revision,
+		"updatedBy": user.DisplayName,
+		"userId":    user.ID,
+		"updatedAt": nowStr,
+	}}, nil)
+	if sharingChanged(oldMeta, newMeta) {
+		// Sharing changed: tell every client to reload its workspace so newly
+		// removed users drop the board and newly added users see it at once.
+		s.reloadWorkspace("sharing-changed")
+	}
+	if len(mentions) > 0 {
+		s.notifyMentions(ctx, boardID, mentions, user, nowStr)
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+// sharingChanged reports whether visibility or per-user role overrides differ.
+func sharingChanged(a, b boardMeta) bool {
+	if a.Visibility != b.Visibility {
+		return true
+	}
+	if len(a.Permissions.Roles) != len(b.Permissions.Roles) {
+		return true
+	}
+	for id, role := range a.Permissions.Roles {
+		if b.Permissions.Roles[id] != role {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) handleDeleteBoard(w http.ResponseWriter, r *http.Request) {
+	user, _, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	m, ok := s.requireMembership(w, r, user)
+	if !ok {
+		return
+	}
+	boardID := r.PathValue("id")
+	existing, err := s.store.GetBoard(r.Context(), boardID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "Board not found.")
+		return
+	}
+	meta, _ := parseBoardMeta([]byte(existing.Data))
+	allowed := m.Role == "Admin"
+	if !allowed && m.Role == "Member" {
+		role, has := effectiveBoardRole(m.Role, meta, user.ID)
+		allowed = has && role == "admin"
+	}
+	if !allowed {
+		writeErr(w, http.StatusForbidden, "Only a board Admin or a workspace Admin can delete this board.")
+		return
+	}
+	if err := s.store.DeleteBoard(r.Context(), boardID); err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not delete the board.")
+		return
+	}
+	s.broadcastBoard(r.Context(), meta, Event{Type: "board_deleted", Data: map[string]any{
+		"boardId":  boardID,
+		"userId":   user.ID,
+		"userName": user.DisplayName,
+	}}, nil)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+type updateWorkspaceRequest struct {
+	Workspace Workspace `json:"workspace"`
+}
+
+func (s *Server) handleUpdateWorkspace(w http.ResponseWriter, r *http.Request) {
+	user, _, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	m, ok := s.requireMembership(w, r, user)
+	if !ok {
+		return
+	}
+	if m.Role != "Admin" {
+		writeErr(w, http.StatusForbidden, "Only a workspace Admin can change workspace settings.")
+		return
+	}
+	var req updateWorkspaceRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	current, err := s.loadWorkspace(ctx)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not load the workspace.")
+		return
+	}
+	name := strings.TrimSpace(req.Workspace.Name)
+	if name == "" {
+		writeErr(w, http.StatusBadRequest, "The workspace needs a name.")
+		return
+	}
+	if len([]rune(name)) > 80 {
+		writeErr(w, http.StatusBadRequest, "Use 80 characters or fewer for the workspace name.")
+		return
+	}
+	current.Name = name
+	current.Description = strings.TrimSpace(req.Workspace.Description)
+	if req.Workspace.DefaultBackground != "" {
+		current.DefaultBackground = req.Workspace.DefaultBackground
+	}
+	if req.Workspace.Collections != nil {
+		current.Collections = req.Workspace.Collections
+	}
+	current.Archived = req.Workspace.Archived
+	current.ArchivedAt = req.Workspace.ArchivedAt
+	nowStr := store.FormatTime(s.now())
+	current.UpdatedAt = nowStr
+	data, err := json.Marshal(current)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not save the workspace.")
+		return
+	}
+	if err := s.store.UpsertWorkspace(ctx, WorkspaceID, string(data), nowStr); err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not save the workspace.")
+		return
+	}
+	s.hub.Broadcast(WorkspaceID, Event{Type: "workspace", Data: map[string]any{
+		"workspace": current,
+		"updatedBy": user.DisplayName,
+		"userId":    user.ID,
+	}}, nil)
+	writeJSON(w, http.StatusOK, map[string]any{"workspace": current})
+}
+
+// ---------- presence & events ----------
+
+type presenceRequest struct {
+	BoardID string `json:"boardId"`
+}
+
+func (s *Server) handlePresence(w http.ResponseWriter, r *http.Request) {
+	user, _, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	m, ok := s.requireMembership(w, r, user)
+	if !ok {
+		return
+	}
+	var req presenceRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.BoardID != "" {
+		rec, err := s.store.GetBoard(r.Context(), req.BoardID)
+		if err != nil {
+			writeErr(w, http.StatusNotFound, "Board not found.")
+			return
+		}
+		meta, err := parseBoardMeta([]byte(rec.Data))
+		if err != nil || !canReadBoard(m.Role, meta, user.ID) {
+			writeErr(w, http.StatusForbidden, "You do not have access to this board.")
+			return
+		}
+	}
+	s.hub.SetPresence(WorkspaceID, user.ID, user.DisplayName, req.BoardID, s.now())
+	s.broadcastPresence(WorkspaceID)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	user, _, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := s.requireMembership(w, r, user); !ok {
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeErr(w, http.StatusInternalServerError, "Streaming is not supported by this connection.")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache, no-transform")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	client := s.hub.Register(WorkspaceID, user.ID)
+	defer func() {
+		if s.hub.Unregister(client) {
+			s.broadcastPresence(WorkspaceID)
+		}
+	}()
+	_, _ = io.WriteString(w, "retry: 3000\n\n")
+	if !writeEvent(w, Event{Type: "hello", Data: map[string]any{"userId": user.ID, "serverTime": store.FormatTime(s.now())}}) {
+		return
+	}
+	flusher.Flush()
+	ticker := time.NewTicker(20 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case ev := <-client.ch:
+			if !writeEvent(w, ev) {
+				return
+			}
+			flusher.Flush()
+		case <-ticker.C:
+			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+func writeEvent(w io.Writer, ev Event) bool {
+	data, err := json.Marshal(ev)
+	if err != nil {
+		return false
+	}
+	_, err = fmt.Fprintf(w, "data: %s\n\n", data)
+	return err == nil
+}
+
+// broadcastBoard sends an event only to workspace members who may read board.
+func (s *Server) broadcastBoard(ctx context.Context, meta boardMeta, ev Event, extra map[string]bool) {
+	ws, err := s.loadWorkspace(ctx)
+	if err != nil {
+		return
+	}
+	only := map[string]bool{}
+	if extra != nil {
+		for id := range extra {
+			only[id] = true
+		}
+	}
+	for _, member := range ws.Members {
+		if canReadBoard(member.Role, meta, member.ID) {
+			only[member.ID] = true
+		}
+	}
+	s.hub.Broadcast(WorkspaceID, ev, only)
+}
+
+// ---------- notifications ----------
+
+func (s *Server) handleListNotifications(w http.ResponseWriter, r *http.Request) {
+	user, _, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := s.requireMembership(w, r, user); !ok {
+		return
+	}
+	list, err := s.store.ListNotifications(r.Context(), user.ID, 100)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not load notifications.")
+		return
+	}
+	unread, _ := s.store.UnreadCount(r.Context(), user.ID)
+	writeJSON(w, http.StatusOK, map[string]any{"notifications": list, "unread": unread})
+}
+
+func (s *Server) handleReadNotification(w http.ResponseWriter, r *http.Request) {
+	user, _, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := s.requireMembership(w, r, user); !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if err := s.store.MarkNotificationRead(r.Context(), user.ID, id, store.FormatTime(s.now())); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeErr(w, http.StatusNotFound, "Notification not found.")
+			return
+		}
+		writeErr(w, http.StatusInternalServerError, "Could not update the notification.")
+		return
+	}
+	unread, _ := s.store.UnreadCount(r.Context(), user.ID)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "unread": unread})
+}
+
+func (s *Server) handleReadAllNotifications(w http.ResponseWriter, r *http.Request) {
+	user, _, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := s.requireMembership(w, r, user); !ok {
+		return
+	}
+	if err := s.store.MarkAllNotificationsRead(r.Context(), user.ID, store.FormatTime(s.now())); err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not update notifications.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "unread": 0})
+}
+
+// ---------- board normalization, mentions ----------
+
+type commentMention struct {
+	CommentID string
+	CardID    string
+	CardTitle string
+	Text      string
+}
+
+func collectIDs(board map[string]any) (comments map[string]bool, activity map[string]bool) {
+	comments = map[string]bool{}
+	activity = map[string]bool{}
+	if lists, ok := board["lists"].([]any); ok {
+		for _, l := range lists {
+			lm, ok := l.(map[string]any)
+			if !ok {
+				continue
+			}
+			cards, _ := lm["cards"].([]any)
+			for _, c := range cards {
+				cm, ok := c.(map[string]any)
+				if !ok {
+					continue
+				}
+				if arr, ok := cm["comments"].([]any); ok {
+					for _, item := range arr {
+						if m, ok := item.(map[string]any); ok {
+							if id, _ := m["id"].(string); id != "" {
+								comments[id] = true
+							}
+						}
+					}
+				}
+				if arr, ok := cm["activity"].([]any); ok {
+					for _, item := range arr {
+						if m, ok := item.(map[string]any); ok {
+							if id, _ := m["id"].(string); id != "" {
+								activity[id] = true
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if arr, ok := board["activity"].([]any); ok {
+		for _, item := range arr {
+			if m, ok := item.(map[string]any); ok {
+				if id, _ := m["id"].(string); id != "" {
+					activity[id] = true
+				}
+			}
+		}
+	}
+	return comments, activity
+}
+
+// normalizeBoardWrite stamps real author names and server times on new
+// comments and activity entries, and sets the board's updatedAt time.
+func normalizeBoardWrite(prevRaw []byte, next map[string]any, authorName, nowStr string) ([]byte, boardMeta, []commentMention, error) {
+	var prev map[string]any
+	_ = json.Unmarshal(prevRaw, &prev)
+	prevComments, prevActivity := collectIDs(prev)
+	var mentions []commentMention
+
+	if lists, ok := next["lists"].([]any); ok {
+		for _, l := range lists {
+			lm, ok := l.(map[string]any)
+			if !ok {
+				continue
+			}
+			cards, _ := lm["cards"].([]any)
+			for _, c := range cards {
+				cm, ok := c.(map[string]any)
+				if !ok {
+					continue
+				}
+				cardID, _ := cm["id"].(string)
+				cardTitle, _ := cm["title"].(string)
+				if arr, ok := cm["comments"].([]any); ok {
+					for _, item := range arr {
+						comment, ok := item.(map[string]any)
+						if !ok {
+							continue
+						}
+						id, _ := comment["id"].(string)
+						if id != "" && !prevComments[id] {
+							comment["author"] = authorName
+							comment["createdAt"] = nowStr
+							text, _ := comment["text"].(string)
+							mentions = append(mentions, commentMention{CommentID: id, CardID: cardID, CardTitle: cardTitle, Text: text})
+						}
+					}
+				}
+				if arr, ok := cm["activity"].([]any); ok {
+					for _, item := range arr {
+						entry, ok := item.(map[string]any)
+						if !ok {
+							continue
+						}
+						id, _ := entry["id"].(string)
+						if id != "" && !prevActivity[id] {
+							entry["author"] = authorName
+							entry["createdAt"] = nowStr
+						}
+					}
+				}
+			}
+		}
+	}
+	if arr, ok := next["activity"].([]any); ok {
+		for _, item := range arr {
+			entry, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			id, _ := entry["id"].(string)
+			if id != "" && !prevActivity[id] {
+				entry["author"] = authorName
+				entry["createdAt"] = nowStr
+			}
+		}
+	}
+	next["updatedAt"] = nowStr
+	normalized, err := json.Marshal(next)
+	if err != nil {
+		return nil, boardMeta{}, nil, err
+	}
+	meta, err := parseBoardMeta(normalized)
+	if err != nil {
+		return nil, boardMeta{}, nil, err
+	}
+	return normalized, meta, mentions, nil
+}
+
+func (s *Server) notifyMentions(ctx context.Context, boardID string, mentions []commentMention, author *store.User, nowStr string) {
+	ws, err := s.loadWorkspace(ctx)
+	if err != nil {
+		return
+	}
+	seen := map[string]bool{}
+	for _, cm := range mentions {
+		for _, member := range matchMentions(cm.Text, ws.Members, author.ID) {
+			key := cm.CommentID + "|" + member.ID
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			id, err := auth.NewID("ntf")
+			if err != nil {
+				continue
+			}
+			n := &store.Notification{
+				ID:          id,
+				WorkspaceID: WorkspaceID,
+				UserID:      member.ID,
+				Type:        "mention",
+				Text:        fmt.Sprintf("%s mentioned you in “%s”", author.DisplayName, cm.CardTitle),
+				BoardID:     boardID,
+				CardID:      cm.CardID,
+				ActorID:     author.ID,
+				ActorName:   author.DisplayName,
+				CreatedAt:   nowStr,
+			}
+			if err := s.store.AddNotification(ctx, n); err != nil {
+				continue
+			}
+			unread, _ := s.store.UnreadCount(ctx, member.ID)
+			s.hub.Broadcast(WorkspaceID, Event{Type: "notification", Data: map[string]any{
+				"userId":       member.ID,
+				"unread":       unread,
+				"notification": n,
+			}}, map[string]bool{member.ID: true})
+		}
+	}
+}
+
+func isMentionWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' || b == '-' || b == '.' || b >= 0x80
+}
+
+// matchMentions finds workspace members mentioned as @Name or @email.
+func matchMentions(text string, members []WorkspaceMember, authorID string) []WorkspaceMember {
+	lower := strings.ToLower(text)
+	var out []WorkspaceMember
+	for _, m := range members {
+		if m.ID == authorID {
+			continue
+		}
+		handles := []string{strings.ToLower(strings.TrimSpace(m.Name))}
+		if m.Email != "" {
+			handles = append(handles, strings.ToLower(m.Email))
+		}
+		matched := false
+		for _, handle := range handles {
+			if handle == "" {
+				continue
+			}
+			needle := "@" + handle
+			from := 0
+			for {
+				idx := strings.Index(lower[from:], needle)
+				if idx < 0 {
+					break
+				}
+				start := from + idx
+				end := start + len(needle)
+				beforeOK := start == 0 || !isMentionWordByte(lower[start-1])
+				afterOK := end == len(lower) || !isMentionWordByte(lower[end])
+				if beforeOK && afterOK {
+					matched = true
+					break
+				}
+				from = start + 1
+			}
+			if matched {
+				break
+			}
+		}
+		if matched {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func ensurePermissions(board map[string]any) {
+	perms, ok := board["permissions"].(map[string]any)
+	if !ok {
+		perms = map[string]any{}
+		board["permissions"] = perms
+	}
+	if _, ok := perms["roles"].(map[string]any); !ok {
+		perms["roles"] = map[string]any{}
+	}
+}
+
+func nestedMap(board map[string]any, keys ...string) (map[string]any, bool) {
+	var cur map[string]any = board
+	for i, key := range keys {
+		next, ok := cur[key].(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if i == len(keys)-1 {
+			return next, true
+		}
+		cur = next
+	}
+	return nil, false
+}

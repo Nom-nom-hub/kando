@@ -121,6 +121,7 @@ interface BoardViewProps {
   readOnly: boolean;
   readOnlyName: string | null;
   viewerKey: string;
+  teamMode?: boolean;
 }
 
 const VIEW_TABS: Array<{
@@ -416,6 +417,7 @@ export function BoardView({
   readOnly,
   readOnlyName,
   viewerKey,
+  teamMode = false,
 }: BoardViewProps) {
   const background = getBackground(board.background);
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
@@ -1453,6 +1455,7 @@ export function BoardView({
           now={now}
           readOnly={readOnly}
           viewerKey={viewerKey}
+          teamMode={teamMode}
           onClose={handleCloseCard}
           onChange={onChange}
           onDelete={() => {

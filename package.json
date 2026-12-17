@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "sync:web": "node scripts/sync-server-web.mjs",
     "screenshots": "node scripts/capture-screenshots.mjs"
   },
   "dependencies": {

@@ -91,6 +91,12 @@ import {
 import { createSampleWorkspace } from './lib/sampleData';
 import { loadWorkspace, saveWorkspace } from './lib/storage';
 import { openSyncChannel, pickNewerState, type SyncHandle } from './lib/sync';
+import {
+  TeamSession,
+  isTeamReadOnly,
+  isTeamServed,
+  type TeamSnapshot,
+} from './lib/team';
 import { createBoardFromTemplate } from './lib/templates';
 import {
   buildTrelloBoard,
@@ -122,6 +128,11 @@ import { Toast, type ToastData } from './components/Toast';
 import { TrelloImportDialog } from './components/TrelloImportDialog';
 import { WorkspaceActivityView } from './components/WorkspaceActivityView';
 import { WorkspaceDialog } from './components/WorkspaceDialog';
+import { AdminDialog } from './components/AdminDialog';
+import { ConnectServerDialog } from './components/TeamDialog';
+import { NotificationsDialog } from './components/NotificationsDialog';
+import { TeamAuthScreen } from './components/TeamAuthScreen';
+import { TeamBar } from './components/TeamBar';
 
 type Route =
   | { name: 'home' }
@@ -207,6 +218,15 @@ export default function App() {
   const [history, setHistory] = useState<History>(() => emptyHistory());
   const historyRef = useRef<History>(emptyHistory());
   const syncRef = useRef<SyncHandle | null>(null);
+  const teamServed = useMemo(() => isTeamServed(), []);
+  const teamRef = useRef<TeamSession | null>(null);
+  const teamSnapRef = useRef<TeamSnapshot | null>(null);
+  const [teamSnap, setTeamSnap] = useState<TeamSnapshot | null>(null);
+  const [teamAuthRequired, setTeamAuthRequired] = useState(teamServed);
+  const [teamAuthMessage, setTeamAuthMessage] = useState<string | null>(null);
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
 
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   const [storageError, setStorageError] = useState(false);
@@ -248,6 +268,14 @@ export default function App() {
 
   const [toast, setToast] = useState<ToastData | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  const broadcastLocal = useCallback(
+    (next: KandoState) => {
+      if (teamServed) teamRef.current?.localChange(next);
+      else syncRef.current?.broadcast(next);
+    },
+    [teamServed],
+  );
 
   const navigateHome = useCallback(() => {
     setRoute({ name: 'home' });
@@ -301,6 +329,7 @@ export default function App() {
 
   // Load from IndexedDB once, falling back to the friendly sample workspace.
   useEffect(() => {
+    if (teamServed) return;
     let cancelled = false;
     (async () => {
       let loaded: KandoState | null = null;
@@ -319,11 +348,11 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [teamServed]);
 
   // Persist every state change. Writes are queued inside the storage module.
   useEffect(() => {
-    if (!workspace) return;
+    if (!workspace || teamServed) return;
     let cancelled = false;
     saveWorkspace(workspace)
       .then(() => {
@@ -335,10 +364,11 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [workspace]);
+  }, [workspace, teamServed]);
 
-  // Live cross-tab sync. Incoming state is applied only when it is newer.
+  // Live cross-tab sync (local mode only; team mode uses server events).
   useEffect(() => {
+    if (teamServed) return;
     const handle = openSyncChannel((incoming) => {
       const current = workspaceRef.current;
       if (!current) return;
@@ -356,7 +386,7 @@ export default function App() {
       handle?.close();
       syncRef.current = null;
     };
-  }, []);
+  }, [teamServed]);
 
   // Keep due-date badges fresh without reloading.
   useEffect(() => {
@@ -399,10 +429,33 @@ export default function App() {
             board.workspaceId === activeWorkspace?.id,
         ) ?? null)
       : null;
-  const readOnly = workspace && currentBoard ? isReadOnlyForViewer(workspace, currentBoard) : false;
-  const viewerKey = workspace ? getViewerKey(workspace) : 'user';
-  const viewAsMember = workspace ? getViewAsMember(workspace) : null;
-  const readOnlyName = viewAsMember?.name ?? null;
+  const localReadOnly = workspace && currentBoard ? isReadOnlyForViewer(workspace, currentBoard) : false;
+  const teamReadOnly =
+    teamServed && teamSnap && currentBoard
+      ? isTeamReadOnly(teamSnap.role, teamSnap.user.id, currentBoard)
+      : false;
+  const readOnly = teamServed ? teamReadOnly : localReadOnly;
+  const viewerKey = teamServed
+    ? (teamSnap?.user.id ?? 'user')
+    : workspace
+      ? getViewerKey(workspace)
+      : 'user';
+  const viewAsMember = workspace && !teamServed ? getViewAsMember(workspace) : null;
+  const readOnlyName = teamServed
+    ? readOnly
+      ? teamSnap?.role === 'Observer'
+        ? 'an Observer'
+        : teamSnap?.role === 'Guest'
+          ? 'a Guest'
+          : 'a view-only board member'
+      : null
+    : (viewAsMember?.name ?? null);
+
+  const currentBoardId = currentBoard?.id ?? null;
+  useEffect(() => {
+    if (!teamServed) return;
+    teamRef.current?.setViewingBoard(currentBoardId);
+  }, [teamServed, currentBoardId]);
 
   useEffect(() => {
     document.title = currentBoard
@@ -425,7 +478,7 @@ export default function App() {
     if (next === current) return;
     workspaceRef.current = next;
     setWorkspace(next);
-    syncRef.current?.broadcast(next);
+    broadcastLocal(next);
   }, [currentBoard?.id]);
 
   useEffect(() => {
@@ -471,6 +524,77 @@ export default function App() {
     [],
   );
 
+  // Team mode: one session keeps the workspace in sync with the server.
+  useEffect(() => {
+    if (!teamServed) return;
+    const session = new TeamSession({
+      onSnapshot: (snapshot) => {
+        teamSnapRef.current = snapshot;
+        setTeamSnap(snapshot);
+        workspaceRef.current = snapshot.state;
+        setWorkspace(snapshot.state);
+        setTeamAuthRequired(false);
+        setTeamAuthMessage(null);
+      },
+      onNotification: () => {
+        // The unread count arrives in the snapshot; the inbox reloads when opened.
+      },
+      onToast: (message) => showToast(message, undefined, 5200),
+      onSignedOut: (message) => {
+        teamSnapRef.current = null;
+        setTeamSnap(null);
+        setTeamAuthRequired(true);
+        setTeamAuthMessage(message ?? null);
+        workspaceRef.current = null;
+        setWorkspace(null);
+        historyRef.current = emptyHistory();
+        setHistory(emptyHistory());
+        setConnectOpen(false);
+        setNotificationsOpen(false);
+        setAdminOpen(false);
+        setSettingsOpen(false);
+        setCreateOpen(false);
+        setTemplatesOpen(false);
+        setTrelloImportOpen(false);
+        setQuickCaptureOpen(null);
+        setInboxOpen(false);
+        setArchiveDialogOpen(false);
+        setWorkspaceDialogOpen(false);
+        setMoveCard(null);
+        setBoardSettingsBoardId(null);
+        setCoverBoardId(null);
+        setDeleteBoardId(null);
+      },
+    });
+    teamRef.current = session;
+    void session.start();
+    return () => {
+      session.stop();
+      if (teamRef.current === session) teamRef.current = null;
+    };
+  }, [teamServed, showToast]);
+
+  const handleTeamAuthed = useCallback(async () => {
+    const session = teamRef.current;
+    if (!session) return false;
+    const ok = await session.authenticate();
+    if (ok) setTeamAuthMessage(null);
+    return ok;
+  }, []);
+
+  const handleTeamSignOut = useCallback(() => {
+    void teamRef.current?.signOut();
+  }, []);
+
+  const handleChangePassword = useCallback(
+    async (currentPassword: string, nextPassword: string) => {
+      const session = teamRef.current;
+      if (!session) throw new Error('The server session is not ready. Try again.');
+      await session.changePassword(currentPassword, nextPassword);
+    },
+    [],
+  );
+
   const undo = useCallback(() => {
     const current = workspaceRef.current;
     if (!current) return;
@@ -481,7 +605,7 @@ export default function App() {
     setHistory(step.history);
     workspaceRef.current = restored;
     setWorkspace(restored);
-    syncRef.current?.broadcast(restored);
+    broadcastLocal(restored);
     showToast(`Undid: ${step.label}`, undefined, 3500);
   }, [showToast]);
 
@@ -495,7 +619,7 @@ export default function App() {
     setHistory(step.history);
     workspaceRef.current = restored;
     setWorkspace(restored);
-    syncRef.current?.broadcast(restored);
+    broadcastLocal(restored);
     showToast(`Redid: ${step.label}`, undefined, 3500);
   }, [showToast]);
 
@@ -514,7 +638,7 @@ export default function App() {
       setHistory(nextHistory);
       workspaceRef.current = next;
       setWorkspace(next);
-      syncRef.current?.broadcast(next);
+      broadcastLocal(next);
       if (/^(Delete|Archive|Remove|Clear|Unassign|Reset)/i.test(actionLabel)) {
         showToast(`${actionLabel}.`, { label: 'Undo', onAction: undo }, 8000);
       }
@@ -532,7 +656,7 @@ export default function App() {
       if (result.state === current) return;
       workspaceRef.current = result.state;
       setWorkspace(result.state);
-      syncRef.current?.broadcast(result.state);
+      broadcastLocal(result.state);
       if (result.runs.length > 0) {
         const failed = result.runs.filter((run) => run.status === 'error').length;
         showToast(
@@ -640,11 +764,45 @@ export default function App() {
         commit((state) => switchWorkspace(state, targetWorkspace.id), 'Switch workspace');
       }
       if (targetBoard.view !== 'board') {
-        commit((state) => setBoardView(state, boardId, 'board'), 'Switch to Board view');
+        const teamViewOnly =
+          teamServed &&
+          (teamSnapRef.current?.role === 'Observer' || teamSnapRef.current?.role === 'Guest');
+        if (!teamViewOnly) {
+          commit((state) => setBoardView(state, boardId, 'board'), 'Switch to Board view');
+        }
       }
     }
     if (route.name !== 'board' || route.boardId !== boardId) {
       navigateBoard(boardId);
+    }
+  };
+
+  const handleBringLocalBoards = async () => {
+    try {
+      const local = await loadWorkspace();
+      const localBoards = local ? local.boards.filter((board) => !board.archived) : [];
+      if (!local || localBoards.length === 0) {
+        showToast('No local boards found in this browser.', undefined, 4000);
+        return;
+      }
+      const me = teamSnapRef.current?.user;
+      const prepared: KandoState = {
+        ...local,
+        boards: localBoards.map((board) => ({
+          ...board,
+          permissions: {
+            roles: { ...board.permissions.roles, ...(me ? { [me.id]: 'admin' as const } : {}) },
+          },
+        })),
+      };
+      commit((state) => mergeWorkspaces(state, prepared), 'Bring local boards');
+      showToast(
+        `Bringing ${pluralize(localBoards.length, 'local board')} to the server.`,
+        undefined,
+        4200,
+      );
+    } catch {
+      showToast('Could not read the local boards from this browser.', undefined, 4000);
     }
   };
 
@@ -703,7 +861,7 @@ export default function App() {
     setWorkspace(fresh);
     historyRef.current = emptyHistory();
     setHistory(historyRef.current);
-    syncRef.current?.broadcast(fresh);
+    broadcastLocal(fresh);
     navigateHome();
     showToast('Sample workspace restored.', undefined, 4500);
   };
@@ -828,6 +986,9 @@ export default function App() {
     inboxOpen ||
     archiveDialogOpen ||
     workspaceDialogOpen ||
+    connectOpen ||
+    notificationsOpen ||
+    adminOpen ||
     moveCard !== null;
 
   // Global keyboard shortcuts. They never fire while typing in a field or
@@ -894,6 +1055,10 @@ export default function App() {
     [workspace, now],
   );
   const digestCount = digestBadgeCount(digest);
+
+  if (teamServed && teamAuthRequired) {
+    return <TeamAuthScreen initialMessage={teamAuthMessage} onAuthed={handleTeamAuthed} />;
+  }
 
   if (!workspace) {
     return (
@@ -1275,8 +1440,19 @@ export default function App() {
         onOpenReports={navigateReports}
         onOpenActivity={navigateActivity}
         onOpenTrelloImport={() => setTrelloImportOpen(true)}
+        onConnectToServer={teamServed ? undefined : () => setConnectOpen(true)}
         searchFocusRef={searchFocusRef}
       />
+
+      {teamServed && teamSnap ? (
+        <TeamBar
+          snapshot={teamSnap}
+          boardId={currentBoardId}
+          onOpenNotifications={() => setNotificationsOpen(true)}
+          onOpenAdmin={() => setAdminOpen(true)}
+          onSignOut={handleTeamSignOut}
+        />
+      ) : null}
 
       {storageError ? (
         <div
@@ -1314,6 +1490,7 @@ export default function App() {
           readOnly={readOnly}
           readOnlyName={readOnlyName}
           viewerKey={viewerKey}
+          teamMode={teamServed}
         />
       ) : route.name === 'reports' ? (
         <ReportsView workspace={workspace} now={now} onOpenCard={handleDigestJump} />
@@ -1395,6 +1572,35 @@ export default function App() {
             setSettingsOpen(false);
             setResetOpen(true);
           }}
+          teamMode={teamServed}
+          teamEmail={teamSnap?.user.email ?? null}
+          teamRole={teamSnap?.role ?? null}
+          serverName={teamSnap?.server.name ?? null}
+          onConnectServer={
+            teamServed
+              ? undefined
+              : () => {
+                  setSettingsOpen(false);
+                  setConnectOpen(true);
+                }
+          }
+          onBringLocalBoards={
+            teamServed
+              ? () => {
+                  void handleBringLocalBoards();
+                }
+              : undefined
+          }
+          onSignOut={teamServed ? handleTeamSignOut : undefined}
+          onOpenAdmin={
+            teamServed && teamSnap?.role === 'Admin'
+              ? () => {
+                  setSettingsOpen(false);
+                  setAdminOpen(true);
+                }
+              : undefined
+          }
+          onChangePassword={teamServed ? handleChangePassword : undefined}
         />
       ) : null}
 
@@ -1537,6 +1743,22 @@ export default function App() {
           }}
           onChange={commit}
         />
+      ) : null}
+
+      {connectOpen && !teamServed ? (
+        <ConnectServerDialog onClose={() => setConnectOpen(false)} />
+      ) : null}
+
+      {teamServed && notificationsOpen && teamSnap && teamRef.current ? (
+        <NotificationsDialog
+          session={teamRef.current}
+          onClose={() => setNotificationsOpen(false)}
+          onJump={handleDigestJump}
+        />
+      ) : null}
+
+      {teamServed && adminOpen && teamSnap?.role === 'Admin' && teamRef.current ? (
+        <AdminDialog session={teamRef.current} onClose={() => setAdminOpen(false)} />
       ) : null}
 
       <Toast toast={toast} onDismiss={dismissToast} />

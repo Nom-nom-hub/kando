@@ -3,3 +3,6 @@ test-results/
 playwright-report/
 *.local
 .DS_Store
+server/kando
+kando-data/
+server/kando-data/

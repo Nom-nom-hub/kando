@@ -1,6 +1,9 @@
-import { chromium } from '@playwright/test';
-import { mkdir } from 'node:fs/promises';
+import { chromium, request } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const BASE = process.env.KANDO_URL ?? 'http://127.0.0.1:5173';
 const OUT = 'screenshots';
@@ -690,6 +693,215 @@ async function openBoard(page, boardId = 'board-product-launch') {
   await settle(page, 500);
   await shot(page, 'trello-imported-board-390.png');
   await context.close();
+}
+
+// 20. Team server: sign-in, admin members, presence and notifications at 1440 and 390.
+// Starts the Go server (server/kando) against a temp data folder and the built web app (dist).
+{
+  const TEAM_PORT = 18080;
+  const TEAM_BASE = `http://127.0.0.1:${TEAM_PORT}`;
+  const teamData = await mkdtemp(join(tmpdir(), 'kando-team-shots-'));
+  const teamServer = spawn(
+    'server/kando',
+    ['serve', '--port', String(TEAM_PORT), '--data-dir', teamData],
+    { env: { ...process.env, KANDO_WEB_DIR: 'dist' }, stdio: 'ignore' },
+  );
+  let teamServerError = null;
+  teamServer.on('error', (error) => {
+    teamServerError = error;
+  });
+
+  const waitForTeam = async (url, attempts = 80) => {
+    for (let index = 0; index < attempts; index += 1) {
+      if (teamServerError) {
+        throw new Error(
+          'Could not start server/kando for team screenshots. Run "npm run build", "npm run sync:web" and "go build -o kando ." in server/ first.',
+        );
+      }
+      try {
+        const res = await fetch(url);
+        if (res.ok) return;
+      } catch {
+        // Server still starting.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw new Error('Team server did not start for screenshots.');
+  };
+
+  const teamContexts = [];
+  const openTeamPage = async (viewport, options = {}) => {
+    const opened = await openPage(viewport, options);
+    teamContexts.push(opened.context);
+    return opened;
+  };
+  const waitOnline = async (page) => {
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="team-status"]')?.textContent?.includes('Online'),
+      null,
+      { timeout: 15000 },
+    );
+  };
+  const teamAddCard = async (page, listTitle, title) => {
+    const list = page
+      .locator('[data-list-id]')
+      .filter({ has: page.getByRole('button', { name: `Edit list title: ${listTitle}` }) });
+    await list.getByRole('button', { name: `Add a card to ${listTitle}` }).click();
+    const input = list.getByRole('textbox', { name: `New card title in ${listTitle}` });
+    await input.fill(title);
+    await input.press('Enter');
+    await page.getByRole('button', { name: `Edit card title: ${title}` }).waitFor();
+    await list.getByRole('button', { name: 'Cancel adding card' }).click();
+  };
+  const teamSignIn = async (page, email, password) => {
+    await page.goto(`${TEAM_BASE}/`, { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('team-auth-title').waitFor();
+    await page.locator('#auth-email').fill(email);
+    await page.locator('#auth-password').fill(password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByTestId('team-bar').waitFor();
+  };
+
+  try {
+    await waitForTeam(`${TEAM_BASE}/api/health`);
+
+    // Seed accounts through the real API: Ada is Admin; the rest are made in Admin.
+    const seed = await request.newContext({ baseURL: TEAM_BASE });
+    const adaAccount = {
+      email: 'ada@example.com',
+      displayName: 'Ada Lovelace',
+      password: 'kando-team-1',
+    };
+    const signup = await seed.post('/api/auth/signup', { data: adaAccount });
+    if (!signup.ok()) throw new Error(`Team seed signup failed: ${signup.status()}`);
+    const members = [
+      { email: 'bob@example.com', displayName: 'Bob Chen', password: 'kando-team-2', role: 'Member' },
+      { email: 'priya@example.com', displayName: 'Priya Nair', password: 'kando-team-3', role: 'Member' },
+      { email: 'dan@example.com', displayName: 'Dan Okafor', password: 'kando-team-4', role: 'Observer' },
+      { email: 'erin@example.com', displayName: 'Erin Moss', password: 'kando-team-5', role: 'Guest' },
+    ];
+    for (const member of members) {
+      const res = await seed.post('/api/admin/members', { data: member });
+      if (!res.ok()) throw new Error(`Team seed member failed: ${res.status()}`);
+    }
+    await seed.dispose();
+
+    // Sign-in screen at both widths (signed out, accounts already exist).
+    for (const [width, height, name, mobile] of [
+      [1440, 900, 'team-signin-1440.png', false],
+      [390, 844, 'team-signin-390.png', true],
+    ]) {
+      const { context, page } = await openTeamPage(
+        { width, height },
+        mobile ? { mobile: true, dpr: 2 } : {},
+      );
+      await page.goto(`${TEAM_BASE}/`, { waitUntil: 'domcontentloaded' });
+      await page.getByTestId('team-auth-title').filter({ hasText: 'Sign in to' }).waitFor();
+      await settle(page, 450);
+      await shot(page, name);
+      await context.close();
+    }
+
+    // Ada signs in, builds a small team board, and keeps the board open.
+    const ada = await openTeamPage({ width: 1440, height: 900 });
+    const adaPage = ada.page;
+    await teamSignIn(adaPage, adaAccount.email, adaAccount.password);
+    await adaPage.getByRole('button', { name: 'New board' }).first().click();
+    const createDialog = adaPage.getByRole('dialog');
+    await createDialog.getByRole('textbox', { name: 'Board title' }).fill('Team launch');
+    await createDialog.getByRole('button', { name: 'Create board' }).click();
+    await adaPage.getByRole('textbox', { name: 'First list title' }).fill('To do');
+    await adaPage.getByRole('button', { name: 'Add first list' }).click();
+    await listByTitle(adaPage, 'To do').waitFor();
+    await teamAddCard(adaPage, 'To do', 'Draft launch brief');
+    await teamAddCard(adaPage, 'To do', 'Collect beta feedback');
+    for (const [listTitle, cardTitle] of [
+      ['In progress', 'Ship the beta'],
+      ['Done', 'Publish release notes'],
+    ]) {
+      await adaPage.getByRole('button', { name: 'Add a list' }).click();
+      await adaPage.getByRole('textbox', { name: 'New list title' }).fill(listTitle);
+      await adaPage.getByRole('button', { name: 'Add list', exact: true }).click();
+      await listByTitle(adaPage, listTitle).waitFor();
+      await teamAddCard(adaPage, listTitle, cardTitle);
+    }
+    await waitOnline(adaPage);
+    await settle(adaPage, 500);
+
+    // Admin area: members, roles and the active-user meter.
+    await adaPage.getByRole('button', { name: 'Admin', exact: true }).click();
+    const adminDialog = adaPage.getByRole('dialog');
+    await adminDialog.getByTestId('entitlements-card').waitFor();
+    await adminDialog.getByTestId('admin-member-row').first().waitFor();
+    await settle(adaPage, 450);
+    await shot(adaPage, 'team-admin-1440.png');
+    await adaPage.setViewportSize({ width: 390, height: 844 });
+    await settle(adaPage, 500);
+    await adaPage.evaluate(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      const scroller = Array.from(dialog?.querySelectorAll('div') ?? []).find((el) =>
+        el.classList.contains('overflow-y-auto'),
+      );
+      if (scroller) scroller.scrollTop = 600;
+    });
+    await settle(adaPage, 400);
+    await shot(adaPage, 'team-admin-390.png');
+    await adaPage.setViewportSize({ width: 1440, height: 900 });
+    await settle(adaPage, 400);
+    await adminDialog.getByRole('button', { name: 'Close admin' }).click();
+    await adminDialog.waitFor({ state: 'hidden' });
+
+    // Bob signs in and opens the same board: presence shows two people.
+    const bob = await openTeamPage({ width: 1440, height: 900 });
+    const bobPage = bob.page;
+    await teamSignIn(bobPage, 'bob@example.com', 'kando-team-2');
+    await bobPage.getByRole('button', { name: 'Open board: Team launch' }).click();
+    await listByTitle(bobPage, 'To do').waitFor();
+    await adaPage.getByTestId('team-presence').filter({ hasText: '2 people viewing this board' }).waitFor({ timeout: 15000 });
+    await settle(adaPage, 500);
+    await shot(adaPage, 'team-presence-1440.png');
+
+    // A second session for Ada on a phone width sees the same board and presence.
+    const adaPhone = await openTeamPage({ width: 390, height: 844 }, { mobile: true, dpr: 2 });
+    await teamSignIn(adaPhone.page, adaAccount.email, adaAccount.password);
+    await adaPhone.page.getByRole('button', { name: 'Open board: Team launch' }).click();
+    await listByTitle(adaPhone.page, 'To do').waitFor();
+    await adaPhone.page.getByTestId('team-presence').filter({ hasText: '2 people viewing this board' }).waitFor({ timeout: 15000 });
+    await settle(adaPhone.page, 550);
+    await shot(adaPhone.page, 'team-presence-390.png');
+
+    // Bob mentions Ada in a comment; Ada gets an unread badge and the inbox entry.
+    await bobPage.getByRole('button', { name: 'Open card: Draft launch brief' }).click();
+    const bobCard = bobPage.getByRole('dialog', { name: 'Card: Draft launch brief' });
+    await bobCard
+      .getByPlaceholder(/Comment as Bob Chen/)
+      .fill('@Ada Lovelace can you review the launch checklist before Friday?');
+    await bobCard.getByRole('button', { name: 'Post comment' }).click();
+    await bobCard.getByRole('list', { name: 'Comments' }).filter({ hasText: 'review the launch checklist' }).waitFor();
+    await adaPage.getByTestId('team-unread').waitFor({ timeout: 12000 });
+    await adaPage.getByRole('button', { name: /Notifications, 1 unread/ }).click();
+    const inbox = adaPage.getByRole('dialog');
+    await inbox.getByTestId('notification-item').first().waitFor();
+    await settle(adaPage, 450);
+    await shot(adaPage, 'team-notifications-1440.png');
+    await adaPage.setViewportSize({ width: 390, height: 844 });
+    await settle(adaPage, 500);
+    await shot(adaPage, 'team-notifications-390.png');
+    await adaPage.setViewportSize({ width: 1440, height: 900 });
+  } finally {
+    for (const context of teamContexts) {
+      await context.close().catch(() => {});
+    }
+    teamServer.kill('SIGTERM');
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 2000);
+      teamServer.once('exit', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    await rm(teamData, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 await browser.close();

@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import type { Board } from '../types';
+import { isTeamReadOnly, isTeamServed, roleLabel } from './team';
+import { normalizeServerUrl } from '../components/TeamDialog';
+
+function makeBoard(
+  visibility: 'workspace' | 'private',
+  roles: Record<string, string> = {},
+): Board {
+  return { visibility, permissions: { roles } } as unknown as Board;
+}
+
+describe('team helpers', () => {
+  it('detects team mode only when the server flag is present', () => {
+    expect(isTeamServed()).toBe(false);
+  });
+
+  it('normalizes server addresses', () => {
+    expect(normalizeServerUrl('192.168.1.20:8080')).toBe('http://192.168.1.20:8080');
+    expect(normalizeServerUrl('http://localhost:8080/')).toBe('http://localhost:8080');
+    expect(normalizeServerUrl(' https://team.example.com/kando/ ')).toBe(
+      'https://team.example.com/kando',
+    );
+    expect(normalizeServerUrl('')).toBeNull();
+    expect(normalizeServerUrl('ftp://example.com')).toBeNull();
+  });
+
+  it('labels workspace roles', () => {
+    expect(roleLabel('Admin')).toBe('Admin');
+    expect(roleLabel('Member')).toBe('Member');
+    expect(roleLabel('Observer')).toBe('Observer');
+    expect(roleLabel('Guest')).toBe('Guest');
+    expect(roleLabel(null)).toBe('');
+  });
+
+  it('lets Admins edit every board', () => {
+    expect(isTeamReadOnly('Admin', 'u1', makeBoard('private'))).toBe(false);
+    expect(isTeamReadOnly('Admin', 'u1', makeBoard('workspace', { u1: 'guest' }))).toBe(false);
+  });
+
+  it('keeps Observers and Guests read-only on every board', () => {
+    expect(isTeamReadOnly('Observer', 'u1', makeBoard('workspace'))).toBe(true);
+    expect(isTeamReadOnly('Guest', 'u1', makeBoard('workspace', { u1: 'admin' }))).toBe(true);
+  });
+
+  it('applies board visibility and role overrides to Members', () => {
+    expect(isTeamReadOnly('Member', 'u1', makeBoard('workspace'))).toBe(false);
+    expect(isTeamReadOnly('Member', 'u1', makeBoard('workspace', { u1: 'observer' }))).toBe(true);
+    expect(isTeamReadOnly('Member', 'u1', makeBoard('workspace', { u1: 'guest' }))).toBe(true);
+    expect(isTeamReadOnly('Member', 'u1', makeBoard('private'))).toBe(true);
+    expect(isTeamReadOnly('Member', 'u1', makeBoard('private', { u1: 'member' }))).toBe(false);
+    expect(isTeamReadOnly('Member', 'u1', makeBoard('private', { u1: 'admin' }))).toBe(false);
+    expect(isTeamReadOnly('Member', 'u2', makeBoard('private', { u2: 'observer' }))).toBe(true);
+  });
+});

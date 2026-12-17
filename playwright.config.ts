@@ -20,10 +20,20 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
   ],
-  webServer: {
-    command: 'npm run dev -- --host 127.0.0.1',
-    url: 'http://127.0.0.1:5173',
-    reuseExistingServer: true,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      command: 'npm run dev -- --host 127.0.0.1',
+      url: 'http://127.0.0.1:5173',
+      reuseExistingServer: true,
+      timeout: 120_000,
+    },
+    {
+      // Team tests run against the real Go server with the built web app.
+      command:
+        'npm run build && npm run sync:web && (cd server && go build -o kando .) && rm -rf /tmp/kando-e2e-data && KANDO_WEB_DIR=dist ./server/kando serve --port 8080 --data-dir /tmp/kando-e2e-data',
+      url: 'http://127.0.0.1:8080/api/health',
+      reuseExistingServer: false,
+      timeout: 180_000,
+    },
+  ],
 });
