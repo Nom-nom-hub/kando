@@ -145,15 +145,84 @@ const VISIBILITY_LABELS: Record<Board['visibility'], string> = {
   public: 'Public link',
 };
 
-function pointerYFromEvent(event: DragOverEvent): number | null {
-  const activator = event.activatorEvent;
+function activatorClientY(activator: DragStartEvent['activatorEvent']): number | null {
   if ('clientY' in activator && typeof (activator as MouseEvent).clientY === 'number') {
-    return (activator as MouseEvent).clientY + event.delta.y;
+    return (activator as MouseEvent).clientY;
   }
-  const touchActivator = activator as TouchEvent;
-  if (touchActivator.touches && touchActivator.touches.length > 0) {
-    return touchActivator.touches[0].clientY + event.delta.y;
+  const touch = activator as TouchEvent;
+  const point = touch.touches?.[0] ?? touch.changedTouches?.[0];
+  return point ? point.clientY : null;
+}
+
+/**
+ * Turns a drop on a card or a list into a final list id and card index.
+ * Runs inside the state updater at drop time, so it uses the latest board.
+ */
+function resolveCardDrop(
+  board: Board,
+  activeCardId: string,
+  overType: string | undefined,
+  overId: string,
+  overData: Record<string, unknown> | undefined,
+  overRect: { top: number; height: number } | null,
+  pointerY: number | null,
+  deltaY: number,
+): { listId: string; index: number } | null {
+  const activeLocation = locateCard(board, activeCardId);
+  if (!activeLocation || activeLocation.card.archived) return null;
+
+  if (overType === 'card') {
+    if (overId === activeCardId) return null;
+    const overLocation = locateCard(board, overId);
+    if (!overLocation || overLocation.card.archived) return null;
+    const targetList = overLocation.list;
+    const targetVisible = targetList.cards.filter((card) => !card.archived);
+    const sameList = targetList.id === activeLocation.list.id;
+    const withoutActive = sameList
+      ? targetVisible.filter((card) => card.id !== activeCardId)
+      : targetVisible;
+    const overIndex = withoutActive.findIndex((card) => card.id === overId);
+    if (overIndex < 0) return null;
+    const placeAfter =
+      pointerY !== null && overRect
+        ? pointerY > overRect.top + overRect.height / 2
+        : deltaY > 0;
+    return {
+      listId: targetList.id,
+      index: Math.max(0, Math.min(overIndex + (placeAfter ? 1 : 0), withoutActive.length)),
+    };
   }
+
+  if (overType === 'list') {
+    const targetListId = (overData?.listId as string | undefined) ?? overId;
+    const targetList = board.lists.find((list) => list.id === targetListId && !list.archived);
+    if (!targetList) return null;
+    const targetVisible = targetList.cards.filter((card) => !card.archived);
+    const sameList = targetList.id === activeLocation.list.id;
+    const withoutActive = sameList
+      ? targetVisible.filter((card) => card.id !== activeCardId)
+      : targetVisible;
+    if (pointerY === null) {
+      return { listId: targetList.id, index: withoutActive.length };
+    }
+    // A list-only hit means the pointer is in padding or a gap between cards.
+    // Place the card after the last visible card whose center is above it.
+    const section =
+      typeof document === 'undefined'
+        ? null
+        : document.querySelector<HTMLElement>(`[data-list-id="${targetList.id}"]`);
+    if (!section) return { listId: targetList.id, index: withoutActive.length };
+    let index = 0;
+    for (let cardIndex = 0; cardIndex < withoutActive.length; cardIndex += 1) {
+      const card = withoutActive[cardIndex];
+      const node = section.querySelector<HTMLElement>(`[data-card-id="${card.id}"]`);
+      if (!node) continue;
+      const rect = node.getBoundingClientRect();
+      if (rect.height > 0 && rect.top + rect.height / 2 < pointerY) index = cardIndex + 1;
+    }
+    return { listId: targetList.id, index };
+  }
+
   return null;
 }
 
@@ -438,7 +507,7 @@ export function BoardView({
   const listCountRef = useRef(board.lists.length);
   const highlightTimerRef = useRef<number | null>(null);
   const dragBlockedRef = useRef(false);
-  const pendingDropRef = useRef<{ listId: string; index: number } | null>(null);
+  const dragStartYRef = useRef<number | null>(null);
 
   const activeLists = useMemo(
     () =>
@@ -636,55 +705,14 @@ export function BoardView({
     }, `Move list ${direction}`);
   };
 
-  const computeDropTarget = (
-    activeCardId: string,
-    overType: string | undefined,
-    overId: string,
-    overData: Record<string, unknown> | undefined,
-    placeAfter: boolean,
-  ): { listId: string; index: number } | null => {
-    const activeLocation = locateCard(board, activeCardId);
-    if (!activeLocation) return null;
-    if (overType === 'card') {
-      const overLocation = locateCard(board, overId);
-      if (!overLocation) return null;
-      if (activeLocation.list.id === overLocation.list.id) {
-        const rawIndex = overLocation.cardIndex + (placeAfter ? 1 : 0);
-        const targetIndex = Math.max(
-          0,
-          Math.min(
-            rawIndex > activeLocation.cardIndex ? rawIndex - 1 : rawIndex,
-            overLocation.list.cards.length - 1,
-          ),
-        );
-        return { listId: overLocation.list.id, index: targetIndex };
-      }
-      const targetIndex = Math.max(
-        0,
-        Math.min(overLocation.cardIndex + (placeAfter ? 1 : 0), overLocation.list.cards.length),
-      );
-      return { listId: overLocation.list.id, index: targetIndex };
-    }
-    if (overType === 'list') {
-      const targetListId = (overData?.listId as string | undefined) ?? overId;
-      const targetList = board.lists.find((list) => list.id === targetListId);
-      if (!targetList) return null;
-      if (activeLocation.list.id === targetList.id) {
-        return { listId: targetList.id, index: targetList.cards.length - 1 };
-      }
-      return { listId: targetList.id, index: targetList.cards.length };
-    }
-    return null;
-  };
-
   const handleDragStart = (event: DragStartEvent) => {
     if (readOnly) return;
     const type = event.active.data.current?.type;
     const width = event.active.rect.current.initial?.width ?? 0;
+    dragStartYRef.current = activatorClientY(event.activatorEvent);
     if (type === 'card') {
       const id = event.active.id as string;
       dragBlockedRef.current = getBlockingTargets(board, id).length > 0;
-      pendingDropRef.current = null;
       setActiveDrag({ type: 'card', id, width });
     } else if (type === 'list') {
       dragBlockedRef.current = false;
@@ -692,14 +720,15 @@ export function BoardView({
     }
   };
 
+  // Lists still preview their new order while dragging. Cards keep their place
+  // until the drop, so the final position comes from one state update in
+  // finishDrag instead of a series of live moves that can disagree on drop.
   const handleDragOver = (event: DragOverEvent) => {
     if (readOnly) return;
     const { active, over } = event;
     if (!over) return;
-    const activeData = active.data.current;
-    const overData = over.data.current;
-    const activeType = activeData?.type;
-    const overType = overData?.type;
+    const activeType = active.data.current?.type;
+    const overType = over.data.current?.type;
 
     if (activeType === 'list') {
       if (overType !== 'list' || active.id === over.id) return;
@@ -713,92 +742,28 @@ export function BoardView({
         if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return state;
         return moveList(state, board.id, activeListId, newIndex);
       }, 'Reorder lists');
-      return;
-    }
-
-    if (activeType !== 'card') return;
-    const activeCardId = active.id as string;
-
-    if (dragBlockedRef.current) {
-      const pointerY = pointerYFromEvent(event);
-      const overRect = over.rect;
-      const placeAfter = pointerY !== null && pointerY > overRect.top + overRect.height / 2;
-      const target = computeDropTarget(
-        activeCardId,
-        overType,
-        over.id as string,
-        overData as Record<string, unknown> | undefined,
-        placeAfter,
-      );
-      if (target) pendingDropRef.current = target;
-      return;
-    }
-
-    if (overType === 'card') {
-      const overCardId = over.id as string;
-      if (activeCardId === overCardId) return;
-
-      const pointerY = pointerYFromEvent(event);
-      const overRect = over.rect;
-      const placeAfter = pointerY !== null && pointerY > overRect.top + overRect.height / 2;
-
-      onChange((state) => {
-        const currentBoard = state.boards.find((item) => item.id === board.id);
-        if (!currentBoard) return state;
-        const activeLocation = locateCard(currentBoard, activeCardId);
-        const overLocation = locateCard(currentBoard, overCardId);
-        if (!activeLocation || !overLocation) return state;
-
-        if (activeLocation.list.id === overLocation.list.id) {
-          const rawIndex = overLocation.cardIndex + (placeAfter ? 1 : 0);
-          const targetIndex = Math.max(
-            0,
-            Math.min(
-              rawIndex > activeLocation.cardIndex ? rawIndex - 1 : rawIndex,
-              overLocation.list.cards.length - 1,
-            ),
-          );
-          if (targetIndex === activeLocation.cardIndex) return state;
-          return moveCard(state, board.id, activeCardId, overLocation.list.id, targetIndex);
-        }
-
-        const targetIndex = Math.max(
-          0,
-          Math.min(overLocation.cardIndex + (placeAfter ? 1 : 0), overLocation.list.cards.length),
-        );
-        return moveCard(state, board.id, activeCardId, overLocation.list.id, targetIndex);
-      }, 'Move card');
-      return;
-    }
-
-    if (overType === 'list') {
-      const targetListId = (overData?.listId as string | undefined) ?? (over.id as string);
-      if (!targetListId) return;
-      onChange((state) => {
-        const currentBoard = state.boards.find((item) => item.id === board.id);
-        if (!currentBoard) return state;
-        const activeLocation = locateCard(currentBoard, activeCardId);
-        const targetList = currentBoard.lists.find((list) => list.id === targetListId);
-        if (!activeLocation || !targetList) return state;
-
-        if (activeLocation.list.id === targetList.id) {
-          const endIndex = targetList.cards.length - 1;
-          if (activeLocation.cardIndex === endIndex) return state;
-          return moveCard(state, board.id, activeCardId, targetList.id, endIndex);
-        }
-        return moveCard(state, board.id, activeCardId, targetList.id, targetList.cards.length);
-      }, 'Move card');
     }
   };
 
   const finishDrag = (event: DragEndEvent) => {
     const wasBlocked = dragBlockedRef.current;
-    const drop = pendingDropRef.current;
+    const startY = dragStartYRef.current;
+    const pointerY = startY === null ? null : startY + event.delta.y;
     dragBlockedRef.current = false;
-    pendingDropRef.current = null;
+    dragStartYRef.current = null;
     setActiveDrag(null);
-    if (wasBlocked && drop) {
-      const cardId = event.active.id as string;
+    if (event.active.data.current?.type !== 'card') return;
+    const cardId = event.active.id as string;
+    const over = event.over;
+    if (!over) return;
+    const overType = over.data.current?.type as string | undefined;
+    const overId = over.id as string;
+    const overData = over.data.current as Record<string, unknown> | undefined;
+    const overRect = over.rect ? { top: over.rect.top, height: over.rect.height } : null;
+
+    if (wasBlocked) {
+      const drop = resolveCardDrop(board, cardId, overType, overId, overData, overRect, pointerY, event.delta.y);
+      if (!drop) return;
       const card = locateCard(board, cardId)?.card;
       const targets = getBlockingTargets(board, cardId).map((item) => item.title);
       setPendingMoveWarning({
@@ -810,12 +775,30 @@ export function BoardView({
             'Move card',
           ),
       });
+      return;
     }
+
+    onChange((state) => {
+      const currentBoard = state.boards.find((item) => item.id === board.id);
+      if (!currentBoard) return state;
+      const drop = resolveCardDrop(
+        currentBoard,
+        cardId,
+        overType,
+        overId,
+        overData,
+        overRect,
+        pointerY,
+        event.delta.y,
+      );
+      if (!drop) return state;
+      return moveCard(state, board.id, cardId, drop.listId, drop.index, displayName);
+    }, 'Move card');
   };
 
   const cancelDrag = () => {
     dragBlockedRef.current = false;
-    pendingDropRef.current = null;
+    dragStartYRef.current = null;
     setActiveDrag(null);
   };
 

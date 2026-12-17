@@ -65,6 +65,239 @@ async function dragCardOnto(
   await page.waitForTimeout(400);
 }
 
+async function savedBoardLists(page: Page, boardTitle: string) {
+  return page.evaluate(async (title) => {
+    const state = await new Promise<{
+      boards?: Array<{ title: string; lists: Array<{ title: string; cards: Array<{ title: string }> }> }>;
+    } | null>((resolve, reject) => {
+      const request = indexedDB.open('kando-local', 1);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('workspace', 'readonly');
+        const get = tx.objectStore('workspace').get('state');
+        get.onsuccess = () => resolve(get.result ?? null);
+        get.onerror = () => reject(get.error);
+      };
+    });
+    const board = state?.boards?.find((item) => item.title === title);
+    return board?.lists.map((list) => ({
+      title: list.title,
+      cards: list.cards.map((card) => card.title),
+    }));
+  }, boardTitle);
+}
+
+type TouchClient = {
+  send(method: string, params?: Record<string, unknown>): Promise<unknown>;
+};
+
+async function touchDragCardOnto(
+  page: Page,
+  client: TouchClient,
+  sourceTitle: string,
+  targetTitle: string,
+  place: 'before' | 'after',
+) {
+  const source = cardByTitle(page, sourceTitle);
+  await source.scrollIntoViewIfNeeded();
+  const handle = source.getByRole('button', { name: `Drag card ${sourceTitle}` });
+  const handleBox = await handle.boundingBox();
+  const targetBox = await cardByTitle(page, targetTitle).boundingBox();
+  if (!handleBox || !targetBox) throw new Error('Could not measure touch drag source or target');
+  const startX = handleBox.x + handleBox.width / 2;
+  const startY = handleBox.y + handleBox.height / 2;
+  const endX = targetBox.x + targetBox.width / 2;
+  const endY = targetBox.y + targetBox.height * (place === 'before' ? 0.25 : 0.75);
+  await client.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: startX, y: startY, id: 1 }],
+  });
+  for (let step = 1; step <= 12; step += 1) {
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [
+        {
+          x: startX + ((endX - startX) * step) / 12,
+          y: startY + ((endY - startY) * step) / 12,
+          id: 1,
+        },
+      ],
+    });
+    await page.waitForTimeout(15);
+  }
+  await page.waitForTimeout(150);
+  await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(350);
+}
+
+test('card drag stays in its new list and index after drop and reload', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New board' }).first().click();
+  const createDialog = page.getByRole('dialog');
+  await createDialog.getByRole('textbox', { name: 'Board title' }).fill('Drag check');
+  await createDialog.getByRole('button', { name: 'Create board' }).click();
+  await page.getByRole('textbox', { name: 'First list title' }).fill('Todo');
+  await page.getByRole('button', { name: 'Add first list' }).click();
+  await expect(listByTitle(page, 'Todo')).toBeVisible();
+  await page.getByRole('button', { name: 'Add a list' }).click();
+  await page.getByRole('textbox', { name: 'New list title' }).fill('Doing');
+  await page.getByRole('button', { name: 'Add list', exact: true }).click();
+  await expect(listByTitle(page, 'Doing')).toBeVisible();
+
+  for (const title of ['First card', 'Second card', 'Third card', 'Fourth card']) {
+    await addCardToList(page, 'Todo', title);
+  }
+  await listByTitle(page, 'Todo').getByRole('button', { name: 'Cancel adding card' }).click();
+  await addCardToList(page, 'Doing', 'Doing one');
+  await addCardToList(page, 'Doing', 'Doing two');
+  await listByTitle(page, 'Doing').getByRole('button', { name: 'Cancel adding card' }).click();
+
+  // Move a card to another list at a chosen index.
+  await dragCardOnto(page, 'First card', 'Doing two', 'before');
+  expect(await cardTitlesInList(page, 'Doing')).toEqual([
+    'Doing one',
+    'First card',
+    'Doing two',
+  ]);
+  expect(await cardTitlesInList(page, 'Todo')).toEqual([
+    'Second card',
+    'Third card',
+    'Fourth card',
+  ]);
+  await page.waitForTimeout(350);
+  expect(await cardTitlesInList(page, 'Doing')).toEqual([
+    'Doing one',
+    'First card',
+    'Doing two',
+  ]);
+
+  // Move a card up to a new index inside one list.
+  await dragCardOnto(page, 'Fourth card', 'Second card', 'before');
+  expect(await cardTitlesInList(page, 'Todo')).toEqual([
+    'Fourth card',
+    'Second card',
+    'Third card',
+  ]);
+
+  // The card stays dropped, the saved workspace matches, and a reload keeps it.
+  await page.waitForTimeout(450);
+  expect(await cardTitlesInList(page, 'Todo')).toEqual([
+    'Fourth card',
+    'Second card',
+    'Third card',
+  ]);
+  expect(await cardTitlesInList(page, 'Doing')).toEqual([
+    'Doing one',
+    'First card',
+    'Doing two',
+  ]);
+  const expectedLists = [
+    { title: 'Todo', cards: ['Fourth card', 'Second card', 'Third card'] },
+    { title: 'Doing', cards: ['Doing one', 'First card', 'Doing two'] },
+  ];
+  await expect.poll(() => savedBoardLists(page, 'Drag check')).toEqual(expectedLists);
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Edit board title' })).toHaveText('Drag check');
+  expect(await cardTitlesInList(page, 'Todo')).toEqual([
+    'Fourth card',
+    'Second card',
+    'Third card',
+  ]);
+  expect(await cardTitlesInList(page, 'Doing')).toEqual([
+    'Doing one',
+    'First card',
+    'Doing two',
+  ]);
+  expect(await savedBoardLists(page, 'Drag check')).toEqual(expectedLists);
+
+  // Other board views read the same moved position.
+  await page.getByRole('tab', { name: 'List view' }).click();
+  const table = page.locator('table');
+  await expect(table.locator('tbody tr').filter({ hasText: 'First card' })).toContainText('Doing');
+  await expect(table.locator('tbody tr').filter({ hasText: 'Fourth card' })).toContainText('Todo');
+  expect(errors).toEqual([]);
+});
+
+test('touch drag moves a card to another list and index and keeps it after reload', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 700, height: 900 },
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 2,
+  });
+  const page = await context.newPage();
+  const errors = collectErrors(page);
+  const client = await context.newCDPSession(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New board' }).first().click();
+  const createDialog = page.getByRole('dialog');
+  await createDialog.getByRole('textbox', { name: 'Board title' }).fill('Touch drag check');
+  await createDialog.getByRole('button', { name: 'Create board' }).click();
+  await page.getByRole('textbox', { name: 'First list title' }).fill('Todo');
+  await page.getByRole('button', { name: 'Add first list' }).click();
+  await expect(listByTitle(page, 'Todo')).toBeVisible();
+  await page.getByRole('button', { name: 'Add a list' }).click();
+  await page.getByRole('textbox', { name: 'New list title' }).fill('Doing');
+  await page.getByRole('button', { name: 'Add list', exact: true }).click();
+  await expect(listByTitle(page, 'Doing')).toBeVisible();
+
+  for (const title of ['First card', 'Second card', 'Third card', 'Fourth card']) {
+    await addCardToList(page, 'Todo', title);
+  }
+  await listByTitle(page, 'Todo').getByRole('button', { name: 'Cancel adding card' }).click();
+  await addCardToList(page, 'Doing', 'Doing one');
+  await addCardToList(page, 'Doing', 'Doing two');
+  await listByTitle(page, 'Doing').getByRole('button', { name: 'Cancel adding card' }).click();
+
+  // Touch drag to another list at a chosen index.
+  await touchDragCardOnto(page, client, 'First card', 'Doing two', 'before');
+  expect(await cardTitlesInList(page, 'Doing')).toEqual([
+    'Doing one',
+    'First card',
+    'Doing two',
+  ]);
+  expect(await cardTitlesInList(page, 'Todo')).toEqual([
+    'Second card',
+    'Third card',
+    'Fourth card',
+  ]);
+
+  // Touch drag to a new index inside a list.
+  await touchDragCardOnto(page, client, 'Fourth card', 'Second card', 'before');
+  expect(await cardTitlesInList(page, 'Todo')).toEqual([
+    'Fourth card',
+    'Second card',
+    'Third card',
+  ]);
+
+  await page.waitForTimeout(450);
+  expect(await cardTitlesInList(page, 'Doing')).toEqual([
+    'Doing one',
+    'First card',
+    'Doing two',
+  ]);
+
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Edit board title' })).toHaveText('Touch drag check');
+  expect(await cardTitlesInList(page, 'Todo')).toEqual([
+    'Fourth card',
+    'Second card',
+    'Third card',
+  ]);
+  expect(await cardTitlesInList(page, 'Doing')).toEqual([
+    'Doing one',
+    'First card',
+    'Doing two',
+  ]);
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
 test('core flow: create board, add lists and cards, drag, edit card, reload and verify', async ({
   page,
 }) => {
