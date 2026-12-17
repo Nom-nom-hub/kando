@@ -1,11 +1,28 @@
-# Kando {{VERSION}} — ready to use from your phone and other devices
+# Kando {{VERSION}} — pricing, remote access, richer boards and in-app updates
 
 Kando is a calm, local-first project workspace. The team server is one file you run on your own
 computer or small server. No cloud account, no external database, and no internet connection are
 needed.
 
-This release adds prebuilt apps for Windows, Linux and macOS, a first-run setup wizard, a
-**Get your team in** panel, a self-hosting guide, and easy access from other devices. You no longer need to build Kando from source to use it with your team.
+This release adds clear plans (**Free**, **Pro** and **Team**), remote access with QR codes,
+Tailscale and your own domain, a visual, UX and media upgrade, in-app updates for Admins, and a
+UX/readability polish sprint. Prebuilt apps for Windows, Linux and macOS are still included.
+
+## Plans and pricing: Free, Pro and Team
+
+Kando now has three clear plans: **Free**, **Pro** and **Team**. There is no Business plan.
+
+- **Free ($0):** the full local app with unlimited boards, lists, cards, views, basic automation,
+  custom fields and Trello import. Hosted workspaces include up to 3 active users. Self-hosted
+  servers include up to 10 active users. Read-only guests are free and use no seat.
+- **Pro ($39 per year, one person):** every Free feature plus advanced automation, time tracking,
+  dependencies, workload, portfolios, saved filters, advanced export and custom themes. Pro works
+  in the local app and in any hosted workspace you join. It does not raise a workspace user cap.
+- **Team ($30 per month, flat for the whole workspace):** every Pro feature for every member and
+  unlimited active users, hosted or self-hosted. No seats, no minimum and no per-user math.
+- **Plan pages and billing:** the public `/pricing` page compares the three plans. Hosted
+  workspace owners see **Plan & billing** with checkout, invoices and plan changes. Self-hosted
+  Admins can add a Team license key. A downgrade or expired key never locks or deletes your data.
 
 ## Sprint: card move + UX/readability polish
 
@@ -37,7 +54,7 @@ This release adds prebuilt apps for Windows, Linux and macOS, a first-run setup 
   top bar. Errors that need a decision show as an inline banner at the top of the pane.
 - **Not in this stage:** resizable Inbox/Planner/Board panes and their show/hide bar come next.
 
-## New: in-app updates for Admins
+## In-app update notice and self-update
 
 - **Update notice:** the workspace Admin sees a small banner, **Kando 1.2.0 is available**, when the public update feed lists a newer release. Non-admin members never see update controls. **What's new** shows the version, release date, title, summary and change list before the Admin chooses **Update now** or **Later**. **Later** hides that version for that Admin until a newer version appears.
 - **Admin → Updates:** shows the current Kando version, last checked time, **Check for updates**, the feed URL for transparency, the available release, and the history of applied updates with times and results.
@@ -46,7 +63,7 @@ This release adds prebuilt apps for Windows, Linux and macOS, a first-run setup 
 - **Hosted mode:** hosted servers keep working and hide the self-hosted update controls; updates stay with the Kando operator.
 - **Permissions:** the updater needs write access to the folder that holds the `kando`/`kando.exe` binary (staging folder, swap and `.rollback` file) and to the data folder for the safety backup. README and SELF-HOSTING.md explain the feed, backup, rollback and permissions.
 
-## New: a richer, smoother board
+## Visual, UX and media upgrade
 
 - **Board look:** boards have 15 background themes (12 gradients and 3 textures, including
   **Aurora Mesh** and **Terrazzo Texture**), set in **Board settings → Background**. Lists sit on
@@ -79,8 +96,8 @@ This release adds prebuilt apps for Windows, Linux and macOS, a first-run setup 
   board adds bottom padding so the last list's **Add a card** stays clear of the bar.
 - **Quick actions and Undo:** hover a card on desktop for edit title, mark complete, move and copy
   link (off on touch). Moving a card, reordering or moving a list, archiving or deleting shows a
-  toast with **Undo** that restores the previous state; team-board actions restore through the
-  server too.
+  status chip with **Undo** that restores the previous state; team-board actions restore through
+  the server too.
 - **Filters, search and shortcuts:** filter by member, label, priority and due state (overdue, due
   soon, due this week, no date) with a clear button and visible active state. Press `/` or
   `Ctrl/Cmd+K` to search cards in the workspace and jump to them. Copy or move a card to another
@@ -96,7 +113,7 @@ This release adds prebuilt apps for Windows, Linux and macOS, a first-run setup 
   attachment. Everything stays local-first: files live in the browser or on your own server,
   with no third-party uploads or trackers.
 
-## New: access from other devices
+## Remote access: QR codes, Tailscale and your own domain
 
 - Open **Admin → Access → Access from other devices** on the server computer. It shows the port
   Kando is listening on and each local network address (for example `http://192.168.1.20:8080`)
@@ -178,9 +195,9 @@ GitHub account, or set `KANDO_GITHUB_TOKEN` before you run a script.
   again. Your accounts, boards, uploads and backups stay in the data folder.
 - `kando backup` and `kando restore` work from the command line. Admin → Backups downloads,
   writes and restores backups in the browser.
-- Self-hosted Kando is free for up to 10 active users. A Team license key at the same flat $30
-  per month unlocks unlimited active users. An expired key or a downgrade never locks or deletes
-  your data.
+- Plans are Free, Pro and Team. Self-hosted Kando is free for up to 10 active users. A Team
+  license key at the same flat $30 per month unlocks unlimited active users. An expired key or a
+  downgrade never locks or deletes your data.
 
 ## More help
 

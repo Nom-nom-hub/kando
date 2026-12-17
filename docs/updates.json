@@ -4,16 +4,54 @@
     {
       "version": "1.2.0",
       "date": "2026-12-17",
-      "title": "In-app updates for your team server",
-      "summary": "Kando can now tell Admins about new versions and install them safely from inside the app.",
+      "title": "Pricing, remote access, richer boards and in-app updates",
+      "summary": "Kando 1.2.0 adds Free, Pro and Team plans, remote access with QR codes, Tailscale and your own domain, a visual, UX and media upgrade, in-app updates for Admins, and a UX/readability polish sprint.",
       "changes": [
         {
-          "heading": "Updates",
+          "heading": "Plans and pricing",
+          "items": [
+            "Kando has three plans: Free, Pro and Team. There is no Business plan.",
+            "Free includes the full local app, hosted workspaces up to 3 active users, and self-hosted servers up to 10 active users.",
+            "Pro is $39 per year for one person and adds advanced automation, time tracking, dependencies, workload, portfolios, saved filters, advanced export and custom themes.",
+            "Team is $30 per month flat for the whole workspace and adds unlimited active users and every Pro feature for every member."
+          ]
+        },
+        {
+          "heading": "Remote access",
+          "items": [
+            "Admin → Access shows local network addresses with copy buttons and QR codes made by Kando itself.",
+            "Remote access is off by default and has guided steps for Tailscale and for your own domain with HTTPS.",
+            "Invite links use KANDO_BASE_URL when set, and sync and live updates work from LAN, Tailscale and public HTTPS addresses."
+          ]
+        },
+        {
+          "heading": "Visual, UX and media upgrade",
+          "items": [
+            "Boards have 15 background themes, colored list panels, card covers, labels, due badges and member avatars.",
+            "Lists have inline quick add, persisted collapse, color and sort menus, and the board ends with Add another list.",
+            "Inbox and Planner are compact and clear, and phones get a fixed bottom bar for Inbox, Planner, Board and Switch boards.",
+            "Audio and video attachments play inline, Loom, YouTube and Vimeo links get preview covers and players, and a Record voice note button saves a clip as an attachment.",
+            "Filters, search, saved filters, Undo and a shortcut sheet cover everyday board work."
+          ]
+        },
+        {
+          "heading": "In-app updates",
           "items": [
             "Admins see a friendly update notice inside Kando when a new version is available, with a What's new list before choosing Update now or Later.",
             "Update now takes a fresh safety backup, downloads and checks the release, then restarts Kando on the same port and data folder.",
             "If an update fails, Kando rolls back to the previous version and keeps your data untouched.",
             "Admin → Updates shows the current version, last checked time, feed URL, Check for updates and the update history."
+          ]
+        },
+        {
+          "heading": "UX and readability polish",
+          "items": [
+            "Cards drag between lists with a mouse from the card body or with touch from the grip, keep their order, and persist after reload and team sync.",
+            "Body text is 15–16px, card titles are 15–16px, and no important label drops under 13px.",
+            "Contrast is checked in light and dark mode, and the Dashboard Cards per list title stays inside its panel.",
+            "Boards home is compact with Recently viewed and Your boards above the fold, and collections sit side by side.",
+            "Inbox has compact rows, filter tabs with counts, collapsible sections and one-line card meta.",
+            "The sidebar follows the theme, every page shares one app shell, and a quiet inline status chip replaces bottom toasts."
           ]
         }
       ],
@@ -28,13 +66,18 @@
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
           "size": 0
         },
+        "linux-arm64": {
+          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.0/kando-1.2.0-linux-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "size": 0
+        },
         "darwin-arm64": {
-          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.0/kando-1.2.0-darwin-arm64.tar.gz",
+          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.0/kando-1.2.0-macos-arm64.tar.gz",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
           "size": 0
         },
         "darwin-amd64": {
-          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.0/kando-1.2.0-darwin-amd64.tar.gz",
+          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.0/kando-1.2.0-macos-amd64.tar.gz",
           "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
           "size": 0
         }
