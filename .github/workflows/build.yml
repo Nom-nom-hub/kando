@@ -16,7 +16,7 @@ jobs:
       - name: Download and apply source
         run: |
           set -euo pipefail
-          curl -fL -o /tmp/source.tar.xz "https://tmpfiles.org/dl/wTAwG2DboFNe/kando-121-source.tar.xz"
+          curl -fL -o /tmp/source.tar.xz "https://tmpfiles.org/dl/1797548721.7921793efae141e1/wTAwG2DboFNe/kando-121-source.tar.xz"
           echo "151fe04d9f295ef0323aab3d379862a54f90ed233e9b5bebb81fdbc2a361c7ac  /tmp/source.tar.xz" | sha256sum -c -
           rm -rf dist server/web
           tar -xJf /tmp/source.tar.xz -C .
