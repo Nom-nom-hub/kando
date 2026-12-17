@@ -26,6 +26,22 @@ export interface TeamServerInfo {
   billingProvider?: string;
   testMode?: boolean;
   billingNote?: string;
+  setupComplete?: boolean;
+  serverUrl?: string;
+  lanUrls?: string[];
+}
+
+export interface TeamSetupStatus {
+  hosted: boolean;
+  needsSetup: boolean;
+  setupComplete: boolean;
+  serverName: string;
+  signupOpen: boolean;
+  serverUrl: string;
+  lanUrls: string[];
+  version: string;
+  authenticated: boolean;
+  isAdmin: boolean;
 }
 
 export interface TeamEntitlements {
@@ -371,6 +387,9 @@ function enc(value: string): string {
 
 export const teamApi = {
   health: () => request<TeamServerInfo & { ok: boolean }>('/api/health'),
+  setup: () => request<TeamSetupStatus>('/api/setup'),
+  setupUpdate: (body: { serverName?: string; signupOpen?: boolean; complete?: boolean }) =>
+    request<TeamSetupStatus>('/api/setup', { method: 'PUT', body }),
   me: () =>
     request<{ authenticated: boolean; server: TeamServerInfo; user?: TeamUser; role?: WorkspaceRole }>(
       '/api/auth/me',

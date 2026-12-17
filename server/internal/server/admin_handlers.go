@@ -169,6 +169,7 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "Could not load the admin overview.")
 		return
 	}
+	ov.Server = s.serverInfoFor(r)
 	ov.You = map[string]string{"id": user.ID}
 	writeJSON(w, http.StatusOK, ov)
 }
@@ -578,6 +579,7 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusInternalServerError, "Could not load the settings.")
 		return
 	}
+	ov.Server = s.serverInfoFor(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"server":       ov.Server,
 		"settings":     ov.Settings,
@@ -767,7 +769,7 @@ func (s *Server) handleAdminRestore(w http.ResponseWriter, r *http.Request) {
 		OK:         true,
 		SignedInAs: s.viewUser(target),
 		Role:       "Admin",
-		Server:     s.serverInfo(ctx),
+		Server:     s.serverInfoFor(r),
 		Counts: map[string]int{
 			"users":   len(backup.Users),
 			"boards":  len(backup.Boards),

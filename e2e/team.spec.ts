@@ -48,14 +48,31 @@ test('team mode: two accounts share a board, cards sync live, and a mention crea
   const adminErrors = collectErrors(adminPage);
   const memberErrors = collectErrors(memberPage);
 
-  // 1. First account on a fresh server becomes the workspace Admin.
+  // 1. First-run setup wizard on a fresh server: the first account becomes Admin,
+  // names the server, chooses invite-only sign-up, sees the share address, and
+  // finishes on the checklist.
   await adminPage.goto(`${SERVER}/`);
-  await expect(adminPage.getByTestId('team-auth-title')).toHaveText('Set up your team server');
-  await adminPage.locator('#auth-display-name').fill('Ada Admin');
-  await adminPage.locator('#auth-email').fill('ada@example.com');
-  await adminPage.locator('#auth-password').fill('password-ada-1');
-  await adminPage.getByRole('button', { name: 'Create account' }).click();
+  await expect(adminPage.getByTestId('setup-wizard')).toBeVisible();
+  await expect(adminPage.getByTestId('setup-title')).toHaveText('Set up your team server');
+  await adminPage.locator('#setup-name').fill('Ada Admin');
+  await adminPage.locator('#setup-email').fill('ada@example.com');
+  await adminPage.locator('#setup-password').fill('password-ada-1');
+  await adminPage.getByRole('button', { name: 'Create admin account' }).click();
+  await expect(adminPage.getByTestId('setup-step-details')).toBeVisible();
+  await adminPage.locator('#setup-server-name').fill('Ada Studio');
+  await adminPage.getByRole('radio', { name: /Invite only/ }).click();
+  await expect(adminPage.getByTestId('setup-signup-invite')).toHaveAttribute('aria-checked', 'true');
+  await adminPage.getByRole('button', { name: 'Save and continue' }).click();
+  await expect(adminPage.getByTestId('setup-step-address')).toBeVisible();
+  await expect(adminPage.getByTestId('setup-server-url')).toContainText('http://127.0.0.1:8080');
+  await adminPage.getByRole('button', { name: 'Finish setup' }).click();
+  await expect(adminPage.getByTestId('setup-step-done')).toBeVisible();
+  await expect(adminPage.getByTestId('setup-checklist')).toContainText('Invite your teammates');
+  await expect(adminPage.getByTestId('setup-checklist')).toContainText('Download a first backup');
+  await expect(adminPage.getByTestId('setup-checklist')).toContainText('Connect a custom domain');
+  await adminPage.getByRole('button', { name: 'Open my workspace' }).click();
   await expect(adminPage.getByTestId('team-bar')).toBeVisible();
+  await expect(adminPage.getByTestId('team-bar')).toContainText('Ada Studio');
   await expect(adminPage.getByTestId('team-status')).toContainText('Online');
 
   // 2. Admin creates a second account from the Admin area.
@@ -155,4 +172,76 @@ test('team mode: two accounts share a board, cards sync live, and a mention crea
 
   await adminContext.close();
   await memberContext.close();
+});
+
+test('self-hosted get your team in: copy an invite, switch sign-up, see the free plan note', async ({
+  browser,
+}) => {
+  const adminContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const adminPage = await adminContext.newPage();
+  const errors = collectErrors(adminPage);
+
+  // Sign in as the Admin from the first test (server name Ada Studio).
+  await adminPage.goto(`${SERVER}/`);
+  await expect(adminPage.getByTestId('team-auth-title')).toContainText('Sign in to');
+  await adminPage.locator('#auth-email').fill('ada@example.com');
+  await adminPage.locator('#auth-password').fill('password-ada-1');
+  await adminPage.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(adminPage.getByTestId('team-bar')).toBeVisible();
+
+  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  const adminDialog = adminPage.getByRole('dialog');
+  await adminDialog.getByRole('tab', { name: 'Get your team in' }).click();
+  await expect(adminDialog.getByTestId('get-team-in-panel')).toBeVisible();
+  await expect(adminDialog.getByTestId('get-team-in-server-url')).toHaveValue(
+    'http://127.0.0.1:8080',
+  );
+  await expect(adminDialog.getByTestId('get-team-in-free-note')).toContainText(
+    'Free for up to 10 active users',
+  );
+  await expect(adminDialog.getByTestId('get-team-in-free-note')).toContainText(
+    'More than 10 active users needs a license key with more seats.',
+  );
+  await expect(adminDialog.getByTestId('get-team-in-free-note')).toContainText(
+    'Expiry never locks or deletes your data.',
+  );
+
+  // Sign-up started as invite-only in the wizard. Switch it to open.
+  await expect(adminDialog.getByTestId('signup-mode-invite')).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await adminDialog.getByTestId('signup-mode-open').click();
+  await expect(adminDialog.getByTestId('signup-mode-open')).toHaveAttribute('aria-checked', 'true');
+  await expect(adminDialog.getByRole('status')).toContainText('Sign-up is open.');
+
+  // Create a one-time invite link and accept it in a fresh browser context.
+  await adminDialog.getByLabel('Invite role').selectOption('Member');
+  await adminDialog.getByRole('button', { name: 'Create invite link' }).click();
+  const created = adminDialog.getByTestId('created-invite');
+  await expect(created).toBeVisible();
+  const inviteUrl = await created.getByLabel('New invite link').inputValue();
+  expect(inviteUrl).toContain('/invite/');
+  await created.getByRole('button', { name: 'Copy link' }).click();
+  await expect(created.getByRole('button', { name: 'Copied' })).toBeVisible();
+
+  await adminDialog.getByRole('button', { name: 'Close admin' }).click();
+  await expect(adminDialog).toHaveCount(0);
+
+  const joinContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const joinPage = await joinContext.newPage();
+  const joinErrors = collectErrors(joinPage);
+  await joinPage.goto(inviteUrl);
+  await expect(joinPage.getByTestId('team-auth-title')).toContainText('Join Ada Studio');
+  await joinPage.locator('#auth-display-name').fill('Carol Guest');
+  await joinPage.locator('#auth-email').fill('carol@example.com');
+  await joinPage.locator('#auth-password').fill('password-carol-1');
+  await joinPage.getByRole('button', { name: 'Join workspace' }).click();
+  await expect(joinPage.getByTestId('team-bar')).toBeVisible();
+  await expect(joinPage.getByTestId('team-bar')).toContainText('Carol Guest · Member');
+
+  expect(errors).toEqual([]);
+  expect(joinErrors).toEqual([]);
+  await joinContext.close();
+  await adminContext.close();
 });

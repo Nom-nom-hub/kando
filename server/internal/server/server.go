@@ -12,6 +12,7 @@ import (
 	"hash/fnv"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -32,10 +33,11 @@ const (
 	WorkspaceID = "workspace-team"
 	cookieName  = "kando_session"
 
-	settingServerName = "server_name"
-	settingSignupOpen = "signup_open"
-	settingSignupMode = "signup_mode"
-	settingLicenseKey = "license_key"
+	settingServerName    = "server_name"
+	settingSignupOpen    = "signup_open"
+	settingSignupMode    = "signup_mode"
+	settingLicenseKey    = "license_key"
+	settingSetupComplete = "setup_complete"
 
 	// ModeSelfHosted is the default single-workspace server.
 	ModeSelfHosted = "selfhosted"
@@ -58,6 +60,8 @@ type Config struct {
 	BillingNote    string
 	EmailSender    email.Sender
 	BaseURL        string
+	// LANIPs overrides the auto-detected local network addresses (tests only).
+	LANIPs []string
 }
 
 // Server is the HTTP server and its dependencies.
@@ -79,6 +83,7 @@ type Server struct {
 	testBilling *billing.TestProvider
 	mailer      email.Sender
 	baseURL     string
+	lanIPs      []string
 }
 
 func envTrue(key string) bool {
@@ -197,6 +202,7 @@ func New(cfg Config) (*Server, error) {
 		billingNote: note,
 		mailer:      mailer,
 		baseURL:     baseURL,
+		lanIPs:      cfg.LANIPs,
 	}
 	if tp, ok := provider.(*billing.TestProvider); ok {
 		tp.ListInvoicesFn = func(ctx context.Context, customerID string) ([]billing.Invoice, error) {
@@ -247,6 +253,8 @@ func (s *Server) BillingNote() string { return s.billingNote }
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
+	mux.HandleFunc("GET /api/setup", s.handleGetSetup)
+	mux.HandleFunc("PUT /api/setup", s.handleUpdateSetup)
 	mux.HandleFunc("GET /api/plans", s.handlePlans)
 	mux.HandleFunc("GET /api/auth/me", s.handleMe)
 	mux.HandleFunc("POST /api/auth/signup", s.handleSignup)
@@ -387,16 +395,19 @@ func (s *Server) viewUser(u *store.User) UserView {
 
 // ServerInfo is the public description of the server.
 type ServerInfo struct {
-	Name            string `json:"name"`
-	SignupOpen      bool   `json:"signupOpen"`
-	SignupMode      string `json:"signupMode"`
-	NeedsSetup      bool   `json:"needsSetup"`
-	Version         string `json:"version"`
-	Team            bool   `json:"team"`
-	Mode            string `json:"mode"`
-	BillingProvider string `json:"billingProvider"`
-	TestMode        bool   `json:"testMode"`
-	BillingNote     string `json:"billingNote,omitempty"`
+	Name            string   `json:"name"`
+	SignupOpen      bool     `json:"signupOpen"`
+	SignupMode      string   `json:"signupMode"`
+	NeedsSetup      bool     `json:"needsSetup"`
+	Version         string   `json:"version"`
+	Team            bool     `json:"team"`
+	Mode            string   `json:"mode"`
+	BillingProvider string   `json:"billingProvider"`
+	TestMode        bool     `json:"testMode"`
+	BillingNote     string   `json:"billingNote,omitempty"`
+	SetupComplete   bool     `json:"setupComplete"`
+	ServerURL       string   `json:"serverUrl,omitempty"`
+	LanURLs         []string `json:"lanUrls,omitempty"`
 }
 
 func (s *Server) signupMode(ctx context.Context) string {
@@ -426,9 +437,11 @@ func (s *Server) serverInfo(ctx context.Context) ServerInfo {
 	}
 	mode := s.signupMode(ctx)
 	needsSetup := false
+	setupComplete := true
 	if !s.IsHosted() {
 		users, _ := s.store.CountUsers(ctx)
 		needsSetup = users == 0
+		setupComplete = s.setupCompleteForCount(ctx, users)
 	}
 	provider := ""
 	testMode := false
@@ -447,7 +460,193 @@ func (s *Server) serverInfo(ctx context.Context) ServerInfo {
 		BillingProvider: provider,
 		TestMode:        testMode,
 		BillingNote:     s.billingNote,
+		SetupComplete:   setupComplete,
 	}
+}
+
+// setupCompleteForCount reports whether the first-run setup wizard is done.
+// A fresh server without accounts is not complete. A server that already had
+// accounts before the wizard existed (no saved marker) counts as complete.
+func (s *Server) setupCompleteForCount(ctx context.Context, users int) bool {
+	if s.IsHosted() {
+		return true
+	}
+	if users == 0 {
+		return false
+	}
+	marker, _ := s.store.GetSetting(ctx, settingSetupComplete)
+	return marker != "0"
+}
+
+// detectLANIPs lists the non-loopback IPv4 addresses of this computer.
+func detectLANIPs() []string {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, addr := range addrs {
+		ipNet, ok := addr.(*net.IPNet)
+		if !ok || ipNet.IP.IsLoopback() {
+			continue
+		}
+		if ip4 := ipNet.IP.To4(); ip4 != nil && !ip4.IsLinkLocalUnicast() {
+			out = append(out, ip4.String())
+		}
+	}
+	return out
+}
+
+// publicURL returns the address to share with the team: KANDO_BASE_URL when
+// set, otherwise the address this request came in on.
+func (s *Server) publicURL(r *http.Request) string {
+	if s.baseURL != "" {
+		return s.baseURL
+	}
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	host := strings.TrimSpace(r.Host)
+	if host == "" {
+		host = "localhost:8080"
+	}
+	return scheme + "://" + host
+}
+
+// lanAddresses lists the addresses teammates on the same local network use.
+// They are shown only when the server runs without a public base URL.
+func (s *Server) lanAddresses(r *http.Request) []string {
+	out := []string{}
+	if s.IsHosted() || s.baseURL != "" {
+		return out
+	}
+	port := ""
+	if _, p, err := net.SplitHostPort(r.Host); err == nil {
+		port = p
+	}
+	ips := s.lanIPs
+	if ips == nil {
+		ips = detectLANIPs()
+	}
+	for _, ip := range ips {
+		if port != "" {
+			out = append(out, "http://"+net.JoinHostPort(ip, port))
+		} else {
+			out = append(out, "http://"+ip)
+		}
+	}
+	return out
+}
+
+// serverInfoFor adds the request-specific share addresses to ServerInfo.
+func (s *Server) serverInfoFor(r *http.Request) ServerInfo {
+	info := s.serverInfo(r.Context())
+	info.ServerURL = s.publicURL(r)
+	info.LanURLs = s.lanAddresses(r)
+	return info
+}
+
+// SetupStatus is the public state of the first-run setup wizard.
+type SetupStatus struct {
+	Hosted        bool     `json:"hosted"`
+	NeedsSetup    bool     `json:"needsSetup"`
+	SetupComplete bool     `json:"setupComplete"`
+	ServerName    string   `json:"serverName"`
+	SignupOpen    bool     `json:"signupOpen"`
+	ServerURL     string   `json:"serverUrl"`
+	LanURLs       []string `json:"lanUrls"`
+	Version       string   `json:"version"`
+	Authenticated bool     `json:"authenticated"`
+	IsAdmin       bool     `json:"isAdmin"`
+}
+
+func (s *Server) setupStatus(r *http.Request) SetupStatus {
+	ctx := r.Context()
+	info := s.serverInfoFor(r)
+	status := SetupStatus{
+		Hosted:        s.IsHosted(),
+		NeedsSetup:    info.NeedsSetup,
+		SetupComplete: info.SetupComplete,
+		ServerName:    info.Name,
+		SignupOpen:    info.SignupOpen,
+		ServerURL:     info.ServerURL,
+		LanURLs:       info.LanURLs,
+		Version:       info.Version,
+	}
+	if status.LanURLs == nil {
+		status.LanURLs = []string{}
+	}
+	if user, _, ok := s.sessionFromRequest(r); ok {
+		status.Authenticated = true
+		if m, err := s.membershipFor(ctx, user); err == nil && m.Role == "Admin" {
+			status.IsAdmin = true
+		}
+	}
+	return status
+}
+
+func (s *Server) handleGetSetup(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.setupStatus(r))
+}
+
+type setupUpdateRequest struct {
+	ServerName *string `json:"serverName"`
+	SignupOpen *bool   `json:"signupOpen"`
+	Complete   *bool   `json:"complete"`
+}
+
+func (s *Server) handleUpdateSetup(w http.ResponseWriter, r *http.Request) {
+	if s.IsHosted() {
+		writeErr(w, http.StatusForbidden, "Setup is only for self-hosted servers.")
+		return
+	}
+	_, m, _, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var req setupUpdateRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	if req.ServerName != nil {
+		name := strings.TrimSpace(*req.ServerName)
+		if name == "" {
+			writeErr(w, http.StatusBadRequest, "Enter a server name.")
+			return
+		}
+		if utf8.RuneCountInString(name) > 80 {
+			writeErr(w, http.StatusBadRequest, "Use 80 characters or fewer for the server name.")
+			return
+		}
+		if err := s.store.SetSetting(ctx, settingServerName, name); err != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not save the server name.")
+			return
+		}
+	}
+	if req.SignupOpen != nil {
+		value := "closed"
+		if *req.SignupOpen {
+			value = "open"
+		}
+		if err := s.store.SetSetting(ctx, settingSignupOpen, value); err != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not save the sign-up setting.")
+			return
+		}
+	}
+	if req.Complete != nil {
+		value := "0"
+		if *req.Complete {
+			value = "1"
+		}
+		if err := s.store.SetSetting(ctx, settingSetupComplete, value); err != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not save the setup state.")
+			return
+		}
+	}
+	s.reloadWorkspace(m.WorkspaceID, "settings-updated")
+	writeJSON(w, http.StatusOK, s.setupStatus(r))
 }
 
 func (s *Server) secureCookies(r *http.Request) bool {
@@ -1051,7 +1250,7 @@ func (s *Server) canCreateSeatUser(ctx context.Context, workspaceID, role string
 // ---------- public handlers ----------
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	info := s.serverInfo(r.Context())
+	info := s.serverInfoFor(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":              true,
 		"name":            info.Name,
@@ -1064,6 +1263,9 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"billingProvider": info.BillingProvider,
 		"testMode":        info.TestMode,
 		"billingNote":     info.BillingNote,
+		"setupComplete":   info.SetupComplete,
+		"serverUrl":       info.ServerURL,
+		"lanUrls":         info.LanURLs,
 	})
 }
 
@@ -1072,7 +1274,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"authenticated": false,
-			"server":        s.serverInfo(r.Context()),
+			"server":        s.serverInfoFor(r),
 		})
 		return
 	}
@@ -1080,7 +1282,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"authenticated": false,
-			"server":        s.serverInfo(r.Context()),
+			"server":        s.serverInfoFor(r),
 		})
 		return
 	}
@@ -1090,7 +1292,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		"user":          s.viewUser(user),
 		"role":          m.Role,
 		"workspaceId":   m.WorkspaceID,
-		"server":        s.serverInfo(r.Context()),
+		"server":        s.serverInfoFor(r),
 		"entitlements":  ent,
 	})
 }
@@ -1121,7 +1323,7 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		Authenticated: true,
 		User:          s.viewUser(user),
 		Role:          m.Role,
-		Server:        s.serverInfo(ctx),
+		Server:        s.serverInfoFor(r),
 		State:         state,
 		Revisions:     revisions,
 		Unread:        unread,

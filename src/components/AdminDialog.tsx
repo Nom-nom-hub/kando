@@ -27,17 +27,19 @@ import {
 import { formatBytes, formatTimestamp } from '../lib/date';
 import { Modal } from './Modal';
 import { BillingPanel } from './BillingPanel';
+import { GetTeamInPanel } from './GetTeamInPanel';
 
 interface AdminDialogProps {
   session: TeamSession;
   onClose: () => void;
 }
 
-type AdminTab = 'members' | 'invites' | 'billing' | 'server' | 'backups';
+type AdminTab = 'members' | 'team' | 'invites' | 'billing' | 'server' | 'backups';
 
 const ROLES: WorkspaceRole[] = ['Admin', 'Member', 'Observer', 'Guest'];
 const TABS: Array<{ id: AdminTab; label: string }> = [
   { id: 'members', label: 'Members' },
+  { id: 'team', label: 'Get your team in' },
   { id: 'invites', label: 'Invites' },
   { id: 'billing', label: 'Plan & billing' },
   { id: 'server', label: 'Server' },
@@ -413,7 +415,10 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
           aria-label="Admin sections"
           className="kando-scroll mt-3 flex flex-none gap-1 overflow-x-auto border-b border-line px-5 sm:px-7"
         >
-          {(overview?.hosted ? TABS.filter((item) => item.id !== 'server') : TABS).map((item) => {
+          {(overview?.hosted
+            ? TABS.filter((item) => item.id !== 'server' && item.id !== 'team')
+            : TABS.filter((item) => item.id !== 'invites')
+          ).map((item) => {
             const selected = tab === item.id;
             return (
               <button
@@ -794,8 +799,20 @@ export function AdminDialog({ session, onClose }: AdminDialogProps) {
                 </div>
               ) : null}
 
+              {/* ------------------------------ Get your team in ------------------------------ */}
+              {tab === 'team' && !overview.hosted ? (
+                <GetTeamInPanel
+                  overview={overview}
+                  onRefresh={async () => {
+                    await loadOverview();
+                  }}
+                  onGoToServer={() => switchTab('server')}
+                  onGoToBackups={() => switchTab('backups')}
+                />
+              ) : null}
+
               {/* ------------------------------ Invites ------------------------------ */}
-              {tab === 'invites' ? (
+              {tab === 'invites' && overview.hosted ? (
                 <div className="space-y-4">
                   <form
                     onSubmit={handleCreateInvite}

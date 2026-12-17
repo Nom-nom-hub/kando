@@ -226,7 +226,7 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
               ? 'Join the waiting list'
               : 'Create your workspace'
             : `Create your ${serverName} account`
-        : `Join ${invite?.workspaceName || 'the workspace'}`;
+        : `Join ${hostedMode ? invite?.workspaceName || 'the workspace' : serverName}`;
   const subtitle =
     effectiveMode === 'signin'
       ? hostedMode

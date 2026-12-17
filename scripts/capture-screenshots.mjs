@@ -765,15 +765,61 @@ async function openBoard(page, boardId = 'board-product-launch') {
   try {
     await waitForTeam(`${TEAM_BASE}/api/health`);
 
-    // Seed accounts through the real API: Ada is Admin; the rest are made in Admin.
+    // First-run setup wizard on the fresh server, at 390 and 1440. The phone
+    // context only looks at step 1; the desktop context walks every step,
+    // finishes on the checklist, then opens the workspace.
+    const wizardPhone = await openTeamPage(
+      { width: 390, height: 844 },
+      { mobile: true, dpr: 2 },
+    );
+    await wizardPhone.page.goto(`${TEAM_BASE}/`, { waitUntil: 'domcontentloaded' });
+    await wizardPhone.page.getByTestId('setup-wizard').waitFor();
+    await settle(wizardPhone.page, 450);
+    await shot(wizardPhone.page, 'setup-wizard-390.png');
+    await wizardPhone.context.close();
+
+    const wizard = await openTeamPage({ width: 1440, height: 900 });
+    const wizardPage = wizard.page;
+    await wizardPage.goto(`${TEAM_BASE}/`, { waitUntil: 'domcontentloaded' });
+    await wizardPage.getByTestId('setup-wizard').waitFor();
+    await settle(wizardPage, 450);
+    await shot(wizardPage, 'setup-wizard-1440.png');
+    await wizardPage.locator('#setup-name').fill('Ada Lovelace');
+    await wizardPage.locator('#setup-email').fill('ada@example.com');
+    await wizardPage.locator('#setup-password').fill('kando-team-1');
+    await wizardPage.getByRole('button', { name: 'Create admin account' }).click();
+    await wizardPage.getByTestId('setup-step-details').waitFor();
+    await wizardPage.locator('#setup-server-name').fill('Studio Nine');
+    await wizardPage.getByRole('radio', { name: /Invite only/ }).click();
+    await wizardPage.getByRole('button', { name: 'Save and continue' }).click();
+    await wizardPage.getByTestId('setup-step-address').waitFor();
+    await settle(wizardPage, 450);
+    await shot(wizardPage, 'setup-address-1440.png');
+    await wizardPage.getByRole('button', { name: 'Finish setup' }).click();
+    await wizardPage.getByTestId('setup-step-done').waitFor();
+    await settle(wizardPage, 450);
+    await shot(wizardPage, 'setup-checklist-1440.png');
+    await wizardPage.setViewportSize({ width: 390, height: 844 });
+    await settle(wizardPage, 500);
+    await shot(wizardPage, 'setup-checklist-390.png');
+    await wizardPage.setViewportSize({ width: 1440, height: 900 });
+    await settle(wizardPage, 400);
+    await wizardPage.getByRole('button', { name: 'Open my workspace' }).click();
+    await wizardPage.getByTestId('team-bar').waitFor();
+    await waitOnline(wizardPage);
+    await wizard.context.close();
+
+    // Seed the rest of the team through the real API: Ada is Admin; the rest are made in Admin.
     const seed = await request.newContext({ baseURL: TEAM_BASE });
     const adaAccount = {
       email: 'ada@example.com',
       displayName: 'Ada Lovelace',
       password: 'kando-team-1',
     };
-    const signup = await seed.post('/api/auth/signup', { data: adaAccount });
-    if (!signup.ok()) throw new Error(`Team seed signup failed: ${signup.status()}`);
+    const seedLogin = await seed.post('/api/auth/login', {
+      data: { email: adaAccount.email, password: adaAccount.password },
+    });
+    if (!seedLogin.ok()) throw new Error(`Team seed login failed: ${seedLogin.status()}`);
     const members = [
       { email: 'bob@example.com', displayName: 'Bob Chen', password: 'kando-team-2', role: 'Member' },
       { email: 'priya@example.com', displayName: 'Priya Nair', password: 'kando-team-3', role: 'Member' },
@@ -846,6 +892,42 @@ async function openBoard(page, boardId = 'board-product-launch') {
     });
     await settle(adaPage, 400);
     await shot(adaPage, 'team-admin-390.png');
+    await adaPage.setViewportSize({ width: 1440, height: 900 });
+    await settle(adaPage, 400);
+
+    // Get your team in: invite-only sign-up, a created invite link with Copy,
+    // and the free plan note. The panel is tall, so capture the top, the
+    // invite section and the free plan note at each width.
+    await adminDialog.getByRole('tab', { name: 'Get your team in' }).click();
+    await adminDialog.getByTestId('get-team-in-panel').waitFor();
+    await adminDialog.getByRole('button', { name: 'Create invite link' }).click();
+    await adminDialog.getByTestId('created-invite').waitFor();
+    await settle(adaPage, 450);
+    const scrollTeamPanel = async (top) => {
+      await adaPage.evaluate((value) => {
+        const dialog = document.querySelector('[role="dialog"]');
+        const scroller = Array.from(dialog?.querySelectorAll('div') ?? []).find((el) =>
+          el.classList.contains('overflow-y-auto'),
+        );
+        if (!scroller) return;
+        scroller.scrollTop = value === 'bottom' ? scroller.scrollHeight : value;
+      }, top);
+      await settle(adaPage, 400);
+    };
+    await scrollTeamPanel(0);
+    await shot(adaPage, 'get-team-in-1440.png');
+    await scrollTeamPanel(330);
+    await shot(adaPage, 'get-team-in-invite-1440.png');
+    await scrollTeamPanel('bottom');
+    await shot(adaPage, 'get-team-in-free-note-1440.png');
+    await adaPage.setViewportSize({ width: 390, height: 844 });
+    await settle(adaPage, 500);
+    await scrollTeamPanel(0);
+    await shot(adaPage, 'get-team-in-390.png');
+    await scrollTeamPanel(600);
+    await shot(adaPage, 'get-team-in-invite-390.png');
+    await scrollTeamPanel('bottom');
+    await shot(adaPage, 'get-team-in-free-note-390.png');
     await adaPage.setViewportSize({ width: 1440, height: 900 });
     await settle(adaPage, 400);
     await adminDialog.getByRole('button', { name: 'Close admin' }).click();

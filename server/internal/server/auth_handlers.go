@@ -134,6 +134,10 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "Could not start a session.")
 		return
 	}
+	if count == 0 {
+		// The first account starts the setup wizard; it is marked complete by PUT /api/setup.
+		_ = s.store.SetSetting(ctx, settingSetupComplete, "0")
+	}
 	if count > 0 {
 		s.hub.Broadcast(WorkspaceID, Event{Type: "reload", Data: map[string]string{"reason": "member-joined"}}, nil)
 	}
@@ -141,7 +145,7 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 		Authenticated: true,
 		User:          s.viewUser(user),
 		Role:          role,
-		Server:        s.serverInfo(ctx),
+		Server:        s.serverInfoFor(r),
 		Workspace:     s.workspaceRef(ctx, WorkspaceID),
 	})
 }
@@ -190,7 +194,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Authenticated: true,
 		User:          s.viewUser(user),
 		Role:          m.Role,
-		Server:        s.serverInfo(ctx),
+		Server:        s.serverInfoFor(r),
 		Workspace:     s.workspaceRef(ctx, m.WorkspaceID),
 	})
 }
@@ -302,7 +306,7 @@ func (s *Server) handleGetInvite(w http.ResponseWriter, r *http.Request) {
 		"email":         inv.Email,
 		"role":          inv.Role,
 		"workspaceName": wsName,
-		"server":        s.serverInfo(r.Context()),
+		"server":        s.serverInfoFor(r),
 	})
 }
 
@@ -430,7 +434,7 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 		Authenticated:    true,
 		User:             s.viewUser(user),
 		Role:             inv.Role,
-		Server:           s.serverInfo(ctx),
+		Server:           s.serverInfoFor(r),
 		Workspace:        s.workspaceRef(ctx, wsID),
 		VerificationSent: verificationSent,
 	})

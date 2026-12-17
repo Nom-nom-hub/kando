@@ -97,6 +97,7 @@ import {
   isTeamServed,
   pathPageFromLocation,
   teamApi,
+  type TeamSetupStatus,
   type TeamSnapshot,
 } from './lib/team';
 import { createBoardFromTemplate } from './lib/templates';
@@ -133,6 +134,7 @@ import { WorkspaceDialog } from './components/WorkspaceDialog';
 import { AdminDialog } from './components/AdminDialog';
 import { ConnectServerDialog } from './components/TeamDialog';
 import { NotificationsDialog } from './components/NotificationsDialog';
+import { SetupWizard } from './components/SetupWizard';
 import { TeamAuthScreen } from './components/TeamAuthScreen';
 import { TeamBar } from './components/TeamBar';
 import { BillingPage } from './components/BillingPage';
@@ -232,6 +234,8 @@ export default function App() {
   const [teamSnap, setTeamSnap] = useState<TeamSnapshot | null>(null);
   const [teamAuthRequired, setTeamAuthRequired] = useState(teamServed);
   const [teamAuthMessage, setTeamAuthMessage] = useState<string | null>(null);
+  const [setupInfo, setSetupInfo] = useState<TeamSetupStatus | null>(null);
+  const [setupChecked, setSetupChecked] = useState(!teamServed);
   const [connectOpen, setConnectOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
@@ -592,6 +596,42 @@ export default function App() {
     if (ok) setTeamAuthMessage(null);
     return ok;
   }, []);
+
+  const finishSetupWizard = useCallback(async () => {
+    let info: TeamSetupStatus | null = null;
+    try {
+      info = await teamApi.setup();
+    } catch {
+      info = null;
+    }
+    await handleTeamAuthed();
+    setSetupInfo(
+      info ?? (setupInfo ? { ...setupInfo, setupComplete: true } : setupInfo),
+    );
+  }, [handleTeamAuthed, setupInfo]);
+
+  // First-run setup: the server tells the web app when the self-hosted setup
+  // wizard is still open. Hosted mode and servers with accounts skip it.
+  useEffect(() => {
+    if (!teamServed || pathPage) {
+      setSetupChecked(true);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const info = await teamApi.setup();
+        if (!cancelled) setSetupInfo(info);
+      } catch {
+        // Fall back to the normal sign-in screen; it reports connection errors.
+      } finally {
+        if (!cancelled) setSetupChecked(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [teamServed, pathPage]);
 
   const handleTeamSignOut = useCallback(() => {
     void teamRef.current?.signOut();
@@ -1087,6 +1127,34 @@ export default function App() {
   if (teamServed && pathPage === 'owner') return <OwnerConsole />;
   if (teamServed && pathPage === 'verify') return <VerifyPage />;
   if (teamServed && pathPage === 'checkout') return <TestCheckoutPage />;
+
+  if (teamServed && !setupChecked) {
+    return (
+      <div
+        className="grid min-h-dvh place-items-center bg-canvas px-6"
+        role="status"
+        aria-live="polite"
+      >
+        <div className="flex flex-col items-center text-center">
+          <LogoMark size={46} />
+          <p className="mt-4 font-display text-[28px] font-semibold tracking-[-0.03em] text-ink">
+            Kando
+          </p>
+          <p className="mt-1 text-sm text-muted">Opening your team server…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (teamServed && setupInfo && !setupInfo.hosted && !setupInfo.setupComplete) {
+    return (
+      <SetupWizard
+        initial={setupInfo}
+        onAuthed={handleTeamAuthed}
+        onFinished={finishSetupWizard}
+      />
+    );
+  }
 
   if (teamServed && teamAuthRequired) {
     return <TeamAuthScreen initialMessage={teamAuthMessage} onAuthed={handleTeamAuthed} />;

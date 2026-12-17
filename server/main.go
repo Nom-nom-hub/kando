@@ -26,8 +26,9 @@ import (
 	"kando/internal/store"
 )
 
-// Version is printed by "kando version" and sent by /api/health.
-const Version = "1.0.0"
+// Version is printed by "kando version" and sent by /api/health. Release
+// builds set it with -ldflags "-X main.Version=<version>".
+var Version = "1.1.0"
 
 //go:embed all:web
 var embeddedWeb embed.FS

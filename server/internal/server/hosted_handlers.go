@@ -70,7 +70,7 @@ func (s *Server) hostedSignup(w http.ResponseWriter, r *http.Request, email, nam
 			Authenticated: false,
 			Waitlisted:    true,
 			Message:       "You are on the waiting list. We will email you when your workspace is ready.",
-			Server:        s.serverInfo(ctx),
+			Server:        s.serverInfoFor(r),
 		})
 		return
 	}
@@ -121,7 +121,7 @@ func (s *Server) hostedSignup(w http.ResponseWriter, r *http.Request, email, nam
 		Authenticated:    true,
 		User:             s.viewUser(user),
 		Role:             "Admin",
-		Server:           s.serverInfo(ctx),
+		Server:           s.serverInfoFor(r),
 		Workspace:        &WorkspaceRef{ID: wsID, Name: wsName},
 		VerificationSent: verificationSent,
 	})
