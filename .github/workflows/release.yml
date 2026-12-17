@@ -1,0 +1,171 @@
+name: Release Kando
+
+# Builds prebuilt Kando server binaries for Windows, Linux and macOS and
+# publishes them as a GitHub Release with SHA256SUMS.txt and release notes.
+#
+# Push a version tag to release:
+#   git tag v1.1.0 && git push origin v1.1.0
+# Or run this workflow by hand from the Actions tab with a tag input.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, for example v1.1.0'
+        required: true
+        default: 'v1.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Install dependencies
+        run: npm ci
+      - name: Build web app and sync into server
+        run: |
+          npm run build
+          npm run sync:web
+      - name: Typecheck and unit tests
+        run: |
+          npm run typecheck
+          npm test
+      - name: Go format, vet and tests
+        run: |
+          cd server
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+      - name: Upload built web app
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-app
+          path: server/web
+          retention-days: 3
+
+  build:
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: windows
+            goarch: amd64
+            archive: zip
+            label: windows-amd64
+          - goos: linux
+            goarch: amd64
+            archive: tar.gz
+            label: linux-amd64
+          - goos: linux
+            goarch: arm64
+            archive: tar.gz
+            label: linux-arm64
+          - goos: darwin
+            goarch: amd64
+            archive: tar.gz
+            label: macos-amd64
+          - goos: darwin
+            goarch: arm64
+            archive: tar.gz
+            label: macos-arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - name: Put the freshly built web app in server/web
+        run: |
+          rm -rf server/web
+          mkdir -p server/web
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-app
+          path: server/web
+      - name: Build ${{ matrix.label }} binary and archive
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "Release tag must look like v1.2.3, got: $TAG"
+            exit 1
+          fi
+          EXT=""
+          if [ "$GOOS" = "windows" ]; then EXT=".exe"; fi
+          (cd server && go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o "../kando${EXT}" .)
+          rm -rf package
+          mkdir -p package
+          mv "kando${EXT}" package/
+          if [ "$GOOS" = "windows" ]; then
+            cp scripts/start-kando.cmd package/start-kando.cmd
+          fi
+          cp SELF-HOSTING.md RELEASE_NOTES.md package/
+          if [ "${{ matrix.archive }}" = "zip" ]; then
+            (cd package && zip -r "../kando-${VERSION}-${{ matrix.label }}.zip" .)
+          else
+            tar -czf "kando-${VERSION}-${{ matrix.label }}.tar.gz" -C package .
+          fi
+          ls -lh "kando-${VERSION}-${{ matrix.label }}.${{ matrix.archive }}"
+      - name: Upload archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: kando-${{ matrix.label }}
+          path: |
+            kando-*
+            !package
+          retention-days: 3
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+          merge-multiple: true
+      - name: Write checksums
+        run: |
+          set -euo pipefail
+          cd dist-release
+          sha256sum kando-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          sed -e "s/{{VERSION}}/${VERSION}/g" -e "s/{{TAG}}/${TAG}/g" RELEASE_NOTES.md > /tmp/release-notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Kando ${VERSION}" --notes-file /tmp/release-notes.md
+            gh release upload "$TAG" dist-release/* --clobber
+          elif gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
+            # The tag already exists (pushed tag trigger); attach the release to it.
+            gh release create "$TAG" dist-release/* --verify-tag --title "Kando ${VERSION}" --notes-file /tmp/release-notes.md
+          else
+            # Manual run without a tag yet: create the tag at this commit.
+            gh release create "$TAG" dist-release/* --target "$GITHUB_SHA" --title "Kando ${VERSION}" --notes-file /tmp/release-notes.md
+          fi
+          gh release view "$TAG" --json tagName,url,assets
