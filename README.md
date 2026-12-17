@@ -1,149 +1,6 @@
 # Kando
 
-**The project management platform you own, not rent.**
-
-Kando is a local-first project workspace for teams and individuals who want the power of a full project tool without handing their work to someone else's cloud. It runs in your browser, stores everything on your own device, works offline, and asks for no account, no login and no subscription.
-
-The free version is the product: unlimited workspaces, unlimited boards, unlimited cards and a self-hosted team of up to 10 active people. Paid plans, when they arrive, add advanced features, bigger teams and business controls. Your data stays yours and stays open even if a plan ends.
-
-> Status: in active development. The local workspace is built and tested. Automation, dashboards, reports and the self-hosted team server are the next stages (see [Roadmap](#roadmap)).
-
-![Kando workspace home](screenshots/workspace-home-collections-1440.png)
-
-## Why Kando
-
-- **You own the data.** Boards live in your browser's local database. Self-hosted teams will keep everything on their own computer.
-- **Free is genuinely useful.** Unlimited local projects, every view, templates, custom fields, checklists, attachments and exports. No trial, no locked core.
-- **Privacy by default.** No accounts, no tracking, no analytics, no paid APIs, no cloud calls at runtime. It works with the internet off.
-- **Fair plans.** Free for local use and 10 self-hosted teammates. Pro at $39 a year, flat. Team at $3 per user a month. Business at $6 per user a month. Enterprise custom.
-- **No lock-out.** If a licence expires or a team downgrades, the data and local features stay available. Nothing is deleted or locked.
-- **Built for real work.** Workspaces, roles, custom fields, priorities, dependencies, recurring cards, time tracking, templates, bulk edit, saved filters, a command palette and undo everywhere.
-
-## Screenshots
-
-| Workspace | Board |
-| --- | --- |
-| ![Workspace home grouped by collections](screenshots/workspace-home-collections-1440.png) | ![Board view with pro badges](screenshots/board-badges-1440.png) |
-| **List view and bulk edit** | **Calendar view** |
-| ![List view with selected rows and bulk action bar](screenshots/list-bulk-1440.png) | ![Calendar month grid](screenshots/calendar-view-1440.png) |
-| **Card detail** | **Time tracking** |
-| ![Card detail with custom fields, subtasks and linked cards](screenshots/card-pro-1440.png) | ![Time estimate, tracked time and timer](screenshots/card-pro-time-1440.png) |
-| **My Cards** | **Workspace members and roles** |
-| ![My Cards grouped by due date](screenshots/my-cards-1440.png) | ![Workspace members, roles and collections](screenshots/workspace-members-collections-1440.png) |
-
-<p align="center">
-  <img src="screenshots/board-390.png" alt="Kando board on a phone" width="260" />
-  <img src="screenshots/card-pro-390.png" alt="Card detail on a phone" width="260" />
-  <img src="screenshots/my-cards-390.png" alt="My Cards on a phone" width="260" />
-</p>
-
-All 49 captures are listed in [Screenshots gallery](#screenshots-gallery).
-
-## Feature tour
-
-### Workspaces and organization
-- Multiple workspaces with a header switcher: create, rename, duplicate, archive and delete (with confirmation and a board warning).
-- Workspace settings for name, description and default board background.
-- Collections to group boards, shown as collapsible sections on the home page, with an All boards view.
-- Workspace members with name, colour, initials avatar, optional email label and role: Admin, Member, Observer or Guest.
-- Per-board permission list with a View as preview that enforces read-only access for Observers and Guests.
-- Workspace archive, recently viewed boards, and a workspace-wide My Cards page.
-
-### Boards, lists and views
-- Unlimited boards with covers (12 backgrounds), starring, duplication, CSV export, archive and restore.
-- Six ready board templates: Kanban, Sprint, Weekly planner, Content calendar, Job hunt and Trip plan.
-- Board description, visibility label (Private, Workspace, Public link) and a board activity log.
-- Lists with descriptions, WIP limits and amber warnings, collapse and expand, duplication, archiving and one-time sorting by due date, priority, title or created order.
-- Drag and drop for cards and lists, with full keyboard moves and keyboard drag.
-- Board, List, Calendar and Archive views per board, remembered per board.
-
-### Cards and tasks
-- Rich card detail: Markdown description with safe rendering, labels, members, covers, attachments, multiple checklists, comments and activity.
-- Priorities: Low, Medium, High, Urgent, with badges on cards, in lists and in filters.
-- Custom fields per board: text, number, date, dropdown and checkbox, with chips on the card front, filters and list columns.
-- Start and due dates with done ticks and overdue, due soon and done colours.
-- Recurring cards: daily, weekdays, weekly or monthly, with an end date; the next copy is created when the due date is ticked done or the card reaches a Done list.
-- Card links: Related, Blocking and Blocked by, with blocked badges, move warnings and cycle prevention.
-- Subtasks as real child cards with progress bars on the parent.
-- Card templates saved from any card, reusable from each list and from quick capture.
-- Voting and watching, with counts and markers.
-- Time estimates, a Start and Stop timer, manual time entries, progress and overtime badges.
-- Duplicate, copy and move cards between boards and lists, and archive with restore.
-
-### Checklists, comments and files
-- Several checklists per card with item reorder, copy from another checklist and total progress on the card front.
-- Comments with edit, delete and six emoji reactions.
-- Attachments up to 10 MB with image thumbnails, file names, sizes, download links and delete.
-- Full activity history on every card, newest first.
-
-### Find, filter and capture
-- Search across titles, descriptions, comments and attachment names, with highlighted matches.
-- Board filters by text, labels, members, due date, priority and custom fields, shown as removable chips.
-- Saved filters per board, applied or removed from a dropdown.
-- Global quick capture with `Q`: title, board, list, done.
-- Inbox and overdue digest across all boards, plus the My Cards page grouped by Overdue, Today, Next 7 days, Later and No date.
-
-### Bulk work, history and speed
-- Bulk edit in List and Board views: move, label, assign, set priority, archive or delete many cards with undo.
-- Undo and redo for every edit from toolbar buttons or keyboard, with a label that says what will change.
-- Command palette (`Ctrl/Cmd+K`) for creating, switching, exporting and opening tools.
-- Cross-tab sync so open tabs stay live without overwriting newer work.
-
-### Look and feel
-- Light, Dark and System themes, comfortable or compact density, and 12 board backgrounds.
-- Responsive layouts at desktop, tablet and phone sizes.
-- Installable web app with offline support after the first load.
-- Accessible labels, focus-trapped dialogs and full keyboard paths.
-
-### Data and portability
-- Everything is stored locally and saved automatically as you work.
-- One-click JSON backup of the whole workspace, with Merge or Replace import.
-- CSV export of any board.
-- Automatic migration from every earlier version, so old boards still load.
-
-## Keyboard shortcuts
-
-| Keys | Action |
-| --- | --- |
-| `Ctrl/Cmd+K` | Open the command palette |
-| `?` | Open the shortcut sheet |
-| `Q` | Quick capture a card to any board and list |
-| `N` | New card in the focused list |
-| `L` | New list on the current board |
-| `/` | Focus the card search box |
-| `1` / `2` / `3` / `4` | Switch to Board / List / Calendar / Archive view |
-| `Ctrl/Cmd+Z` | Undo |
-| `Ctrl/Cmd+Shift+Z` or `Ctrl+Y` | Redo |
-| `Esc` | Close a modal or menu, or cancel an edit |
-| `Enter` | Save a title, or open the focused card |
-| `Space` | Pick up or drop a card or list with the keyboard |
-
-Shortcuts do not fire while typing in a field or while a modal is open.
-
-## Plans
-
-| Plan | Price | For |
-| --- | --- | --- |
-| **Free** | $0 forever | Unlimited local use and projects, every view, templates, custom fields, checklists, attachments, exports, offline, and self-hosted collaboration for up to 10 active users. |
-| **Pro** | $39 / year | Advanced individual features: automation, dashboards, timeline and Gantt views, reports, saved views and more as stages land. |
-| **Team** | $3 / user / month | Unlimited self-hosted team members and advanced collaboration: live sync, accounts, presence, mentions and notifications, team permissions and shared templates. |
-| **Business** | $6 / user / month | Advanced administration, API, webhooks, SSO, audit logs, retention and organisation-wide controls. |
-| **Enterprise** | Custom | Central identity, compliance, custom deployment and dedicated support. |
-
-These are proposed launch prices. Rules we hold to: read-only guests should not use a paid seat where practical, licences are checked by one entitlement system, local features never need the internet or account checks, self-hosted data stays fully under the customer's control, and no customer data is deleted or locked when a licence ends.
-
-## Roadmap
-
-Built in stages, one pushed and tested round at a time.
-
-1. **Local core** (done): boards, lists, cards, checklists, comments, attachments, templates, views, filters, backup, offline app.
-2. **Local pro, part 1** (done): workspaces, collections, members and roles, priorities, custom fields, card templates, recurring cards, links, subtasks, voting, watching, time tracking, bulk edit, saved filters, My Cards.
-3. **Local pro, part 2** (next): automation rules with triggers, conditions, actions and logs; dashboard, timeline and Gantt views; reports; card history.
-4. **Team server**: self-hosted server with accounts, live sync, presence, mentions, notifications, permissions and backups. Free for up to 10 active users.
-5. **Business**: API, webhooks, SSO, audit logs, retention.
-6. **Later**: template and plugin marketplace, integrations (Slack, GitHub, Drive, calendars), report builder, phone apps (late 2027).
-
-No hosted cloud is planned at launch. Self-hosted runs on the customer's own hardware, so it brings no server cost to us.
+Kando is a calm, local-first project workspace that runs entirely in your browser. It is a local-first board app with multiple workspaces, collections, member roles, custom fields, card templates, recurring cards, links, subtasks, time tracking, per-board automation, dashboards, a timeline view, workspace reports, card history and workspace activity. There are no accounts, no login, no AI, no paid APIs, and no cloud service. Your data lives in IndexedDB on this device.
 
 ## Quick start
 
@@ -152,10 +9,11 @@ npm install
 npm run dev
 ```
 
+- Start command: `npm run dev`
 - URL: http://localhost:5173
-- Port `5173` is strict; Vite fails if it is taken.
+- Port: `5173` (strict; Vite fails if the port is taken)
 
-The first open seeds one workspace, **My workspace**, with three collections (Product, Studio, Personal), four local members (You as Admin, Mira and Sam as Members, Riley as Observer) and three sample boards: **Product launch**, **Studio ops** and **Reading shelf**. Use **Reset sample data** in the footer or Settings to restore them at any time.
+The first open seeds one workspace, **My workspace**, with three collections (Product, Studio, Personal) and four local members: You (Admin), Mira (Member), Sam (Member), and Riley (Observer). The three sample boards are **Product launch**, **Studio ops**, and **Reading shelf**. Use **Reset sample data** in the footer or Settings to restore them at any time.
 
 ## Production build, install and offline use
 
@@ -165,102 +23,229 @@ npm run preview
 ```
 
 - `npm run build` runs the TypeScript check and writes the production bundle to `dist/`.
-- `npm run preview` serves the build at http://localhost:4173.
-- After the first online load, a service worker caches the app shell, styles, scripts, fonts, manifest and icons. Reloads and navigation then work offline.
-- The build is an installable web app: the manifest sets the name **Kando**, standalone display, theme colour `#1C231F` and 192, 512 and maskable icons. Use the browser's Install app action.
-- The dev server does not register the service worker.
+- `npm run preview` serves the build at http://localhost:4173 (port `4173`).
+- Offline support is enabled in the production build only. After the first online load finishes, a service worker (`public/sw.js`, cache `kando-shell-v3`) caches the app shell, styles, scripts, fonts, manifest, and icons. Reloads and navigation then work without a network connection.
+- The production build is an installable web app: `public/manifest.webmanifest` sets the name **Kando**, standalone display, theme colour `#1C231F`, and 192/512/maskable icons. Use the browser's Install app action after loading the preview or a deployed build.
+- The dev server (`npm run dev`) does not register the service worker.
 
 ## Tests and checks
 
 ```bash
 npm run typecheck   # TypeScript, no emit
-npm test            # Vitest: 4 files, 70 tests
-npm run test:e2e    # Playwright: 15 end-to-end flows
+npm test            # Vitest: state logic, feature helpers, stage 2 modules, IndexedDB persistence (9 files, 168 tests)
+npm run test:e2e    # Playwright: 24 end-to-end browser flows
 ```
 
-- Vitest covers core state operations, moving and reordering, checklists, comments and reactions, labels, members, due dates, filters, views, archive and restore, duplicate and move, undo and redo, Markdown sanitising, CSV export, digest, backup import and merge, migrations, cross-tab sync and IndexedDB save and load. It also covers workspace isolation, roles and read-only rules, collections, custom fields, templates, recurrence, dependency rules, subtask progress, votes and watch, time totals, sort logic, saved filters, search fields, My Cards grouping and board activity.
-- Playwright covers the full board, card, drag and edit path, templates, views, filters, covers, attachments, members, archive, undo, command palette, quick capture, inbox, appearance, backup, CSV, cross-tab sync, responsive layouts, and eight local-pro flows from workspace creation to read-only enforcement.
-- `npm run screenshots` regenerates every capture. Set `KANDO_URL` to capture another URL.
+- Vitest covers board/list/card operations, moving and reordering, checklists, comments and reactions, labels, members, due dates, filters, view helpers, archive/restore, duplicate/move, undo/redo history, Markdown sanitising, CSV export, digest selection, backup import/merge, v1–v3 → v4 migration, cross-tab sync helpers, and IndexedDB save/load. `src/lib/pro.test.ts` adds local-pro logic: workspace migration and isolation, board permissions and read-only roles, collections, custom fields, templates, recurrence dates, dependency rules and cycle prevention, subtask progress, votes and watch, time totals, sort logic, saved filters, search fields, My Cards grouping, and board activity. Stage 2 tests cover the automation engine (trigger matching, conditions, actions, loop caps, due-reached and scheduled checks, templates, import/export validation), dashboard aggregation, timeline placement and date scaling, reports (weekly trends, cycle time, lead time, burndown, CSV, empty states), card history versions and restore, workspace activity filtering, and completion tracking.
+- Playwright needs Chromium: `npx playwright install chromium`. The config starts the dev server automatically on port `5173` if it is not already running.
+- End-to-end flows cover the original board/card/drag/edit/reload path and home actions, templates, Board/List/Calendar views, filters, covers, attachments, members, archive/restore, undo/redo, command palette, quick capture, inbox digest, appearance, board settings, JSON backup export/import, CSV export, cross-tab sync, and 390/768 responsive layouts. `e2e/pro.spec.ts` adds eight local-pro flows: workspace switch, create, collections, recent boards and My Cards jump; custom field add, set, filter and delete; template save/use and recurring copy; blocking badges, move warning and `#` link picker; subtask progress, timer and overtime; bulk move/archive with undo and saved filters; board info, activity, list WIP, description, sort and collapse; and read-only Observer enforcement. `e2e/localPro2.spec.ts` adds nine stage 2 flows: create a rule and fire it on a move; add a template rule with undo and redo and fire it on assignment; dashboard stats, charts and activity; timeline bars, due-only markers, links, undated cards and zoom; reports range change, board filter, overdue jump, CSV export and print; card history view, edit snapshot and restore with undo; workspace activity filters and card jump; command palette entries for the new views; and phone/tablet layout for the new views.
+- Offline reload and the manifest/icons were verified against `npm run preview` with the browser set offline after the first load.
 
-## Screenshots gallery
+## Screenshots
 
-Real captures from the running app live in [`screenshots/`](screenshots).
+Real captures from the running app are in [`screenshots/`](screenshots):
 
 | File | What it shows |
 | --- | --- |
+| `home-1440.png` | Workspace home at 1440 wide |
+| `templates-1440.png` | Templates gallery with six ready boards |
+| `board-1440.png` | Board view at 1440 wide |
+| `list-view-1440.png` | List view table with title, list, labels, members, due date |
+| `calendar-view-1440.png` | Calendar month grid with cards on due dates |
+| `filters-1440.png` | Active text and due-date filters with chips and Clear all |
+| `card-detail-1440.png` | Card modal: title, labels, members, dates, description, checklists |
+| `card-detail-activity-1440.png` | Card modal scrolled to comments and activity |
+| `card-cover-attachments-1440.png` | Card detail with uploaded cover, image thumbnail, file attachment and activity |
+| `card-cover-front-1440.png` | Card front with image cover, attachment badge and labels |
+| `archive-1440.png` | Archive view with an archived list and restore / delete forever |
+| `board-settings-1440.png` | Board settings: details, labels, members, background |
+| `settings-appearance-1440.png` | Workspace settings: theme, density, backup and restore |
+| `inbox-digest-1440.png` | Inbox and digest panel across boards |
+| `command-palette-1440.png` | Command palette |
+| `drag-card-1440.png` | Card drag state with overlay and highlighted target list |
+| `drag-list-1440.png` | List drag state with overlay |
+| `board-768.png` | Board at 768 wide |
+| `list-view-768.png` | List view at 768 wide |
+| `board-390.png` | Board at 390 wide (lists scroll sideways) |
+| `list-view-390.png` | Phone list view |
+| `calendar-view-390.png` | Phone calendar view (scrolls inside the calendar) |
+| `card-detail-390.png` | Full-screen card modal at 390 wide |
+| `home-390.png` | Home at 390 wide |
+| `templates-390.png` | Templates gallery at 390 wide |
+| `empty-home-1440.png` | Empty workspace state |
+| `empty-board-1440.png` | Empty board state |
+| `search-empty-1440.png` | Search with no matches |
 | `workspace-home-collections-1440.png` | Workspace home grouped by collections |
 | `workspace-switcher-1440.png` | Workspace switcher menu in the header |
 | `workspace-settings-1440.png` | Workspace settings: name, description and default background |
 | `workspace-members-collections-1440.png` | Workspace members with roles, collections and View as |
 | `workspace-collections-viewas-1440.png` | Workspace collections and View as selector |
-| `home-1440.png` | Workspace home at 1440 wide |
-| `templates-1440.png` | Templates gallery with six ready boards |
-| `templates-390.png` | Templates gallery at 390 wide |
-| `home-390.png` | Home at 390 wide |
-| `empty-home-1440.png` | Empty workspace state |
-| `board-1440.png` | Board view at 1440 wide |
-| `board-badges-1440.png` | Board with priority, field, link, subtask, vote, watch, repeat and overtime badges |
-| `board-badges-390.png` | Board with pro badges at 390 wide |
-| `board-768.png` | Board at 768 wide |
-| `board-390.png` | Board at 390 wide (lists scroll sideways) |
-| `empty-board-1440.png` | Empty board state |
-| `filters-1440.png` | Active text and due-date filters with chips and Clear all |
-| `saved-filters-1440.png` | Saved filters panel with a saved filter on a board |
-| `board-info-1440.png` | Board header info with description and visibility |
 | `board-activity-1440.png` | Board activity panel from the board menu |
-| `board-wip-collapse-1440.png` | List WIP amber warning and collapsed list with count |
-| `board-settings-1440.png` | Board settings: details, labels, members, background |
-| `board-settings-permissions-fields-1440.png` | Board settings: visibility and per-board permissions |
-| `board-settings-templates-1440.png` | Card templates manager in board settings |
-| `custom-fields-manager-1440.png` | Custom field manager in board settings |
-| `list-view-1440.png` | List view table with title, list, labels, members, due date |
-| `list-bulk-1440.png` | List view with selected rows and bulk action bar |
-| `list-view-768.png` | List view at 768 wide |
-| `list-view-390.png` | Phone list view |
-| `calendar-view-1440.png` | Calendar month grid with cards on due dates |
-| `calendar-view-390.png` | Phone calendar view (scrolls inside the calendar) |
-| `card-detail-1440.png` | Card modal: title, labels, members, dates, description, checklists |
-| `card-detail-390.png` | Full-screen card modal at 390 wide |
-| `card-detail-activity-1440.png` | Card modal scrolled to comments and activity |
+| `board-info-1440.png` | Board header info with description and visibility |
 | `card-pro-1440.png` | Card detail: custom fields, subtasks, linked cards, repeat |
 | `card-pro-top-1440.png` | Card detail: priority, votes, watch and custom fields |
 | `card-pro-time-1440.png` | Card detail: time estimate, tracked time, running timer and overtime |
-| `card-pro-390.png` | Card detail extras at 390 wide |
-| `card-cover-attachments-1440.png` | Card detail with uploaded cover, image thumbnail, file attachment and activity |
-| `card-cover-front-1440.png` | Card front with image cover, attachment badge and labels |
-| `archive-1440.png` | Archive view with an archived list and restore or delete forever |
-| `inbox-digest-1440.png` | Inbox and digest panel across boards |
+| `board-badges-1440.png` | Board with priority, custom field chips, links, subtasks, votes, watch, repeat and overtime badges |
+| `board-settings-permissions-fields-1440.png` | Board settings: visibility and per-board permissions |
+| `custom-fields-manager-1440.png` | Custom field manager in board settings |
+| `board-settings-templates-1440.png` | Card templates manager in board settings |
+| `board-wip-collapse-1440.png` | List WIP amber warning and collapsed list with count |
+| `list-bulk-1440.png` | List view with selected rows and bulk action bar |
+| `saved-filters-1440.png` | Saved filters panel with a saved filter on a board |
 | `my-cards-1440.png` | My Cards grouped by due date with member and board filters |
 | `my-cards-390.png` | My Cards at 390 wide |
-| `command-palette-1440.png` | Command palette |
-| `settings-appearance-1440.png` | Workspace settings: theme, density, backup and restore |
-| `drag-card-1440.png` | Card drag state with overlay and highlighted target list |
-| `drag-list-1440.png` | List drag state with overlay |
-| `search-empty-1440.png` | Search with no matches |
+| `board-badges-390.png` | Board with pro badges at 390 wide |
+| `card-pro-390.png` | Card detail extras at 390 wide |
+| `automation-rules-1440.png` | Automation panel: rules, run counts and one-click templates |
+| `automation-builder-1440.png` | Rule builder with When / If / Then sentence steps |
+| `automation-run-log-1440.png` | Automation run log, newest first |
+| `dashboard-1440.png` | Board dashboard: stat cards, charts, breakdowns and recent activity |
+| `timeline-1440.png` | Timeline view with bars, Today marker, dependency arrows and undated cards |
+| `reports-1440.png` | Workspace reports with filters, weekly trend, workload and burndown |
+| `card-history-1440.png` | Card history with an older version open and Restore |
+| `workspace-activity-1440.png` | Workspace activity across all boards |
+| `dashboard-390.png` | Dashboard at 390 wide |
+| `timeline-390.png` | Timeline at 390 wide (the chart scrolls sideways) |
+| `automation-rules-390.png` | Automation panel at 390 wide |
+| `reports-390.png` | Reports at 390 wide |
+| `workspace-activity-390.png` | Workspace activity at 390 wide |
+
+Regenerate them with a server running:
+
+```bash
+npm run screenshots
+```
+
+Set `KANDO_URL` to capture from another URL, for example `KANDO_URL=http://127.0.0.1:4173 npm run screenshots`.
+
+## Using Kando
+
+### Boards and templates
+- **Workspace home**: create a board, start from one of six templates (**Kanban**, **Sprint**, **Weekly planner**, **Content calendar**, **Job hunt**, **Trip plan**), rename it inline, change its cover from 12 backgrounds (11 gradients plus a linen texture), star or unstar it, duplicate it, export it as CSV, archive it, or delete it with confirmation. Filter boards by All or Starred.
+- **Board**: add, rename, reorder, duplicate, archive, and delete lists. Add, rename, reorder, move, duplicate, archive, and delete cards. Drag cards inside a list or between lists, and drag lists to reorder them. Keyboard moves are in every card and list menu, and drag handles support keyboard drag with Space, arrow keys, and Space to drop.
+- **Board views**: switch between **Board**, **List** (table of all cards with title, list, labels, members, due date), **Calendar** (month grid placing cards on their due date), **Dashboard**, **Timeline**, and **Archive**. The chosen view is saved per board. Keys `5` and `6` open Dashboard and Timeline.
+- **Board settings**: edit the board title and description, manage labels (create, rename, recolour, delete; the 8 default labels are the starting set), manage members (name, colour, initials avatar), and pick the board background. Deleting a label removes it from every card on that board.
+
+### Cards
+- **Card detail**: edit the title, Markdown description, labels, members, start date, due date, due-done tick, multiple checklists, attachments, comments, cover, and activity.
+- **Markdown descriptions**: bold, italic, headings, bullet and numbered lists, links, inline code, and fenced code blocks. Rendered preview is shown by default with an Edit/Preview toggle. Raw HTML is escaped and only http, https, mailto, and relative links are allowed.
+- **Covers**: no cover, a colour or gradient strip, or an uploaded image. Cover settings live in card detail; the card front shows the strip or image.
+- **Attachments**: add files from the device (up to 10 MB each). Images show a thumbnail preview; other files show name, size, and a download link. Attachments can be deleted. Files are stored locally in IndexedDB as data URLs.
+- **Checklists**: add, rename, and delete several checklists per card; add, tick, rename, reorder, and delete items; copy items from another checklist on the board as a template. The card front shows total checklist progress.
+- **Members**: a local people list per board with name, colour, and initials avatar. Add members from board settings or card detail, assign one or more to a card, and see avatars on the card front.
+- **Due dates**: optional start date, optional due date, and a done tick. Badges show overdue in red, due soon (next 3 days) in amber, and done in green. The filter bar has a **Due this week** option.
+- **Comments**: edit and delete your own comments, and toggle six emoji reactions (👍 🎉 ❤️ 😄 🤔 👀) with counts.
+- **Activity**: every meaningful change is logged with author name and readable time, newest first, in card detail.
+- **Copy and move**: duplicate a card, list, or board; move a card to another board and list. Duplicates get fresh ids and keep labels, checklists, due dates, and descriptions.
+
+### Find, filter and capture
+- **Filters**: filter the current board by text, labels, members, and due date (overdue, due soon, due this week, no date). Active filters show as chips with one-click **Clear all**.
+- **Search**: the header search box filters cards by title and description. On the home page it searches every board; on a board it searches that board. Pick a result to jump to the card and highlight it.
+- **Quick capture**: press `Q` or use the header button to type a card title, pick a board and list, and land the card there.
+- **Inbox and digest**: the header inbox button lists cards assigned to the current user, overdue cards, and cards due in the next 3 days across all boards. Each item jumps to the card.
+- **Archive**: archive a card, a list (with its cards), or a board. The board Archive view and the workspace archive dialog show archived items with Restore and Delete forever (with confirmation). Archived items do not show on the board.
+
+### Editing, history and appearance
+- **Undo and redo**: every edit is undoable and redoable from the toolbar buttons, `Ctrl/Cmd+Z`, and `Ctrl/Cmd+Shift+Z` (or `Ctrl+Y`). The toolbar shows a short label of what will be undone or redone. Deleting, archiving, clearing, and similar actions also show a toast with Undo.
+- **Command palette**: `Ctrl/Cmd+K` opens a searchable menu for creating cards, lists, and boards, switching boards, switching views, opening settings, toggling theme and density, exporting, and more.
+- **Appearance**: Light, Dark, or System theme; comfortable or compact density; 12 board backgrounds including gradients and a linen texture. Choices persist per workspace.
+- **Cross-tab sync**: open tabs stay live through `BroadcastChannel` (`kando-sync`) and storage events. Newer data wins by `updatedAt`, so an older tab does not overwrite newer changes.
+- **Backup**: export the whole workspace as JSON, import it back with **Merge** or **Replace** (with confirmation), and export one board's cards as a CSV file that opens in a spreadsheet.
+
+### Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| `Ctrl/Cmd+K` | Open the command palette |
+| `?` | Open the shortcut sheet |
+| `Q` | Quick capture a card to any board and list |
+| `N` | New card in the focused list |
+| `L` | New list on the current board |
+| `/` | Focus the card search box |
+| `1` / `2` / `3` / `4` / `5` / `6` | Switch to Board / List / Calendar / Archive / Dashboard / Timeline view |
+| `Ctrl/Cmd+Z` | Undo |
+| `Ctrl/Cmd+Shift+Z` or `Ctrl+Y` | Redo |
+| `Esc` | Close a modal or menu, or cancel an edit |
+| `Enter` | Save a title, or open the focused card |
+| `Space` | Pick up or drop a card or list with the keyboard |
+
+Shortcuts do not fire while typing in a field or while a modal is open. Double-click a title, or focus it and press Enter, to edit; Enter saves and Escape cancels.
+
+### Local pro (stage 1)
+- **Workspaces**: switch workspaces from the header. Create, rename, duplicate, archive, and delete workspaces (delete asks for confirmation; if the workspace still has boards, the confirmation warns about them). Workspace settings hold the name, description, default board background, members, collections, and View as.
+- **Members and roles**: each workspace has local members with name, colour, initials avatar, optional local email label, and a role label (Admin, Member, Observer, Guest). You are Admin. Roles are local labels only. Every board stores a per-board permission list (`Board settings` → Permissions) that remembers each member's access level. Choose a member in **Settings → View as** (or Workspace settings) to preview their access: Observer and Guest see a read-only banner, and editing controls are hidden.
+- **Collections**: create named collections in workspace settings and move boards into them from the board actions menu. Home groups boards by collection with collapsible sections; toggle **All boards** / **By collection**.
+- **Board description and visibility**: board info in the header shows the description and a visibility label (Private, Workspace, Public link). Visibility is stored locally; the panel states that real sharing arrives with the team server.
+- **Board activity**: board-level events (created, renamed, lists and cards added, moved, archived, members, labels, permissions, fields) appear in **Board menu → Board activity**.
+- **Priority**: None, Low, Medium, High, or Urgent. Set it in card detail; a badge shows on the card front, in List view, and in filters.
+- **Custom fields**: per-board fields of type text, number, date, dropdown with options, or checkbox. Manage them in board settings, edit values in card detail, show values as chips on the card front, filter by them, and see them in List view. Delete with confirmation.
+- **Card templates**: **Save as template** from card detail or the card menu. **From template** appears in each list's add-card menu and in the add-card and quick-capture dialogs. Templates keep title, description, labels, priority, checklists, and custom field defaults. Manage and delete templates in board settings.
+- **Recurring cards**: repeat None, Daily, Weekdays, Weekly, or Monthly, with an optional end date. Ticking the due date done or moving the card to a list marked **Done list** creates the next copy with the next due date and reset checklist ticks. A repeat icon shows on the card.
+- **Card links**: link cards as Related, Blocking, or Blocked by using the `#` search picker in card detail. Linked cards appear in card detail. Blocked cards show a red badge on the front; cards that block others show a warning badge and ask for confirmation before they are moved.
+- **Subtasks**: add a subtask from card detail to create a real child card in the same board and link it. Tick a subtask to complete it (it moves to the Done list if the board has one, or is marked done). Parent cards show a progress bar on the front; card detail lists subtasks with progress.
+- **Voting and watching**: toggle a vote with a count and a watch toggle with an eye marker, in card detail and on the card front.
+- **Time tracking**: optional estimate in hours, Start/Stop timer, and manual add minutes. Card detail shows tracked time against the estimate, and the card front shows an amber overtime badge when tracked time passes the estimate.
+- **Bulk edit**: select cards with checkboxes in List view, or with **Select** mode or `Ctrl/Cmd+click` in Board view. The bulk bar moves, sets labels, assigns members, sets priority, archives, or deletes the selection, with undo.
+- **Search and saved filters**: search covers titles, descriptions, comments, and attachment names, and highlights matches. **Save this filter** on the board filter bar stores the current filters per board; apply or delete them from the **Saved filters** dropdown.
+- **List upgrades**: inline list description from the list menu, optional WIP limit with an amber warning when over, collapse/expand with the card count kept, and one-time sorting by due date, priority, title, or created order with a “sorted” state; manual drag still works.
+- **My Cards**: a workspace-level page listing cards assigned to the selected member (defaults to the View as member) across boards, grouped by Overdue, Today, Next 7 days, Later, and No date, with a board filter and clickable cards. Workspace home shows **Recently viewed boards**.
+
+### Keyboard shortcuts, undo and palette additions
+- Undo/redo covers every new edit in this stage, including workspace, collection, custom field, template, recurrence, link, subtask, vote/watch, timer, bulk edit, saved filter, list sort, and permission changes.
+- Shortcuts still do not fire while typing or while a modal is open.
+- The command palette adds commands for opening My Cards, opening workspace settings, creating a new workspace, opening the workspace archive, and starting a new board from a template.
+
+### Local pro (stage 2)
+- **Automation (per board)**: open **Board menu → Automation**, or use the command palette. The panel lists rules with name, enabled switch, trigger and condition summary, ordered actions, runs in the last 24 hours, and Edit, Duplicate and Delete buttons. The builder uses sentence steps: **When** a trigger happens, **If** any number of conditions match (all by default, or any), **Then** run one or more actions in order, with a plain-language rule preview. Triggers cover card created, moved to a list, moved out of a list, label added or removed, member assigned, priority changed, custom field changed, checklist completed, comment posted, due date set or changed, due date reached (overdue or within N days), and a scheduled time. Conditions cover labels, list, member, priority, due days, overdue, incomplete checklist, custom field value, and title text. Actions cover move to list, add or remove label, assign or unassign member, set priority, set due date in N days, add comment, add checklist with items, archive, duplicate, create a new card, watch, and vote. Six templates add a working rule with one click: **Moved to Done: archive after adding comment**, **Label Urgent: set priority Urgent**, **Assigned to someone: add comment**, **Due in 2 days: add label Due soon**, **Checklist complete: move to Review**, and **New card in Requests: assign member**. Rules import and export as JSON for the board, with validation before import. The run log shows time, rule name, card, trigger, actions taken and OK or Error, newest first, with Clear and a 24-hour run count. A clear note says no rules run while the app is closed. Manual edits and the rules they trigger save as one undo step; timed runs save without an undo step and leave activity entries by **Automation**.
+- **Dashboard view**: key `5` or the **Dashboard** tab. Stat cards show total cards, open, completed, overdue, due this week and completion percentage. Breakdowns show cards per list, per member (workload table), per priority donut, per label, custom field values and recent board activity. Charts use inline SVG and CSS, with accessible names and screen-reader tables or text summaries. Fits 1440, 768 and 390.
+- **Timeline view**: key `6` or the **Timeline** tab. Cards with a start or due date become horizontal bars grouped by list with list header rows. Switch **Month** and **Quarter** zoom, see a **Today** marker, a separate **No dates** list, and an **Outside this range** list. Cards with only a due date show a one-day marker. Blocking links between dated cards draw connector arrows and add a subtle dependency highlight. It is a read-only view over the same data; the chart scrolls sideways on phones.
+- **Workspace reports**: open from the header chart button or **Workspace menu → Workspace reports**. Covers the active workspace with completed and created cards per week (from activity logs), current overdue cards (each jumps to the card), workload and tracked time per member, time tracked and completion percentage per board, average cycle time (created to completed) and lead time (created to due) in days, and a 14-day burndown of open cards with a note that explains how it is computed. Filters cover 7, 30, 90 days or all time, plus one board or all boards. **Export CSV** downloads the current report tables. **Print / Save as PDF** uses print styles. Clear empty states show when there is not enough history.
+- **Card history**: card detail has a **History** section after comments. Each earlier title and description version shows its time and author. **View** opens the full saved title and description; **Restore** brings it back, saving the current text as a new version, and is undoable. Each card keeps at most its last 20 versions. Only title and description changes create versions.
+- **Workspace activity**: open from the header activity button or **Workspace menu → Workspace activity**. Lists recent events across every active board in the workspace: card created, moved, completed, archived, comments and automation runs. Filter by board and by member; click any card title to jump to that card on its board and open it.
+- **Undo, palette and shortcuts**: undo and redo cover all new manual edits, including rule create, edit, enable, duplicate, delete, template add, import and clear log. Shortcuts do not fire while typing or while a modal is open. The command palette adds **Open automation**, **Switch to Dashboard view**, **Switch to Timeline view**, **Open reports** and **Open workspace activity**. The shortcut sheet lists keys `5` and `6`.
 
 ## Data, privacy and limits
 
 - Everything is stored in IndexedDB database `kando-local` (object store `workspace`). Every change saves automatically, and writes are queued so an older save cannot overwrite a newer one.
-- Older data migrates automatically to state version 3. Existing boards, labels, members, covers, attachments and settings carry over; old backups import through the same migration.
-- Nothing is sent to a server. There are no analytics, accounts or network calls at runtime.
-- Roles, permissions, visibility labels and email labels are local labels today. Real sharing, accounts and a team server arrive in the team stage; until then **Public link** is only a label.
-- Recurring cards create the next copy only while Kando is open and a due date is ticked done or a card moves to a Done list. No background scheduler runs while the browser is closed.
-- Timers run while the card is open in a tab; tracked time is saved when the timer stops.
-- Custom fields belong to one board. Moving a card to another board keeps values only for fields with the same id.
-- Saved filters belong to one board. Search matches text in titles, descriptions, comments and attachment names; it does not search checklist text or custom field values.
-- Attachments and uploaded covers are stored as data URLs in IndexedDB. Each file is capped at 10 MB; total size is limited by the browser's storage quota.
-- Clearing site data removes your boards. Export a JSON backup first.
-- Single user per device today. Cross-tab sync works between tabs in the same browser profile.
-- Offline support and install apply to the production build after the first online load.
+- Saved workspaces from older versions migrate automatically to state version 4. Version 1 checklists become the first checklist, the 8 default labels and a local member list are added, appearance defaults are filled in, and activity is seeded. Version 2 data and any older boards are moved into a first workspace named **My workspace**, board members receive matching workspace roles (for example the first local member becomes Admin), boards are filed under **Product** when they fit or left uncategorised, and existing boards, labels, members, covers, attachments, and settings all carry over. Version 3 data keeps every board, card, comment, attachment and setting, and gains the new stage 3 fields: each board gets an empty automation rule list, run log, scheduled and fired markers, and each card gets an empty history list. Old backups import through the same migration.
+- Nothing is sent to a server. There are no analytics, accounts, or network calls at runtime.
+- Roles, permissions, visibility labels, and email labels are stored locally and are not enforced by a server. Real sharing, accounts, and a team server are planned for later stages; until then, **Public link** is only a local label.
+- Recurring cards create the next copy only while Kando is open and the due-done tick is checked or a card is moved into a Done list. No background scheduler runs when the browser is closed.
+- Timers run locally while the card is open in a tab; tracked time is saved when the timer stops. Timer accuracy depends on the browser timer while a tab is in the background.
+- Custom fields belong to one board. Moving a card to another board keeps only values for fields with the same id on the target board.
+- Saved filters are stored per board in local state and reset when the board is deleted. Search is case-insensitive text matching on titles, descriptions, comments, and attachment names; it does not search checklist text or custom field values.
+- My Cards shows cards assigned to the selected local member across boards in the active workspace. It is not a cross-workspace inbox.
+- Automation runs only while Kando is open. Due-reached and scheduled rules are checked when the app opens and every 3 minutes while it stays open. No rules run while the app is closed. Scheduled rules use local time and fire at or after the set time, once per day per rule. Due-reached rules fire once per card for each due date and mode.
+- Automation safety limits: the same rule runs at most once on the same card in one pass, at most 10 chained rule runs happen per card per event, and at most 100 rule runs happen in one pass. When a cap is reached, a cap error is added to the run log and further runs stop. A failing rule logs an error line, and other rules still run. The run log keeps the last 300 runs per board.
+- Automation rule import checks the JSON shape and checks that referenced lists, labels, members and custom fields exist on the target board. Rules with missing references are rejected with a message. Rule ids are kept for export/import.
+- Undo reverts a manual edit together with any rules that edit triggered. Timed automation runs and automation that fires while idle are saved without an undo step. Automation changes add card and board activity entries with author **Automation**.
+- Card history records title and description edits only and keeps at most the last 20 versions per card. History starts after the version 4 save; older versions are not rebuilt from past activity. Restoring a version saves the current text as a new version first, so the restore can be undone.
+- Dashboard, timeline, reports and workspace activity are read-only views over current workspace data. Timeline has no drag editing and only Month and Quarter zoom. Reports cover the active workspace only. Cycle time uses card creation to the latest completed activity; lead time uses creation date to due date for cards that have a due date. Burndown replays creation, completion, archive and reopen events from activity for the last 14 days, and counts only cards that still exist (deleted cards are not replayed). CSV export reflects the active filters and report sections. Print / Save as PDF uses the browser print stylesheet.
+- Workspace activity shows the latest 200 events for the active workspace and filters by board and member. Automation events appear when an automation run leaves card activity, and failed automation runs appear from board activity.
+- Attachments and uploaded covers are stored as data URLs in IndexedDB. Each file is capped at 10 MB; total workspace size is limited by the browser's storage quota.
+- Clearing site data for the app removes your boards. Export a JSON backup first if you want a copy.
+- Single user only. There is no login, sharing, or sync between devices; cross-tab sync works only between tabs in the same browser profile.
+- Offline support and install apply to the production build after the first online load. The dev server does not register the service worker.
 - Tested in Chromium. Other modern browsers should work but were not verified.
+
+## Roadmap
+
+| Stage | Status | Scope |
+| --- | --- | --- |
+| Stage 1 — Core workspace | Done | Boards, lists, cards, views, checklists, filters, backup, offline shell |
+| Stage 2 — Local pro, part 1 | Done | Workspaces, roles and View as, collections, custom fields, templates, recurrence, links, subtasks, votes and watch, time tracking, bulk edit, saved filters, My Cards |
+| Stage 3 — Local pro, part 2 | Done | Per-board automation, dashboard, timeline, workspace reports, card history, workspace activity |
+| Stage 4 — Team server | Next | Accounts, server sync between devices, real sharing links, server-enforced roles and collaboration |
+
+All features in stage 3 stay local in the browser. Stage 4 (team server) is next and is not started.
 
 ## Tech stack
 
 - React 19, TypeScript, Vite 8, Tailwind CSS 4
 - dnd-kit for drag and drop
 - `idb` for IndexedDB
-- Fraunces and Manrope variable fonts, bundled locally (no runtime font requests)
-- Vitest with fake-indexeddb for logic and storage tests
+- Fraunces and Manrope variable fonts, bundled with `@fontsource-variable` (no runtime font requests)
+- Vitest and fake-indexeddb for logic tests
 - Playwright for end-to-end tests and screenshots
 
 ## Project layout
@@ -271,9 +256,24 @@ src/
   components/             Home, board views, lists, cards, card modal, dialogs, header
   lib/
     boardState.ts         Pure immutable state functions
-    pro.ts                Local-pro mutations (workspaces, roles, fields, templates, bulk ops)
-    migration.ts          v1/v2 to v3 workspace migration and normalisation
+    boardState.test.ts    Core state logic tests
+    features.test.ts      Feature logic tests (filters, views, archive, undo, markdown, CSV, digest)
     storage.ts            IndexedDB wrapper, write queue and migration entry
+    storage.test.ts       Persistence tests
+    migration.ts          v1–v3 → v4 workspace migration and normalisation
+    pro.ts                Local-pro mutations (workspaces, roles, fields, templates, bulk ops, filters)
+    pro.test.ts           Local-pro logic tests
+    automation.ts         Automation engine, due and scheduled checks, rules, templates, import/export
+    automation.test.ts    Automation engine tests
+    dashboard.ts          Dashboard aggregation for stats, breakdowns and activity
+    dashboard.test.ts     Dashboard aggregation tests
+    timeline.ts           Timeline date scaling, bar placement and links
+    timeline.test.ts      Timeline tests
+    reports.ts            Reports trends, cycle/lead time, burndown and CSV
+    reports.test.ts       Reports tests
+    completion.ts         Shared completed-card rule (Done list or subtask fallback)
+    workspaceActivity.ts  Workspace-level activity feed and filters
+    stage2.test.ts        Card history, workspace activity and stage 2 undo/migration tests
     recurrence.ts         Recurrence next-date and end-date logic
     links.ts              Card links, blocking checks and cycle prevention
     customFields.ts       Custom field values, chips and filters
@@ -293,19 +293,25 @@ src/
     attachments.ts        File validation, size cap and data URL reader
     search.ts             Card search
     sampleData.ts         First-run sample workspace
-    backgrounds.ts        Board backgrounds and cover presets
+    backgrounds.ts        Board backgrounds and card cover presets
     labels.ts             Label palette and styles
     date.ts               Due-date and timestamp formatting
     offline.ts            Service worker registration and shell caching
   index.css               Theme tokens, dark mode, compact density, Markdown styles
-public/                   Service worker, manifest, icons, favicon
-e2e/                      Playwright flows (kando, features, pro)
-scripts/                  Screenshot capture and icon generation
+public/
+  sw.js                   Offline shell service worker
+  manifest.webmanifest    Installable app manifest
+  icons/                  App icons (192, 512, maskable 512)
+  favicon.svg             Kando mark
+e2e/
+  kando.spec.ts           Core Playwright flows
+  features.spec.ts        Feature, sync and responsive Playwright flows
+  pro.spec.ts             Local-pro Playwright flows
+  localPro2.spec.ts       Stage 2 automation, dashboard, timeline, reports, history and activity flows
+scripts/
+  capture-screenshots.mjs Screenshot capture script
+  generate-icons.mjs      App icon generator
 screenshots/              Captured app screenshots
 ```
 
-See [PRODUCT.md](PRODUCT.md) for design choices and detailed limits.
-
-## License
-
-Private project. All rights reserved.
+See [PRODUCT.md](PRODUCT.md) for features, design choices, and limits.

@@ -522,6 +522,135 @@ async function openBoard(page, boardId = 'board-product-launch') {
   await context.close();
 }
 
+// 18. Local pro stage 2: automation, dashboard, timeline, reports, card history and workspace activity.
+{
+  const { context, page } = await openPage({ width: 1440, height: 1000 });
+  await openBoard(page);
+  await page.getByRole('button', { name: 'Board menu' }).click();
+  await page.getByRole('menuitem', { name: 'Automation' }).click();
+  const panel = page
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('button', { name: 'Close automation' }) });
+  await panel.waitFor();
+  await settle(page, 450);
+  await shot(page, 'automation-rules-1440.png');
+
+  await panel.getByRole('button', { name: 'New rule' }).click();
+  await panel.getByRole('textbox', { name: 'Rule name' }).fill('Ready to ship: notify Mira');
+  await panel.getByRole('combobox', { name: 'Trigger', exact: true }).selectOption('card_moved_to_list');
+  await panel.getByRole('combobox', { name: 'Trigger list' }).selectOption({ label: 'Ready to ship' });
+  await panel.getByRole('button', { name: 'Add condition' }).click();
+  await panel.getByRole('combobox', { name: 'Condition 1 type' }).selectOption('has_label');
+  await panel.getByRole('combobox', { name: 'Condition 1 label' }).selectOption({ label: 'Rose' });
+  await panel
+    .locator('select[aria-label="Action 1 type"]')
+    .selectOption('add_comment');
+  await panel
+    .getByRole('textbox', { name: 'Action 1 comment' })
+    .fill('Ready for hand-off. Check the launch checklist before you start.');
+  await panel.getByRole('button', { name: 'Add action' }).click();
+  await panel.getByRole('combobox', { name: 'Action 2 type' }).selectOption('assign_member');
+  await panel.getByRole('combobox', { name: 'Action 2 member' }).selectOption({ label: 'Mira' });
+  await settle(page, 450);
+  await shot(page, 'automation-builder-1440.png');
+
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await panel.getByRole('tab', { name: /^Run log/ }).click();
+  await panel.getByRole('list', { name: 'Automation run log' }).waitFor();
+  await settle(page, 400);
+  await shot(page, 'automation-run-log-1440.png');
+  await context.close();
+}
+
+{
+  const { context, page } = await openPage({ width: 1440, height: 1000 });
+  await openBoard(page);
+  await page.getByRole('tab', { name: 'Dashboard', exact: true }).click();
+  await page.getByTestId('board-dashboard').waitFor();
+  await settle(page, 450);
+  await shot(page, 'dashboard-1440.png');
+  await context.close();
+}
+
+{
+  const { context, page } = await openPage({ width: 1440, height: 1000 });
+  await openBoard(page);
+  await page.getByRole('tab', { name: 'Timeline view' }).click();
+  await page.getByTestId('timeline-view').waitFor();
+  await page.getByRole('region', { name: 'Timeline chart, scroll horizontally' }).waitFor();
+  await settle(page, 450);
+  await shot(page, 'timeline-1440.png');
+  await context.close();
+}
+
+{
+  const { context, page } = await openPage({ width: 1440, height: 1000 });
+  await page.goto(`${BASE}/#/reports`, { waitUntil: 'networkidle' });
+  await page.getByRole('heading', { name: 'Reports', level: 1 }).waitFor();
+  await settle(page, 500);
+  await shot(page, 'reports-1440.png');
+  await context.close();
+}
+
+{
+  const { context, page } = await openPage({ width: 1440, height: 1000 });
+  await openBoard(page);
+  await page.getByRole('button', { name: 'Open card: Design the onboarding checklist' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Card: Design the onboarding checklist' });
+  await dialog.waitFor();
+  const history = dialog.getByRole('region', { name: 'History' });
+  await history.getByRole('button', { name: /^View version from / }).first().click();
+  await history.scrollIntoViewIfNeeded();
+  await settle(page, 450);
+  await shot(page, 'card-history-1440.png');
+  await context.close();
+}
+
+{
+  const { context, page } = await openPage({ width: 1440, height: 1000 });
+  await page.goto(`${BASE}/#/activity`, { waitUntil: 'networkidle' });
+  await page.getByRole('heading', { name: 'Activity', level: 1 }).waitFor();
+  await settle(page, 500);
+  await shot(page, 'workspace-activity-1440.png');
+  await context.close();
+}
+
+{
+  const { context, page } = await openPage({ width: 390, height: 844 }, { mobile: true, dpr: 2 });
+  await openBoard(page);
+  await page.getByRole('tab', { name: 'Dashboard', exact: true }).click();
+  await page.getByTestId('board-dashboard').waitFor();
+  await settle(page, 450);
+  await shot(page, 'dashboard-390.png');
+
+  await page.getByRole('tab', { name: 'Timeline view' }).click();
+  await page.getByTestId('timeline-view').waitFor();
+  await settle(page, 450);
+  await shot(page, 'timeline-390.png');
+
+  await page.getByRole('button', { name: 'Board menu' }).click();
+  await page.getByRole('menuitem', { name: 'Automation' }).click();
+  const panel = page
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('button', { name: 'Close automation' }) });
+  await panel.waitFor();
+  await settle(page, 450);
+  await shot(page, 'automation-rules-390.png');
+  await panel.getByRole('button', { name: 'Close automation' }).click();
+  await panel.waitFor({ state: 'hidden' });
+
+  await page.goto(`${BASE}/#/reports`, { waitUntil: 'networkidle' });
+  await page.getByRole('heading', { name: 'Reports', level: 1 }).waitFor();
+  await settle(page, 500);
+  await shot(page, 'reports-390.png');
+
+  await page.goto(`${BASE}/#/activity`, { waitUntil: 'networkidle' });
+  await page.getByRole('heading', { name: 'Activity', level: 1 }).waitFor();
+  await settle(page, 500);
+  await shot(page, 'workspace-activity-390.png');
+  await context.close();
+}
+
 await browser.close();
 
 if (errors.length > 0) {

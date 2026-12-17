@@ -488,3 +488,104 @@ html[data-theme="dark"] .kando-markdown pre {
     scroll-behavior: auto !important;
   }
 }
+
+/* Print / Save as PDF: keep only the clean report page. */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  html,
+  body,
+  #root,
+  #root > div {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    display: block !important;
+    background: #ffffff !important;
+  }
+
+  body {
+    color: #1c231f !important;
+  }
+
+  header,
+  .print-hide,
+  .no-print,
+  [data-print="hide"] {
+    display: none !important;
+  }
+
+  .kando-scroll,
+  main {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .report-page {
+    --color-canvas: #f6f4ee;
+    --color-paper: #ffffff;
+    --color-surface: #ffffff;
+    --color-ink: #1c231f;
+    --color-ink-soft: #3f4a44;
+    --color-muted: #5e6862;
+    --color-line: #d9d4c8;
+    --color-line-strong: #bdb6a8;
+    --color-ember: #b94120;
+    --color-ember-strong: #9f3519;
+    --color-ember-soft: #fbe8df;
+    --color-fern: #2f6b55;
+    --color-fern-soft: #e3f1ea;
+    --shadow-card: none;
+    --shadow-lift: none;
+    max-width: none !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #1c231f !important;
+    font-size: 10.5pt;
+  }
+
+  .report-page .report-section {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-shadow: none !important;
+    border-color: #d9d4c8 !important;
+    background: #ffffff !important;
+  }
+
+  .report-page .report-table-wrap {
+    overflow: visible !important;
+  }
+
+  .report-page table {
+    min-width: 0 !important;
+    width: 100% !important;
+    font-size: 9.5pt !important;
+  }
+
+  .report-page h1 {
+    font-size: 24pt !important;
+  }
+
+  .report-page h2 {
+    font-size: 14pt !important;
+  }
+
+  .report-page a {
+    color: inherit !important;
+    text-decoration: none !important;
+  }
+
+  .report-page .sr-only {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+  }
+}

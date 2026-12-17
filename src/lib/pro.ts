@@ -933,6 +933,7 @@ export function createCardFromTemplate(
       checklists,
       comments: [],
       attachments: [],
+      history: [],
       cover: null,
       activity: [
         {
@@ -1124,6 +1125,7 @@ export function addSubtask(
       checklists: [],
       comments: [],
       attachments: [],
+      history: [],
       cover: null,
       activity: [
         {

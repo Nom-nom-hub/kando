@@ -2,6 +2,7 @@ import type {
   ActivityEntry,
   BackgroundId,
   Board,
+  BoardAutomation,
   BoardList,
   BoardPermissions,
   Card,
@@ -9,6 +10,7 @@ import type {
   CardCover,
   CardLink,
   CardTemplate,
+  CardVersion,
   Checklist,
   ChecklistItem,
   CustomField,
@@ -47,6 +49,9 @@ interface SampleCardInput {
   votes?: string[];
   watchers?: string[];
   time?: TimeTracking;
+  completedDaysAgo?: number;
+  completedBy?: string;
+  history?: CardVersion[];
 }
 
 function hoursAgo(now: Date, hours: number): string {
@@ -105,6 +110,25 @@ function makeCard(now: Date, input: SampleCardInput, createdDaysAgo: number): Ca
       createdAt: hoursAgo(now, createdDaysAgo * 24 - 2),
     });
   }
+  if (input.completedDaysAgo !== undefined) {
+    activity.push({
+      id: `${input.id}-activity-completed`,
+      type: 'completed',
+      message: 'completed this card in “Done”',
+      author: input.completedBy ?? 'You',
+      createdAt: hoursAgo(now, input.completedDaysAgo * 24),
+    });
+  }
+  if ((input.comments ?? []).length > 0) {
+    const [, , hours] = (input.comments ?? [])[0];
+    activity.push({
+      id: `${input.id}-activity-comment`,
+      type: 'comment',
+      message: 'commented',
+      author: (input.comments ?? [])[0][0],
+      createdAt: hoursAgo(now, hours),
+    });
+  }
   return {
     id: input.id,
     title: input.title,
@@ -128,6 +152,7 @@ function makeCard(now: Date, input: SampleCardInput, createdDaysAgo: number): Ca
     attachments: [],
     cover: input.cover ?? null,
     activity,
+    history: input.history ?? [],
     archived: false,
     archivedAt: null,
     createdAt,
@@ -171,6 +196,7 @@ function makeBoard(
     customFields?: CustomField[];
     cardTemplates?: CardTemplate[];
     savedFilters?: SavedFilter[];
+    automation?: BoardAutomation;
     lists: BoardList[];
     createdDaysAgo: number;
     updatedHoursAgo: number;
@@ -192,6 +218,7 @@ function makeBoard(
     customFields: input.customFields ?? [],
     cardTemplates: input.cardTemplates ?? [],
     savedFilters: input.savedFilters ?? [],
+    automation: input.automation ?? { rules: [], log: [], scheduled: {}, fired: {} },
     activity: [
       {
         id: `${input.id}-board-activity-1`,
@@ -251,6 +278,161 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
     createdAt: daysAgo(now, 3),
   };
 
+  const launchAutomation: BoardAutomation = {
+    rules: [
+      {
+        id: 'rule-sample-urgent',
+        name: 'Label Rose: set priority High',
+        enabled: true,
+        trigger: { type: 'label_added', labelId: 'rose' },
+        conditions: [{ id: 'cond-sample-urgent', type: 'priority_is', priority: 'low' }],
+        match: 'all',
+        actions: [{ id: 'action-sample-urgent', type: 'set_priority', priority: 'high' }],
+        createdAt: daysAgo(now, 12),
+        updatedAt: daysAgo(now, 12),
+      },
+      {
+        id: 'rule-sample-due-soon',
+        name: 'Due in 2 days: add label Amber',
+        enabled: true,
+        trigger: { type: 'due_reached', mode: 'within', days: 2 },
+        conditions: [{ id: 'cond-sample-due', type: 'not_has_label', labelId: 'amber' }],
+        match: 'all',
+        actions: [{ id: 'action-sample-due', type: 'add_label', labelId: 'amber' }],
+        createdAt: daysAgo(now, 9),
+        updatedAt: daysAgo(now, 9),
+      },
+      {
+        id: 'rule-sample-ready-comment',
+        name: 'Moved to Ready to ship: add comment',
+        enabled: true,
+        trigger: { type: 'card_moved_to_list', listId: 'list-launch-ready' },
+        conditions: [],
+        match: 'all',
+        actions: [
+          {
+            id: 'action-sample-ready-comment',
+            type: 'add_comment',
+            text: 'Ready to ship — check the launch checklist before hand-off.',
+          },
+        ],
+        createdAt: daysAgo(now, 14),
+        updatedAt: daysAgo(now, 14),
+      },
+      {
+        id: 'rule-sample-scheduled',
+        name: 'Daily review reminder',
+        enabled: false,
+        trigger: { type: 'scheduled', time: '09:00' },
+        conditions: [{ id: 'cond-sample-reminder', type: 'has_incomplete_checklist' }],
+        match: 'all',
+        actions: [
+          {
+            id: 'action-sample-reminder',
+            type: 'add_comment',
+            text: 'Daily check: is this card still on track?',
+          },
+        ],
+        createdAt: daysAgo(now, 7),
+        updatedAt: daysAgo(now, 7),
+      },
+    ],
+    log: [
+      {
+        id: 'run-sample-1',
+        at: hoursAgo(now, 3),
+        ruleId: 'rule-sample-due-soon',
+        ruleName: 'Due in 2 days: add label Amber',
+        cardId: 'card-beta-roundup',
+        cardTitle: 'Beta feedback round-up',
+        trigger: 'the due date is within 2 days',
+        actions: ['Added label “Amber”'],
+        status: 'ok',
+      },
+      {
+        id: 'run-sample-2',
+        at: hoursAgo(now, 28),
+        ruleId: 'rule-sample-urgent',
+        ruleName: 'Label Rose: set priority High',
+        cardId: 'card-beta-roundup',
+        cardTitle: 'Beta feedback round-up',
+        trigger: 'label “Rose” is added',
+        actions: ['Set priority to High'],
+        status: 'ok',
+      },
+      {
+        id: 'run-sample-3',
+        at: daysAgo(now, 5),
+        ruleId: 'rule-sample-ready-comment',
+        ruleName: 'Moved to Ready to ship: add comment',
+        cardId: 'card-beta-roundup',
+        cardTitle: 'Beta feedback round-up',
+        trigger: 'a card moves to “Ready to ship”',
+        actions: ['Added a comment'],
+        status: 'ok',
+      },
+    ],
+    scheduled: {},
+    fired: {},
+  };
+  const launchDoneCards = [
+    makeCard(
+      now,
+      {
+        id: 'card-launch-retro',
+        title: 'Run launch retro',
+        description: 'Gather the team for 45 minutes. Collect what worked, what slowed us down, and one change for next time.',
+        labels: ['fern'],
+        members: ['member-mira'],
+        dueOffset: null,
+        priority: 'medium',
+        completedDaysAgo: 9,
+        completedBy: 'Mira',
+        steps: [
+          ['Book the retro room', true],
+          ['Collect notes from each owner', true],
+          ['Share three follow-ups', true],
+        ],
+        comments: [['Mira', 'Notes are in the shared doc. The calm launch checklist was the favourite.', 9 * 24]],
+      },
+      32,
+    ),
+    makeCard(
+      now,
+      {
+        id: 'card-launch-guide',
+        title: 'Publish getting-started guide',
+        description: 'A short guide with three example boards and the first five shortcuts.',
+        labels: ['sky'],
+        members: ['member-mira'],
+        dueOffset: null,
+        priority: 'medium',
+        completedDaysAgo: 4,
+        completedBy: 'Mira',
+        steps: [['Write the outline', true], ['Add screenshots', true]],
+        comments: [],
+      },
+      21,
+    ),
+    makeCard(
+      now,
+      {
+        id: 'card-launch-pricing-proof',
+        title: 'Proof the pricing calculator',
+        description: 'Check monthly and yearly totals with Mira and Sam before the page goes live.',
+        labels: ['amber'],
+        members: ['member-riley'],
+        dueOffset: null,
+        priority: 'low',
+        completedDaysAgo: 2,
+        completedBy: 'Riley',
+        steps: [['Test monthly totals', true], ['Test yearly totals', true]],
+        comments: [],
+      },
+      16,
+    ),
+  ];
+
   const launch = makeBoard(now, {
     id: 'board-product-launch',
     workspaceId,
@@ -267,6 +449,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
     customFields: launchFields,
     cardTemplates: [launchTemplate],
     savedFilters: [launchSavedFilter],
+    automation: launchAutomation,
     createdDaysAgo: 18,
     updatedHoursAgo: 2,
     lists: [
@@ -472,8 +655,32 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
           9,
         ),
       ]),
+      makeList('list-launch-done', 'Done', launchDoneCards, { isDoneList: true }),
     ],
   });
+
+  const onboardingCard = launch.lists
+    .flatMap((list) => list.cards)
+    .find((card) => card.id === 'card-onboarding-checklist');
+  if (onboardingCard) {
+    onboardingCard.history = [
+      {
+        id: 'version-onboarding-1',
+        title: 'Write an onboarding checklist',
+        description: 'A simple list of first steps for new workspace owners.',
+        savedAt: daysAgo(now, 6),
+        author: 'You',
+      },
+      {
+        id: 'version-onboarding-2',
+        title: 'Draft the onboarding checklist',
+        description:
+          'A first-week path for new workspace owners: invite the team, create a board, and set a due date.',
+        savedAt: daysAgo(now, 3),
+        author: 'Mira',
+      },
+    ];
+  }
 
   const studio = makeBoard(now, {
     id: 'board-studio-ops',
@@ -564,8 +771,10 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
               ['Share the new template', true],
             ],
             comments: [['You', 'Template is in the shared drive and linked from the studio wiki.', 48]],
+            completedDaysAgo: 15,
+            completedBy: 'You',
           },
-          16,
+          20,
         ),
       ], { isDoneList: true }),
     ],
@@ -650,10 +859,12 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
               ['Write a short summary', true],
             ],
             comments: [['You', 'Worth revisiting the chapter on seeds every few months.', 110]],
+            completedDaysAgo: 11,
+            completedBy: 'You',
           },
           45,
         ),
-      ]),
+      ], { isDoneList: true }),
     ],
   });
 
@@ -675,7 +886,7 @@ export function createSampleWorkspace(now: Date = new Date()): KandoState {
   };
 
   return {
-    version: 3,
+    version: 4,
     workspaces: [workspace],
     activeWorkspaceId: workspaceId,
     recentBoardIds: [],

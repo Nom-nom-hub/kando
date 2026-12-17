@@ -44,7 +44,7 @@ const NOW = new Date(2026, 11, 17, 10, 0, 0);
 function emptyState(): KandoState {
   const nowIso = NOW.toISOString();
   return {
-    version: 3,
+    version: 4,
     workspaces: [
       {
         id: 'workspace-default',
@@ -465,15 +465,15 @@ describe('search and dates', () => {
 describe('sample workspace', () => {
   it('ships a friendly, valid first-run workspace with varied content', () => {
     const state = createSampleWorkspace(NOW);
-    expect(state.version).toBe(3);
+    expect(state.version).toBe(4);
     expect(state.boards.length).toBeGreaterThanOrEqual(3);
     expect(state.boards.some((board) => board.starred)).toBe(true);
     expect(state.settings.displayName).toBe('You');
     expect(state.settings.appearance).toEqual({ theme: 'light', density: 'comfortable' });
 
     const launch = state.boards.find((board) => board.id === 'board-product-launch')!;
-    expect(launch.lists).toHaveLength(3);
-    expect(getBoardCardCount(launch)).toBe(9);
+    expect(launch.lists).toHaveLength(4);
+    expect(getBoardCardCount(launch)).toBe(12);
     expect(launch.labels).toHaveLength(8);
     expect(launch.members.length).toBeGreaterThan(0);
 

@@ -14,7 +14,7 @@ export type BackgroundId =
 
 export type LabelId = string;
 
-export type BoardViewMode = 'board' | 'list' | 'calendar' | 'archive';
+export type BoardViewMode = 'board' | 'list' | 'calendar' | 'dashboard' | 'timeline' | 'archive';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -180,6 +180,134 @@ export interface TimeTracking {
   timerStartedAt: string | null;
 }
 
+export interface CardVersion {
+  id: string;
+  title: string;
+  description: string;
+  savedAt: string;
+  author: string;
+}
+
+export type AutomationTriggerType =
+  | 'card_created'
+  | 'card_moved_to_list'
+  | 'card_moved_out_of_list'
+  | 'label_added'
+  | 'label_removed'
+  | 'member_assigned'
+  | 'priority_changed'
+  | 'custom_field_changed'
+  | 'checklist_completed'
+  | 'comment_posted'
+  | 'due_date_changed'
+  | 'due_reached'
+  | 'scheduled';
+
+export type AutomationConditionType =
+  | 'has_label'
+  | 'not_has_label'
+  | 'in_list'
+  | 'assigned_to'
+  | 'priority_is'
+  | 'due_within'
+  | 'is_overdue'
+  | 'has_incomplete_checklist'
+  | 'field_equals'
+  | 'title_contains';
+
+export type AutomationActionType =
+  | 'move_to_list'
+  | 'add_label'
+  | 'remove_label'
+  | 'assign_member'
+  | 'unassign_member'
+  | 'set_priority'
+  | 'set_due_days'
+  | 'add_comment'
+  | 'add_checklist'
+  | 'archive_card'
+  | 'duplicate_card'
+  | 'create_card'
+  | 'watch_card'
+  | 'vote_card';
+
+export interface AutomationTrigger {
+  type: AutomationTriggerType;
+  listId?: string | null;
+  mode?: 'overdue' | 'within';
+  days?: number;
+  /** Local time in HH:MM for scheduled rules. */
+  time?: string;
+  labelId?: string | null;
+  memberId?: string | null;
+  priority?: Priority;
+  fieldId?: string | null;
+}
+
+export interface AutomationCondition {
+  id: string;
+  type: AutomationConditionType;
+  labelId?: string | null;
+  listId?: string | null;
+  memberId?: string | null;
+  priority?: Priority;
+  days?: number;
+  fieldId?: string | null;
+  value?: string;
+  text?: string;
+}
+
+export interface AutomationAction {
+  id: string;
+  type: AutomationActionType;
+  listId?: string | null;
+  labelId?: string | null;
+  labelName?: string;
+  labelColor?: string;
+  memberId?: string | null;
+  priority?: Priority;
+  days?: number;
+  text?: string;
+  checklistTitle?: string;
+  items?: string[];
+  title?: string;
+}
+
+export interface AutomationRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  trigger: AutomationTrigger;
+  conditions: AutomationCondition[];
+  /** Match all conditions (default) or any one of them. */
+  match: 'all' | 'any';
+  actions: AutomationAction[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AutomationRun {
+  id: string;
+  at: string;
+  ruleId: string;
+  ruleName: string;
+  cardId: string | null;
+  cardTitle: string;
+  trigger: string;
+  actions: string[];
+  status: 'ok' | 'error';
+  message?: string;
+}
+
+export interface BoardAutomation {
+  rules: AutomationRule[];
+  log: AutomationRun[];
+  /** Rule id -> local date (YYYY-MM-DD) of the last scheduled run. */
+  scheduled: Record<string, string>;
+  /** `ruleId:cardId` -> event key of the last due-date run. */
+  fired: Record<string, string>;
+}
+
 export interface Card {
   id: string;
   title: string;
@@ -210,6 +338,8 @@ export interface Card {
   attachments: Attachment[];
   cover: CardCover | null;
   activity: ActivityEntry[];
+  /** Older versions of the title and description, newest last. */
+  history: CardVersion[];
   archived: boolean;
   archivedAt: string | null;
   createdAt: string;
@@ -246,6 +376,7 @@ export interface Board {
   customFields: CustomField[];
   cardTemplates: CardTemplate[];
   savedFilters: SavedFilter[];
+  automation: BoardAutomation;
   activity: ActivityEntry[];
   lists: BoardList[];
   view: BoardViewMode;
@@ -268,7 +399,7 @@ export interface Settings {
 }
 
 export interface KandoState {
-  version: 3;
+  version: 4;
   workspaces: Workspace[];
   activeWorkspaceId: string;
   recentBoardIds: string[];

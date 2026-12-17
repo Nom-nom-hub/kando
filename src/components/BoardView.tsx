@@ -25,12 +25,15 @@ import {
   CheckSquare,
   Columns3,
   Eye,
+  GanttChart,
   Info,
+  LayoutDashboard,
   List as ListIcon,
   MoreHorizontal,
   Plus,
   Settings2,
   X,
+  Zap,
 } from 'lucide-react';
 import type { Board, BoardFilters, BoardList, BoardViewMode, Card, KandoState } from '../types';
 import { getBackground } from '../lib/backgrounds';
@@ -77,10 +80,13 @@ import {
 } from '../lib/pro';
 import { getArchivedCards, getArchivedLists } from '../lib/views';
 import { ActionMenu, type MenuAction } from './ActionMenu';
+import { AutomationPanel } from './AutomationPanel';
 import { BoardArchiveView } from './BoardArchiveView';
 import { BoardArt, EmptyBoardIllustration } from './Brand';
 import { BoardCalendarView } from './BoardCalendarView';
+import { BoardDashboardView } from './BoardDashboardView';
 import { BoardListView } from './BoardListView';
+import { BoardTimelineView } from './BoardTimelineView';
 import { CardModal } from './CardModal';
 import { CardOverlayPreview } from './CardItem';
 import { FilterBar } from './FilterBar';
@@ -108,15 +114,25 @@ interface BoardViewProps {
   onFocusList: (listId: string) => void;
   openCardRequest: { cardId: string; nonce: number } | null;
   onOpenCardRequestConsumed: () => void;
+  automationRequest: { nonce: number } | null;
+  onAutomationRequestConsumed: () => void;
   readOnly: boolean;
   readOnlyName: string | null;
   viewerKey: string;
 }
 
-const VIEW_TABS: Array<{ id: BoardViewMode; label: string; icon: typeof Columns3 }> = [
+const VIEW_TABS: Array<{
+  id: BoardViewMode;
+  label: string;
+  icon: typeof Columns3;
+  ariaLabel?: string;
+}> = [
   { id: 'board', label: 'Board', icon: Columns3 },
   { id: 'list', label: 'List', icon: ListIcon },
   { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+  // Avoid the words "board view" so accessible-name lookups stay unique.
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, ariaLabel: 'Dashboard' },
+  { id: 'timeline', label: 'Timeline', icon: GanttChart },
   { id: 'archive', label: 'Archive', icon: Archive },
 ];
 
@@ -392,6 +408,8 @@ export function BoardView({
   onFocusList,
   openCardRequest,
   onOpenCardRequestConsumed,
+  automationRequest,
+  onAutomationRequestConsumed,
   readOnly,
   readOnlyName,
   viewerKey,
@@ -404,6 +422,7 @@ export function BoardView({
   const [selectMode, setSelectMode] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [automationOpen, setAutomationOpen] = useState(false);
   const [pendingMoveWarning, setPendingMoveWarning] = useState<{
     title: string;
     targets: string[];
@@ -490,6 +509,13 @@ export function BoardView({
     setOpenCardId(openCardRequest.cardId);
     onOpenCardRequestConsumed();
   }, [openCardRequest, onOpenCardRequestConsumed]);
+
+  // Open the Automation panel from the command palette.
+  useEffect(() => {
+    if (!automationRequest) return;
+    setAutomationOpen(true);
+    onAutomationRequestConsumed();
+  }, [automationRequest, onAutomationRequestConsumed]);
 
   // One-shot composer requests are consumed after children have seen them, so
   // remounting the board canvas later does not reopen an old composer.
@@ -817,6 +843,11 @@ export function BoardView({
       icon: <Info size={15} />,
       onSelect: () => setInfoOpen(true),
     },
+    {
+      label: 'Automation',
+      icon: <Zap size={15} />,
+      onSelect: () => setAutomationOpen(true),
+    },
     ...(readOnly
       ? []
       : [
@@ -1036,7 +1067,7 @@ export function BoardView({
           <div
             role="tablist"
             aria-label="Board views"
-            className="flex items-center gap-0.5 rounded-full border border-ink/[0.06] bg-surface/90 p-1 shadow-card backdrop-blur-md"
+            className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full border border-ink/[0.06] bg-surface/90 p-1 shadow-card backdrop-blur-md"
           >
             {VIEW_TABS.map((tab) => {
               const selected = board.view === tab.id;
@@ -1047,7 +1078,7 @@ export function BoardView({
                   type="button"
                   role="tab"
                   aria-selected={selected}
-                  aria-label={`${tab.label} view`}
+                  aria-label={tab.ariaLabel ?? `${tab.label} view`}
                   onClick={() =>
                     onChange(
                       (state) => setBoardView(state, board.id, tab.id),
@@ -1217,6 +1248,18 @@ export function BoardView({
             </div>
           ) : null}
 
+          {board.view === 'dashboard' ? (
+            <div className="kando-scroll h-full overflow-y-auto px-4 py-5 sm:px-6">
+              <BoardDashboardView board={board} filters={filters} now={now} onOpenCard={handleOpenCard} />
+            </div>
+          ) : null}
+
+          {board.view === 'timeline' ? (
+            <div className="kando-scroll h-full overflow-y-auto px-4 py-5 sm:px-6">
+              <BoardTimelineView board={board} filters={filters} now={now} onOpenCard={handleOpenCard} />
+            </div>
+          ) : null}
+
           {board.view === 'archive' ? (
             <div className="kando-scroll h-full overflow-y-auto px-4 py-5 sm:px-6">
               <BoardArchiveView
@@ -1354,6 +1397,16 @@ export function BoardView({
 
       {activityOpen ? (
         <BoardActivityDialog board={board} now={now} onClose={() => setActivityOpen(false)} />
+      ) : null}
+
+      {automationOpen ? (
+        <AutomationPanel
+          board={board}
+          now={now}
+          readOnly={readOnly}
+          onClose={() => setAutomationOpen(false)}
+          onChange={onChange}
+        />
       ) : null}
 
       {pendingMoveWarning ? (

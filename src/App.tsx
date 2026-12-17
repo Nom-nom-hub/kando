@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   Archive,
   Columns3,
   Download,
+  FileBarChart,
   FolderKanban,
+  GanttChart,
   Home,
   Inbox,
   Keyboard,
+  LayoutDashboard,
   LayoutGrid,
   LayoutTemplate,
   ListPlus,
@@ -17,6 +21,7 @@ import {
   SlidersHorizontal,
   TriangleAlert,
   Undo2,
+  Zap,
 } from 'lucide-react';
 import type {
   BackgroundId,
@@ -28,6 +33,7 @@ import type {
   KandoState,
   ThemeMode,
 } from './types';
+import { runAfterManualChange, runTimedAutomation } from './lib/automation';
 import { BACKGROUNDS } from './lib/backgrounds';
 import {
   addBoard,
@@ -102,19 +108,25 @@ import { ConfirmDialog } from './components/Modal';
 import { MoveCardDialog } from './components/MoveCardDialog';
 import { MyCardsView } from './components/MyCardsView';
 import { QuickCaptureDialog } from './components/QuickCaptureDialog';
+import { ReportsView } from './components/ReportsView';
 import { SettingsDialog } from './components/SettingsDialog';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { TemplatesDialog } from './components/TemplatesDialog';
 import { Toast, type ToastData } from './components/Toast';
+import { WorkspaceActivityView } from './components/WorkspaceActivityView';
 import { WorkspaceDialog } from './components/WorkspaceDialog';
 
 type Route =
   | { name: 'home' }
   | { name: 'board'; boardId: string }
-  | { name: 'my-cards' };
+  | { name: 'my-cards' }
+  | { name: 'reports' }
+  | { name: 'activity' };
 
 function parseHash(hash: string): Route {
   if (/^#\/my-cards\/?$/.test(hash)) return { name: 'my-cards' };
+  if (/^#\/reports\/?$/.test(hash)) return { name: 'reports' };
+  if (/^#\/activity\/?$/.test(hash)) return { name: 'activity' };
   const match = /^#\/board\/([^/?#]+)/.exec(hash);
   if (match) {
     try {
@@ -168,8 +180,19 @@ const VIEW_NAMES: Record<BoardViewMode, string> = {
   board: 'Board',
   list: 'List',
   calendar: 'Calendar',
+  dashboard: 'Dashboard',
+  timeline: 'Timeline',
   archive: 'Archive',
 };
+
+const VIEW_SHORTCUTS: Array<{ mode: BoardViewMode; key: string }> = [
+  { mode: 'board', key: '1' },
+  { mode: 'list', key: '2' },
+  { mode: 'calendar', key: '3' },
+  { mode: 'archive', key: '4' },
+  { mode: 'dashboard', key: '5' },
+  { mode: 'timeline', key: '6' },
+];
 
 export default function App() {
   const [workspace, setWorkspace] = useState<KandoState | null>(null);
@@ -206,6 +229,8 @@ export default function App() {
   const focusCounterRef = useRef(0);
   const [openCardRequest, setOpenCardRequest] = useState<{ cardId: string; nonce: number } | null>(null);
   const openCardCounterRef = useRef(0);
+  const [automationRequest, setAutomationRequest] = useState<{ nonce: number } | null>(null);
+  const automationCounterRef = useRef(0);
   const [focusedListId, setFocusedListId] = useState<string | null>(null);
   const [composerRequest, setComposerRequest] = useState<{ listId: string; nonce: number } | null>(null);
   const composerCounterRef = useRef(0);
@@ -239,6 +264,22 @@ export default function App() {
     }
   }, []);
 
+  const navigateReports = useCallback(() => {
+    setFocusRequest(null);
+    setRoute({ name: 'reports' });
+    if (window.location.hash !== '#/reports') {
+      window.location.hash = '/reports';
+    }
+  }, []);
+
+  const navigateActivity = useCallback(() => {
+    setFocusRequest(null);
+    setRoute({ name: 'activity' });
+    if (window.location.hash !== '#/activity') {
+      window.location.hash = '/activity';
+    }
+  }, []);
+
   const goHome = useCallback(() => {
     setFocusRequest(null);
     navigateHome();
@@ -262,6 +303,8 @@ export default function App() {
       }
       if (!loaded) loaded = createSampleWorkspace();
       if (cancelled) return;
+      // Timed rules (due-reached and scheduled) are checked when Kando opens.
+      loaded = runTimedAutomation(loaded, new Date()).state;
       workspaceRef.current = loaded;
       setWorkspace(loaded);
     })();
@@ -358,7 +401,11 @@ export default function App() {
       ? `${currentBoard.title} · Kando`
       : route.name === 'my-cards'
         ? 'My cards · Kando'
-        : 'Kando — Make room for the work that matters';
+        : route.name === 'reports'
+          ? 'Reports · Kando'
+          : route.name === 'activity'
+            ? 'Activity · Kando'
+            : 'Kando — Make room for the work that matters';
   }, [currentBoard, route.name]);
 
   // Remember recently viewed boards without adding an undo step.
@@ -448,8 +495,11 @@ export default function App() {
     (updater: (state: KandoState) => KandoState, label?: string) => {
       const current = workspaceRef.current;
       if (!current) return;
-      const next = updater(current);
-      if (next === current) return;
+      const manualNext = updater(current);
+      if (manualNext === current) return;
+      // Manual edits are diffed into automation events. Automation results are
+      // part of the same undo step and leave their own activity and run log.
+      const next = runAfterManualChange(current, manualNext, new Date());
       const actionLabel = label ?? 'Edit';
       const nextHistory = recordHistory(historyRef.current, current, actionLabel);
       historyRef.current = nextHistory;
@@ -463,6 +513,30 @@ export default function App() {
     },
     [showToast, undo],
   );
+
+  // Due-date and scheduled rules are checked every few minutes while Kando is
+  // open. These automatic runs are logged and are not added to undo history.
+  useEffect(() => {
+    const runTimed = () => {
+      const current = workspaceRef.current;
+      if (!current) return;
+      const result = runTimedAutomation(current, new Date());
+      if (result.state === current) return;
+      workspaceRef.current = result.state;
+      setWorkspace(result.state);
+      syncRef.current?.broadcast(result.state);
+      if (result.runs.length > 0) {
+        const failed = result.runs.filter((run) => run.status === 'error').length;
+        showToast(
+          `Automation ran ${result.runs.length} rule${result.runs.length === 1 ? '' : 's'}${failed > 0 ? ` (${failed} failed)` : ''}.`,
+          undefined,
+          4500,
+        );
+      }
+    };
+    const timer = window.setInterval(runTimed, 180_000);
+    return () => window.clearInterval(timer);
+  }, [showToast]);
 
   const handleCreateBoard = (input: NewBoardInput) => {
     const newBoardId = makeId('board');
@@ -753,14 +827,14 @@ export default function App() {
         event.preventDefault();
         searchFocusRef.current?.focus();
         searchFocusRef.current?.select();
-      } else if (event.key === '1' || event.key === '2' || event.key === '3' || event.key === '4') {
+      } else {
+        const shortcut = VIEW_SHORTCUTS.find((item) => item.key === event.key);
+        if (!shortcut) return;
         if (!currentBoard) return;
         event.preventDefault();
-        const modes: BoardViewMode[] = ['board', 'list', 'calendar', 'archive'];
-        const mode = modes[Number(event.key) - 1];
         commit(
-          (state) => setBoardView(state, currentBoard.id, mode),
-          `Switch to ${VIEW_NAMES[mode]} view`,
+          (state) => setBoardView(state, currentBoard.id, shortcut.mode),
+          `Switch to ${VIEW_NAMES[shortcut.mode]} view`,
         );
       }
     };
@@ -823,6 +897,37 @@ export default function App() {
   const nextTheme: ThemeMode = resolvedTheme === 'dark' ? 'light' : 'dark';
   const nextDensity: Density = density === 'compact' ? 'comfortable' : 'compact';
 
+  const findTargetBoard = (): Board | null =>
+    currentBoard ??
+    workspace.boards.find(
+      (board) => !board.archived && board.workspaceId === activeWorkspace?.id,
+    ) ??
+    null;
+
+  const openViewForBoard = (mode: BoardViewMode) => {
+    const target = findTargetBoard();
+    if (!target) {
+      showToast('Create a board first to open this view.', undefined, 3500);
+      return;
+    }
+    commit(
+      (state) => setBoardView(state, target.id, mode),
+      `Switch to ${VIEW_NAMES[mode]} view`,
+    );
+    if (!currentBoard || currentBoard.id !== target.id) navigateBoard(target.id);
+  };
+
+  const openAutomationPanel = () => {
+    const target = findTargetBoard();
+    if (!target) {
+      showToast('Create a board first to use automation.', undefined, 3500);
+      return;
+    }
+    if (!currentBoard || currentBoard.id !== target.id) navigateBoard(target.id);
+    automationCounterRef.current += 1;
+    setAutomationRequest({ nonce: automationCounterRef.current });
+  };
+
   const commandActions: CommandAction[] = [];
   if (currentBoard) {
     commandActions.push(
@@ -851,18 +956,21 @@ export default function App() {
         run: () => setBoardSettingsBoardId(currentBoard.id),
       },
     );
-    (['board', 'list', 'calendar', 'archive'] as BoardViewMode[]).forEach((mode, index) => {
+    VIEW_SHORTCUTS.forEach(({ mode, key }) => {
       commandActions.push({
         id: `view-${mode}`,
         label: `Switch to ${VIEW_NAMES[mode]} view`,
-        hint: String(index + 1),
-        keywords: 'view board list calendar archive',
-        icon: <Columns3 size={15} />,
-        run: () =>
-          commit(
-            (state) => setBoardView(state, currentBoard.id, mode),
-            `Switch to ${VIEW_NAMES[mode]} view`,
+        hint: key,
+        keywords: 'view board list calendar archive dashboard timeline gantt stats charts',
+        icon:
+          mode === 'dashboard' ? (
+            <LayoutDashboard size={15} />
+          ) : mode === 'timeline' ? (
+            <GanttChart size={15} />
+          ) : (
+            <Columns3 size={15} />
           ),
+        run: () => openViewForBoard(mode),
       });
     });
     commandActions.push(
@@ -885,6 +993,50 @@ export default function App() {
     );
   }
   commandActions.push(
+    {
+      id: 'automation',
+      label: 'Open automation',
+      hint: currentBoard ? currentBoard.title : 'Rules & run log',
+      keywords: 'automation rules run log templates triggers actions board',
+      icon: <Zap size={15} />,
+      run: openAutomationPanel,
+    },
+    ...(currentBoard
+      ? []
+      : [
+          {
+            id: 'open-dashboard-view',
+            label: 'Open Dashboard view',
+            hint: '5',
+            keywords: 'dashboard stats charts workload priority',
+            icon: <LayoutDashboard size={15} />,
+            run: () => openViewForBoard('dashboard'),
+          },
+          {
+            id: 'open-timeline-view',
+            label: 'Open Timeline view',
+            hint: '6',
+            keywords: 'timeline gantt dates bars dependencies',
+            icon: <GanttChart size={15} />,
+            run: () => openViewForBoard('timeline'),
+          },
+        ]),
+    {
+      id: 'reports',
+      label: 'Open reports',
+      hint: 'Workspace',
+      keywords: 'reports charts csv burndown cycle time lead time export print',
+      icon: <FileBarChart size={15} />,
+      run: navigateReports,
+    },
+    {
+      id: 'workspace-activity',
+      label: 'Open workspace activity',
+      hint: 'All boards',
+      keywords: 'activity feed events workspace recent history',
+      icon: <Activity size={15} />,
+      run: navigateActivity,
+    },
     {
       id: 'quick-capture',
       label: 'Quick capture a card',
@@ -1037,7 +1189,17 @@ export default function App() {
       <AppHeader
         workspace={workspace}
         board={currentBoard}
-        activeView={currentBoard ? 'board' : route.name === 'my-cards' ? 'my-cards' : 'home'}
+        activeView={
+          currentBoard
+            ? 'board'
+            : route.name === 'my-cards'
+              ? 'my-cards'
+              : route.name === 'reports'
+                ? 'reports'
+                : route.name === 'activity'
+                  ? 'activity'
+                  : 'home'
+        }
         readOnly={readOnly}
         canUndo={canUndo}
         canRedo={canRedo}
@@ -1059,6 +1221,8 @@ export default function App() {
         onOpenWorkspaceSettings={openWorkspaceSettings}
         onNewWorkspace={openNewWorkspace}
         onOpenMyCards={navigateMyCards}
+        onOpenReports={navigateReports}
+        onOpenActivity={navigateActivity}
         searchFocusRef={searchFocusRef}
       />
 
@@ -1092,10 +1256,16 @@ export default function App() {
           onFocusList={setFocusedListId}
           openCardRequest={openCardRequest}
           onOpenCardRequestConsumed={() => setOpenCardRequest(null)}
+          automationRequest={automationRequest}
+          onAutomationRequestConsumed={() => setAutomationRequest(null)}
           readOnly={readOnly}
           readOnlyName={readOnlyName}
           viewerKey={viewerKey}
         />
+      ) : route.name === 'reports' ? (
+        <ReportsView workspace={workspace} now={now} onOpenCard={handleDigestJump} />
+      ) : route.name === 'activity' ? (
+        <WorkspaceActivityView workspace={workspace} now={now} onJump={handleDigestJump} />
       ) : route.name === 'my-cards' ? (
         <MyCardsView
           workspace={workspace}

@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 import {
+  Activity,
   Check,
   ChevronDown,
   ChevronLeft,
   Command,
+  FileBarChart,
   FolderKanban,
   Inbox,
   Keyboard,
@@ -65,6 +67,7 @@ interface HeaderIconButtonProps {
   badge?: number;
   children: ReactNode;
   className?: string;
+  active?: boolean;
 }
 
 function HeaderIconButton({
@@ -74,15 +77,21 @@ function HeaderIconButton({
   badge,
   children,
   className = '',
+  active = false,
 }: HeaderIconButtonProps) {
   return (
     <button
       type="button"
       aria-label={label}
       title={label}
+      aria-pressed={active || undefined}
       disabled={disabled}
       onClick={onClick}
-      className={`relative grid h-10 w-10 shrink-0 place-items-center rounded-full border border-ink/10 bg-surface/80 text-ink-soft transition hover:bg-surface hover:text-ink disabled:opacity-35 disabled:hover:bg-surface/80 disabled:hover:text-ink-soft ${className}`}
+      className={`relative grid h-10 w-10 shrink-0 place-items-center rounded-full border transition disabled:opacity-35 ${
+        active
+          ? 'border-ink bg-ink text-paper hover:bg-ink hover:text-paper'
+          : 'border-ink/10 bg-surface/80 text-ink-soft hover:bg-surface hover:text-ink disabled:hover:bg-surface/80 disabled:hover:text-ink-soft'
+      } ${className}`}
     >
       {children}
       {badge && badge > 0 ? (
@@ -97,7 +106,7 @@ function HeaderIconButton({
 interface AppHeaderProps {
   workspace: KandoState;
   board: Board | null;
-  activeView: 'home' | 'board' | 'my-cards';
+  activeView: 'home' | 'board' | 'my-cards' | 'reports' | 'activity';
   readOnly: boolean;
   canUndo: boolean;
   canRedo: boolean;
@@ -119,6 +128,8 @@ interface AppHeaderProps {
   onOpenWorkspaceSettings: () => void;
   onNewWorkspace: () => void;
   onOpenMyCards: () => void;
+  onOpenReports: () => void;
+  onOpenActivity: () => void;
   searchFocusRef: { current: HTMLInputElement | null };
 }
 
@@ -147,6 +158,8 @@ export function AppHeader({
   onOpenWorkspaceSettings,
   onNewWorkspace,
   onOpenMyCards,
+  onOpenReports,
+  onOpenActivity,
   searchFocusRef,
 }: AppHeaderProps) {
   const undoTitle = undoLabel ? `Undo: ${undoLabel}` : 'Undo';
@@ -165,6 +178,17 @@ export function AppHeader({
         ),
       onSelect: () => onSwitchWorkspace(item.id),
     })),
+    {
+      label: 'Workspace reports',
+      icon: <FileBarChart size={15} />,
+      separatorBefore: true,
+      onSelect: onOpenReports,
+    },
+    {
+      label: 'Workspace activity',
+      icon: <Activity size={15} />,
+      onSelect: onOpenActivity,
+    },
     {
       label: 'Workspace settings',
       icon: <Settings2 size={15} />,
@@ -196,15 +220,15 @@ export function AppHeader({
       type="button"
       onClick={onOpenMyCards}
       aria-label="My cards"
+      title="My cards"
       aria-current={activeView === 'my-cards' ? 'page' : undefined}
-      className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-bold transition ${
+      className={`grid h-10 w-10 place-items-center rounded-full border transition ${
         activeView === 'my-cards'
           ? 'border-ink bg-ink text-paper'
           : 'border-ink/10 bg-surface/80 text-ink hover:bg-surface'
       }`}
     >
-      <LayoutGrid size={15} aria-hidden="true" />
-      <span className="hidden sm:inline">My cards</span>
+      <LayoutGrid size={16} aria-hidden="true" />
     </button>
   );
 
@@ -363,10 +387,24 @@ export function AppHeader({
 
         <div className="hidden shrink-0 items-center gap-1 lg:flex">
           {board ? workspaceSwitcher : null}
+          <HeaderIconButton
+            label="Open reports"
+            onClick={onOpenReports}
+            active={activeView === 'reports'}
+          >
+            <FileBarChart size={17} aria-hidden="true" />
+          </HeaderIconButton>
+          <HeaderIconButton
+            label="Open workspace activity"
+            onClick={onOpenActivity}
+            active={activeView === 'activity'}
+          >
+            <Activity size={17} aria-hidden="true" />
+          </HeaderIconButton>
           {myCardsButton}
           <span
             title={undoTitle}
-            className="hidden h-10 max-w-[150px] items-center truncate rounded-full bg-surface/60 px-3 text-[11px] font-semibold text-muted xl:inline-flex"
+            className="hidden h-10 max-w-[150px] items-center truncate rounded-full bg-surface/60 px-3 text-[11px] font-semibold text-muted 2xl:inline-flex"
           >
             {undoLabel ? `Undo: ${undoLabel}` : 'Nothing to undo'}
           </span>

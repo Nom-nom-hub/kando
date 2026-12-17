@@ -1,8 +1,17 @@
 import type {
   ActivityEntry,
   Attachment,
+  AutomationAction,
+  AutomationActionType,
+  AutomationCondition,
+  AutomationConditionType,
+  AutomationRule,
+  AutomationRun,
+  AutomationTrigger,
+  AutomationTriggerType,
   BackgroundId,
   Board,
+  BoardAutomation,
   BoardFilters,
   BoardList,
   BoardRole,
@@ -14,6 +23,7 @@ import type {
   CardLink,
   CardLinkType,
   CardTemplate,
+  CardVersion,
   Checklist,
   ChecklistItem,
   Collection,
@@ -472,6 +482,7 @@ function normalizeCard(raw: unknown, now: string, fields: CustomField[]): Card |
     attachments,
     cover: normalizeCover(raw.cover),
     activity,
+    history: normalizeHistory(raw.history, updatedAt),
     archived: Boolean(raw.archived),
     archivedAt: typeof raw.archivedAt === 'string' ? isoOr(raw.archivedAt, createdAt) : null,
     createdAt,
@@ -507,7 +518,217 @@ function normalizeList(raw: unknown, now: string, fields: CustomField[]): BoardL
   };
 }
 
-const VIEW_MODES: BoardViewMode[] = ['board', 'list', 'calendar', 'archive'];
+const VIEW_MODES: BoardViewMode[] = ['board', 'list', 'calendar', 'dashboard', 'timeline', 'archive'];
+
+const AUTOMATION_TRIGGER_TYPES: AutomationTriggerType[] = [
+  'card_created',
+  'card_moved_to_list',
+  'card_moved_out_of_list',
+  'label_added',
+  'label_removed',
+  'member_assigned',
+  'priority_changed',
+  'custom_field_changed',
+  'checklist_completed',
+  'comment_posted',
+  'due_date_changed',
+  'due_reached',
+  'scheduled',
+];
+const AUTOMATION_CONDITION_TYPES: AutomationConditionType[] = [
+  'has_label',
+  'not_has_label',
+  'in_list',
+  'assigned_to',
+  'priority_is',
+  'due_within',
+  'is_overdue',
+  'has_incomplete_checklist',
+  'field_equals',
+  'title_contains',
+];
+const AUTOMATION_ACTION_TYPES: AutomationActionType[] = [
+  'move_to_list',
+  'add_label',
+  'remove_label',
+  'assign_member',
+  'unassign_member',
+  'set_priority',
+  'set_due_days',
+  'add_comment',
+  'add_checklist',
+  'archive_card',
+  'duplicate_card',
+  'create_card',
+  'watch_card',
+  'vote_card',
+];
+
+function optionalId(value: unknown): string | null {
+  return typeof value === 'string' && value ? value : null;
+}
+
+function optionalDays(value: unknown, fallback?: number): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.max(0, Math.min(365, Math.round(value)));
+  }
+  return fallback;
+}
+
+function normalizeTrigger(raw: unknown): AutomationTrigger | null {
+  if (!isRecord(raw) || !AUTOMATION_TRIGGER_TYPES.includes(raw.type as AutomationTriggerType)) {
+    return null;
+  }
+  const trigger: AutomationTrigger = { type: raw.type as AutomationTriggerType };
+  if (raw.listId !== undefined) trigger.listId = optionalId(raw.listId);
+  if (raw.mode === 'overdue' || raw.mode === 'within') trigger.mode = raw.mode;
+  if (raw.days !== undefined) trigger.days = optionalDays(raw.days);
+  if (typeof raw.time === 'string' && /^\d{2}:\d{2}$/.test(raw.time)) trigger.time = raw.time;
+  if (raw.labelId !== undefined) trigger.labelId = optionalId(raw.labelId);
+  if (raw.memberId !== undefined) trigger.memberId = optionalId(raw.memberId);
+  if (PRIORITIES.includes(raw.priority as Priority)) trigger.priority = raw.priority as Priority;
+  if (raw.fieldId !== undefined) trigger.fieldId = optionalId(raw.fieldId);
+  return trigger;
+}
+
+function normalizeCondition(raw: unknown, index: number): AutomationCondition | null {
+  if (!isRecord(raw) || !AUTOMATION_CONDITION_TYPES.includes(raw.type as AutomationConditionType)) {
+    return null;
+  }
+  return {
+    id: text(raw.id) || `condition-${index + 1}`,
+    type: raw.type as AutomationConditionType,
+    labelId: raw.labelId !== undefined ? optionalId(raw.labelId) : undefined,
+    listId: raw.listId !== undefined ? optionalId(raw.listId) : undefined,
+    memberId: raw.memberId !== undefined ? optionalId(raw.memberId) : undefined,
+    priority: PRIORITIES.includes(raw.priority as Priority) ? (raw.priority as Priority) : undefined,
+    days: optionalDays(raw.days),
+    fieldId: raw.fieldId !== undefined ? optionalId(raw.fieldId) : undefined,
+    value: typeof raw.value === 'string' ? raw.value : undefined,
+    text: typeof raw.text === 'string' ? raw.text : undefined,
+  };
+}
+
+function normalizeAction(raw: unknown, index: number): AutomationAction | null {
+  if (!isRecord(raw) || !AUTOMATION_ACTION_TYPES.includes(raw.type as AutomationActionType)) {
+    return null;
+  }
+  const action: AutomationAction = {
+    id: text(raw.id) || `action-${index + 1}`,
+    type: raw.type as AutomationActionType,
+  };
+  if (raw.listId !== undefined) action.listId = optionalId(raw.listId);
+  if (raw.labelId !== undefined) action.labelId = optionalId(raw.labelId);
+  if (typeof raw.labelName === 'string') action.labelName = raw.labelName;
+  if (typeof raw.labelColor === 'string' && isValidHexColor(raw.labelColor)) {
+    action.labelColor = raw.labelColor;
+  }
+  if (raw.memberId !== undefined) action.memberId = optionalId(raw.memberId);
+  if (PRIORITIES.includes(raw.priority as Priority)) action.priority = raw.priority as Priority;
+  action.days = optionalDays(raw.days);
+  if (typeof raw.text === 'string') action.text = raw.text;
+  if (typeof raw.checklistTitle === 'string') action.checklistTitle = raw.checklistTitle;
+  if (Array.isArray(raw.items)) {
+    action.items = raw.items.filter((item): item is string => typeof item === 'string');
+  }
+  if (typeof raw.title === 'string') action.title = raw.title;
+  return action;
+}
+
+function normalizeRule(raw: unknown, index: number, fallbackDate: string): AutomationRule | null {
+  if (!isRecord(raw)) return null;
+  const name = text(raw.name).trim();
+  const trigger = normalizeTrigger(raw.trigger);
+  if (!name || !trigger) return null;
+  const conditions = Array.isArray(raw.conditions)
+    ? raw.conditions
+        .map((item, itemIndex) => normalizeCondition(item, itemIndex))
+        .filter((item): item is AutomationCondition => Boolean(item))
+    : [];
+  const actions = Array.isArray(raw.actions)
+    ? raw.actions
+        .map((item, itemIndex) => normalizeAction(item, itemIndex))
+        .filter((item): item is AutomationAction => Boolean(item))
+    : [];
+  if (actions.length === 0) return null;
+  return {
+    id: text(raw.id) || `rule-${index + 1}`,
+    name: name.slice(0, 80),
+    enabled: raw.enabled !== false,
+    trigger,
+    conditions,
+    match: raw.match === 'any' ? 'any' : 'all',
+    actions,
+    createdAt: isoOr(raw.createdAt, fallbackDate),
+    updatedAt: isoOr(raw.updatedAt, fallbackDate),
+  };
+}
+
+function normalizeAutomation(raw: unknown, fallbackDate: string): BoardAutomation {
+  const source = isRecord(raw) ? raw : {};
+  const rules = Array.isArray(source.rules)
+    ? source.rules
+        .map((item, index) => normalizeRule(item, index, fallbackDate))
+        .filter((item): item is AutomationRule => Boolean(item))
+    : [];
+  const log = Array.isArray(source.log)
+    ? source.log
+        .map((item, index) => {
+          if (!isRecord(item)) return null;
+          const status = item.status === 'error' ? 'error' : 'ok';
+          const actions = Array.isArray(item.actions)
+            ? item.actions.filter((action): action is string => typeof action === 'string')
+            : [];
+          const run: AutomationRun = {
+            id: text(item.id) || `run-${index + 1}`,
+            at: isoOr(item.at, fallbackDate),
+            ruleId: text(item.ruleId),
+            ruleName: text(item.ruleName),
+            cardId: text(item.cardId) || null,
+            cardTitle: text(item.cardTitle),
+            trigger: text(item.trigger),
+            actions,
+            status,
+          };
+          if (typeof item.message === 'string' && item.message) run.message = item.message;
+          return run;
+        })
+        .filter((item): item is AutomationRun => Boolean(item))
+        .slice(-300)
+    : [];
+  const readMap = (value: unknown): Record<string, string> => {
+    const result: Record<string, string> = {};
+    if (!isRecord(value)) return result;
+    for (const [key, entry] of Object.entries(value)) {
+      if (typeof entry === 'string') result[key] = entry;
+    }
+    return result;
+  };
+  return {
+    rules,
+    log,
+    scheduled: readMap(source.scheduled),
+    fired: readMap(source.fired),
+  };
+}
+
+function normalizeHistory(raw: unknown, fallbackDate: string): CardVersion[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item, index) => {
+      if (!isRecord(item)) return null;
+      const version: CardVersion = {
+        id: text(item.id) || `version-${index + 1}`,
+        title: text(item.title),
+        description: text(item.description),
+        savedAt: isoOr(item.savedAt, fallbackDate),
+        author: text(item.author) || 'You',
+      };
+      return version;
+    })
+    .filter((item): item is CardVersion => Boolean(item))
+    .slice(-20);
+}
 
 function normalizeBoard(
   raw: unknown,
@@ -623,6 +844,7 @@ function normalizeBoard(
     customFields,
     cardTemplates,
     savedFilters: normalizeSavedFilters(raw.savedFilters, createdAt),
+    automation: normalizeAutomation(raw.automation, createdAt),
     activity,
     lists,
     view,
@@ -716,12 +938,12 @@ function buildDefaultWorkspace(
 }
 
 /**
- * Converts a saved version 1, 2, or 3 workspace into the current shape.
+ * Converts a saved version 1, 2, 3, or 4 workspace into the current shape.
  * Returns null when the value is not a usable workspace.
  */
 export function migrateState(raw: unknown): KandoState | null {
   if (!isRecord(raw)) return null;
-  if (raw.version !== 1 && raw.version !== 2 && raw.version !== 3) return null;
+  if (raw.version !== 1 && raw.version !== 2 && raw.version !== 3 && raw.version !== 4) return null;
   if (!Array.isArray(raw.boards)) return null;
   if (!isRecord(raw.settings) || typeof raw.settings.displayName !== 'string') return null;
 
@@ -729,7 +951,7 @@ export function migrateState(raw: unknown): KandoState | null {
   const displayName = raw.settings.displayName.trim() || 'You';
 
   let workspaces: Workspace[] = [];
-  if (raw.version === 3 && Array.isArray(raw.workspaces)) {
+  if ((raw.version === 3 || raw.version === 4) && Array.isArray(raw.workspaces)) {
     workspaces = raw.workspaces
       .map((workspace) => normalizeWorkspace(workspace, now))
       .filter((workspace): workspace is Workspace => Boolean(workspace));
@@ -824,7 +1046,7 @@ export function migrateState(raw: unknown): KandoState | null {
     : [];
 
   return {
-    version: 3,
+    version: 4,
     workspaces,
     activeWorkspaceId,
     recentBoardIds,
@@ -866,7 +1088,7 @@ export function createEmptyState(): KandoState {
     updatedAt: now,
   };
   return {
-    version: 3,
+    version: 4,
     workspaces: [workspace],
     activeWorkspaceId: workspace.id,
     recentBoardIds: [],

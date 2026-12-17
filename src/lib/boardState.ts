@@ -1,5 +1,7 @@
 import type {
   ActivityEntry,
+  BoardAutomation,
+  CardVersion,
   Attachment,
   BackgroundId,
   Board,
@@ -54,7 +56,21 @@ export type MoveDirection = 'up' | 'down' | 'left' | 'right';
 
 export const REACTION_EMOJIS = ['👍', '🎉', '❤️', '😄', '🤔', '👀'] as const;
 
-const VIEW_MODES: BoardViewMode[] = ['board', 'list', 'calendar', 'archive'];
+const VIEW_MODES: BoardViewMode[] = ['board', 'list', 'calendar', 'dashboard', 'timeline', 'archive'];
+
+function emptyAutomation(): BoardAutomation {
+  return { rules: [], log: [], scheduled: {}, fired: {} };
+}
+
+function snapshotVersion(card: Card, author: string, now: Date): CardVersion {
+  return {
+    id: makeId('version'),
+    title: card.title,
+    description: card.description,
+    savedAt: now.toISOString(),
+    author: cleanAuthor(author),
+  };
+}
 
 function cleanAuthor(author: string): string {
   return author.trim() || 'You';
@@ -211,6 +227,7 @@ function defaultCardFields(): Pick<
   Card,
   | 'priority'
   | 'customFields'
+  | 'history'
   | 'recurrence'
   | 'links'
   | 'parentId'
@@ -222,6 +239,7 @@ function defaultCardFields(): Pick<
   return {
     priority: 'none',
     customFields: {},
+    history: [],
     recurrence: { frequency: 'none', endDate: null },
     links: [],
     parentId: null,
@@ -345,6 +363,7 @@ export function createBoard(state: KandoState, input: CreateBoardInput): KandoSt
     customFields: [],
     cardTemplates: [],
     savedFilters: [],
+    automation: emptyAutomation(),
     activity: [
       {
         id: makeId('activity'),
@@ -666,6 +685,7 @@ export function cloneBoardWithFreshIds(
         custom: { ...filter.filters.custom },
       },
     })),
+    automation: emptyAutomation(),
     activity: [
       {
         id: makeId('activity'),
@@ -1183,6 +1203,8 @@ export function updateCard(
   now: Date = new Date(),
 ): KandoState {
   const nextState = mutateCard(state, boardId, cardId, (card, board) => {
+    const previousTitle = card.title;
+    const previousDescription = card.description;
     let changed = false;
     const next: Card = { ...card };
     const logs: Array<[string, string]> = [];
@@ -1344,7 +1366,14 @@ export function updateCard(
 
     if (!changed) return card;
     next.updatedAt = nextIso(card.updatedAt);
-    return appendActivities(next, logs, author, now);
+    const logged = appendActivities(next, logs, author, now);
+    if (next.title !== previousTitle || next.description !== previousDescription) {
+      return {
+        ...logged,
+        history: [...(card.history ?? []), snapshotVersion(card, author, now)].slice(-20),
+      };
+    }
+    return logged;
   });
   if (nextState === state) return state;
   if (patch.dueDone === true) {
@@ -1354,6 +1383,36 @@ export function updateCard(
     }
   }
   return nextState;
+}
+
+/**
+ * Restores an earlier title and description from the card history. The current
+ * values are saved as a new history version, so the restore can be undone.
+ */
+export function restoreCardVersion(
+  state: KandoState,
+  boardId: string,
+  cardId: string,
+  versionId: string,
+  author: string = 'You',
+  now: Date = new Date(),
+): KandoState {
+  const board = state.boards.find((item) => item.id === boardId);
+  if (!board) return state;
+  const location = locateCard(board, cardId);
+  const version = location?.card.history.find((item) => item.id === versionId);
+  if (!location || !version) return state;
+  if (location.card.title === version.title && location.card.description === version.description) {
+    return state;
+  }
+  return updateCard(
+    state,
+    boardId,
+    cardId,
+    { title: version.title, description: version.description },
+    author,
+    now,
+  );
 }
 
 /**
@@ -1406,6 +1465,7 @@ export function spawnRecurringCopy(
     })),
     comments: [],
     attachments: [],
+    history: [],
     links: [],
     parentId: null,
     subtaskDone: false,
@@ -1576,7 +1636,9 @@ export function moveCard(
       return { ...board, lists };
     }
 
-    const movedCard = logCard(
+    const enteringDone = targetList.isDoneList && !location.list.isDoneList;
+    const leavingDone = !targetList.isDoneList && location.list.isDoneList;
+    let movedCard = logCard(
       {
         ...location.card,
         updatedAt: nextIso(location.card.updatedAt),
@@ -1586,6 +1648,23 @@ export function moveCard(
       author,
       now,
     );
+    if (enteringDone) {
+      movedCard = logCard(
+        movedCard,
+        'completed',
+        `completed this card in “${targetList.title}”`,
+        author,
+        now,
+      );
+    } else if (leavingDone) {
+      movedCard = logCard(
+        movedCard,
+        'reopened',
+        `reopened this card from “${location.list.title}”`,
+        author,
+        now,
+      );
+    }
     const sourceCards = location.list.cards.filter((card) => card.id !== cardId);
     const targetVisible = targetList.cards.filter((card) => !card.archived);
     const targetArchived = targetList.cards.filter((card) => card.archived);
@@ -1605,13 +1684,32 @@ export function moveCard(
     if (targetList.isDoneList && movedCard.recurrence.frequency !== 'none') {
       recurringSourceListId = location.list.id;
     }
-    return logBoardActivity(
+    const movedBoard = logBoardActivity(
       { ...board, lists },
       'card-moved',
       `moved “${location.card.title}” from “${location.list.title}” to “${targetList.title}”`,
       author,
       now,
     );
+    if (enteringDone) {
+      return logBoardActivity(
+        movedBoard,
+        'card-completed',
+        `completed “${location.card.title}” in “${targetList.title}”`,
+        author,
+        now,
+      );
+    }
+    if (leavingDone) {
+      return logBoardActivity(
+        movedBoard,
+        'card-reopened',
+        `reopened “${location.card.title}” from “${location.list.title}”`,
+        author,
+        now,
+      );
+    }
+    return movedBoard;
   });
   if (nextState === state) return state;
   if (recurringSourceListId) {

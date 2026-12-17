@@ -15,7 +15,7 @@ import { clearWorkspace, isValidState, loadWorkspace, saveWorkspace } from './st
 function emptyState(): KandoState {
   const nowIso = new Date().toISOString();
   return {
-    version: 3,
+    version: 4,
     workspaces: [
       {
         id: 'workspace-default',
@@ -172,7 +172,7 @@ describe('workspace persistence', () => {
     // Write the legacy record directly through the same store.
     await saveWorkspace(legacy as unknown as KandoState);
     const loaded = await loadWorkspace();
-    expect(loaded?.version).toBe(3);
+    expect(loaded?.version).toBe(4);
     expect(loaded?.workspaces[0].name).toBe('My workspace');
     expect(loaded?.boards[0].workspaceId).toBe(loaded?.workspaces[0].id);
     expect(loaded?.settings).toEqual({

@@ -31,6 +31,20 @@ Kando is a free, local-first project-management workspace for the browser. It gi
 - **List upgrades**: inline list description from the list menu, optional WIP limit with an amber warning when over, collapse/expand with the card count kept, and one-time sorting by due date, priority, title, or created date with a visible “sorted” state. Manual drag still works.
 - **My Cards**: a workspace-level page listing cards assigned to the chosen member (defaults to the View as member) across boards, grouped by Overdue, Today, Next 7 days, Later, and No date. Each card jumps straight to it, and a member selector and board filter narrow the list.
 
+### Local-pro stage 2
+- **Automation (per board)**: a dedicated **Automation** panel from the board menu (and command palette). Rules list their name, enabled switch, plain-language trigger and condition summary, ordered actions, and runs in the last 24 hours, with Edit, Duplicate and Delete buttons. The rule builder follows sentence steps: **When** a trigger happens, **If** any number of conditions match (all by default, or any), **Then** run one or more actions in order, with a live plain-language preview.
+- **Automation triggers**: card created, card moved to a list (choose list), card moved out of a list, label added, label removed, member assigned, priority changed, custom field changed, checklist completed, comment posted, due date set or changed, due date reached (overdue or within N days), and a scheduled time while Kando is open.
+- **Automation conditions**: has label, does not have label, in list, assigned to member, priority is, due within N days, is overdue, has incomplete checklist, custom field equals, and title contains text. Multiple conditions use match all (default) or match any.
+- **Automation actions**: move card to list, add label, remove label, assign member, unassign member, set priority, set due date in N days, add comment, add checklist with items, archive card, duplicate card, create a new card in a list, watch card, and vote on card. Actions run in order.
+- **Automation templates**: six one-click rules: **Moved to Done: archive after adding comment**, **Label Urgent: set priority Urgent**, **Assigned to someone: add comment**, **Due in 2 days: add label Due soon**, **Checklist complete: move to Review**, and **New card in Requests: assign member**. Adding a template creates missing labels when the rule needs them.
+- **Automation run log and JSON**: per-board log with time, rule name, card, trigger, actions taken, and OK or Error, newest first, clearable, with run counts in the last 24 hours. Rules import and export as JSON for the board, with shape and reference checks before import.
+- **Automation safety**: the same rule fires at most once on the same card in a pass; at most 10 chained runs happen per card per event; at most 100 runs happen per pass. A cap logs a clear error and stops further runs. A failing rule logs an error and other rules still run. Due-reached and scheduled checks run when Kando opens and every 3 minutes while it is open, and the panel states clearly that no rules run while the app is closed.
+- **Dashboard view**: a new board view with six stat cards (total, open, completed, overdue, due this week, completion percentage), breakdown tables (per list, member, priority, label, custom field values), inline SVG and CSS charts (bars per list, stacked workload bars per member, priority donut, bars per label) with accessible names and text alternatives, and recent board activity. Fits 1440, 768 and 390.
+- **Timeline and Gantt view**: a new board view with horizontal bars across weeks or months, Month and Quarter zoom, a Today marker, due-only one-day markers, a separate no-dates list, an outside-range list, blocking connector arrows between dated cards, and subtle dependency highlights. Rows are grouped by list with list headers. The chart scrolls sideways on phones. It is a pure view over the same card data with no drag editing.
+- **Workspace reports**: a workspace-level page from the header chart button or workspace menu. Shows weekly completed and created trends from activity logs, current overdue cards with jumps to each card, workload and tracked time per member, tracked time and completion percentage per board, average cycle time (created to done) and lead time (created to due) in days, and a 14-day burndown of open cards with a note on how it is computed. Filters cover 7, 30, 90 days or all time and one board or all boards. **Export CSV** downloads the current report tables, **Print / Save as PDF** uses print styles, and empty states explain when there is not enough history.
+- **Card history**: a **History** section in card detail after comments. It lists earlier title and description versions with time and author, opens any older version in full, and offers **Restore**, which saves the current text as a new version first and can be undone. Each card keeps at most its last 20 versions.
+- **Workspace activity**: a workspace-level **Activity** page from the header activity button or workspace menu. Lists recent events across all active boards (card created, moved, completed, archived, comments, automation runs), filters by board and member, and jumps to the card on click. Automation entries show author **Automation**.
+
 ### Workspace home
 - Boards shown as cards with a cover, title, description, list and card counts, and a starred flag.
 - Boards grouped into collapsible collection sections, with a toggle for All boards or By collection.
@@ -53,6 +67,8 @@ Kando is a free, local-first project-management workspace for the browser. It gi
 - **Board view** shows the list columns on the chosen background.
 - **List view** shows a clean table of all cards with title, list, labels, members, and due date. On phones it becomes a stack of readable cards.
 - **Calendar view** shows a month grid with cards placed on their due date, with previous, next, and Today controls. On phones the grid scrolls inside the calendar without page overflow.
+- **Dashboard view** shows stat cards, chart breakdowns and recent board activity (key `5`).
+- **Timeline view** (Gantt style) groups dated cards by list with list headers, bars, a Today marker, Month/Quarter zoom and blocking arrows (key `6`). On phones the chart scrolls sideways inside its panel.
 - **Archive view** shows archived cards and lists for the board with Restore and Delete forever (with confirmation).
 - The chosen view is saved per board.
 - Empty board state with a first-list form.
@@ -93,9 +109,9 @@ Kando is a free, local-first project-management workspace for the browser. It gi
 - Undo and redo cover every edit: adds, moves, renames, deletes, checklist ticks, archive and restore, imports, and so on.
 - Toolbar buttons show a short label of what will be undone or redone. `Ctrl/Cmd+Z` undoes; `Ctrl/Cmd+Shift+Z` or `Ctrl+Y` redoes.
 - Deleting, archiving, clearing, and similar actions also show a toast with Undo.
-- **Command palette**: `Ctrl/Cmd+K` opens a searchable menu for creating cards, lists, and boards, switching boards, switching views, opening settings, toggling theme and density, exporting, and more. Local-pro additions include opening My Cards, opening workspace settings, creating a new workspace, opening the workspace archive, and starting a new board from a template.
+- **Command palette**: `Ctrl/Cmd+K` opens a searchable menu for creating cards, lists, and boards, switching boards, switching views, opening settings, toggling theme and density, exporting, and more. Local-pro additions include opening My Cards, opening workspace settings, creating a new workspace, opening the workspace archive, and starting a new board from a template. Stage 2 additions include **Open automation**, **Switch to Dashboard view**, **Switch to Timeline view**, **Open reports**, and **Open workspace activity**.
 - **Shortcut sheet**: `?` opens the full list.
-- Shortcuts: `N` new card in the focused list, `L` new list, `/` focus search, `Q` quick capture, `1`–`4` switch Board/List/Calendar/Archive views, `Esc` closes, `Enter` saves or opens, `Space` picks up or drops with the keyboard.
+- Shortcuts: `N` new card in the focused list, `L` new list, `/` focus search, `Q` quick capture, `1`–`6` switch Board/List/Calendar/Archive/Dashboard/Timeline views, `Esc` closes, `Enter` saves or opens, `Space` picks up or drops with the keyboard. Shortcuts do not fire while typing in a field or while a dialog is open.
 - Shortcuts do not fire while typing in a field or while a modal is open.
 
 ### Archive and backup
@@ -139,14 +155,31 @@ Kando is a free, local-first project-management workspace for the browser. It gi
 - **Mark**: custom K tile with an ember dot.
 - **Backgrounds**: 12 options with original abstract SVG art (sun, peaks, orbit, arch, tide, bloom, grid, dunes), plus a linen texture.
 - **Labels**: Coral, Amber, Lime, Fern, Teal, Sky, Iris, Rose as the default set, editable per board.
-- **Sample workspace**: one workspace named My workspace with three collections (Product, Studio, Personal) and four members (You Admin, Mira, Sam, Riley Observer). Product launch (starred) includes priority, custom fields (Effort, Channel, Ready for review), a Launch checklist template, a saved High priority filter, subtasks, blocking links, and a WIP limit; Studio ops includes a Done list and a monthly recurring card; Reading shelf completes the set.
+- **Sample workspace**: one workspace named My workspace with three collections (Product, Studio, Personal) and four members (You Admin, Mira, Sam, Riley Observer). Product launch (starred) includes priority, custom fields (Effort, Channel, Ready for review), a Launch checklist template, a saved High priority filter, subtasks, blocking links, a WIP limit, a Done list with completed cards, sample automation rules with a seeded run log, and sample card history versions; Studio ops includes a Done list, completed activity and a monthly recurring card; Reading shelf has a Finished Done list with a completed book and completes the set.
+
+## Roadmap
+
+| Stage | Status | Scope |
+| --- | --- | --- |
+| Stage 1 — Core workspace | Done | Boards, lists, cards, views, checklists, filters, backup, offline shell |
+| Stage 2 — Local pro, part 1 | Done | Workspaces, roles and View as, collections, custom fields, templates, recurrence, links, subtasks, votes and watch, time tracking, bulk edit, saved filters, My Cards |
+| Stage 3 — Local pro, part 2 | Done | Per-board automation, dashboard, timeline, workspace reports, card history, workspace activity |
+| Stage 4 — Team server | Next | Accounts, server sync between devices, real sharing links, server-enforced roles and collaboration |
+
+Everything in stage 3 stays local in the browser. Stage 4 (team server) is next and is not started.
 
 ## Limits and out of scope
 
 - Local-first and single-device. Workspaces, members, roles, permissions, email labels, votes, watch state, and visibility labels are stored only in this browser. They are labels and local UI rules, not server-enforced access control.
 - **View as** changes the local UI: Observer and Guest members get a read-only banner and hidden editing controls. This is a preview for one local person, not sign-in or authentication.
 - **Public link** visibility is a stored label only. Sharing links, accounts, a team server, and real-time collaboration arrive in a later stage.
-- Automation, dashboards, timeline, and reports are not part of this stage.
+- State version is 4. Older saved data (versions 1–3) migrates automatically: existing boards, cards, comments, attachments and settings carry over, each board gets empty automation defaults (rules, run log, scheduled and fired markers), and each card gets an empty history list. Old backups run through the same migration.
+- Automation runs only while Kando is open. Due-reached and scheduled rules are checked on open and every 3 minutes while the app stays open; no rules run while the app is closed. Scheduled rules use local time and fire at or after the set time once per day per rule. Due-reached rules fire once per card for each due date and mode.
+- Automation safety limits: same rule on same card once per pass, 10 chained runs per card per event, and 100 runs per pass. Cap hits log an error and stop further runs. A failing rule logs an error and other rules continue. The run log keeps the last 300 runs per board, and rule import rejects rules with missing board references.
+- Manual edits and the automation rules they trigger save as one undo step. Timed runs and idle automation save without an undo step. Automation changes leave card and board activity entries by **Automation**.
+- Card history records title and description edits only and keeps at most 20 versions per card. History starts from version 4; past changes are not rebuilt, except the seeded sample versions. Restoring saves the current text as a new version first.
+- Dashboard, timeline, reports and workspace activity are read-only views over current data. Timeline has no drag editing and only Month/Quarter zoom. Reports cover the active workspace only. Cycle time uses creation to latest completion; lead time uses creation date to due date for cards with a due date. The 14-day burndown replays activity for cards that still exist, so deleted cards are not replayed. CSV reflects the active filters and report sections. Print / Save as PDF uses the print stylesheet.
+- Workspace activity shows the latest 200 events in the active workspace. It includes automation events from card activity and failed automation runs from board activity.
 - Recurrence has no background scheduler: the next copy is created when the due date is ticked done or the card is moved into a Done list while the app is open. Monthly recurrence clamps to the last day of shorter months.
 - Link cycle prevention stops a card from blocking itself directly or through a chain of Blocking/Blocked by links. Related links are informational and do not block moves.
 - Time tracking uses the browser clock while the card is open; totals are saved when a timer stops or minutes are added manually. There is no background timer.

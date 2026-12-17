@@ -16,6 +16,8 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: ['2'], label: 'Switch to List view' },
   { keys: ['3'], label: 'Switch to Calendar view' },
   { keys: ['4'], label: 'Switch to Archive view' },
+  { keys: ['5'], label: 'Switch to Dashboard view' },
+  { keys: ['6'], label: 'Switch to Timeline view' },
   { keys: ['Ctrl', 'Z'], label: 'Undo the last change (Cmd+Z on Mac)' },
   { keys: ['Ctrl', 'Shift', 'Z'], label: 'Redo the last undone change (or Ctrl+Y)' },
   { keys: ['Esc'], label: 'Close a modal, menu, or cancel an edit' },

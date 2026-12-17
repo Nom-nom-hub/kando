@@ -19,6 +19,7 @@ import {
   Eye,
   FileText,
   Flag,
+  History,
   ImagePlus,
   LayoutTemplate,
   Link2,
@@ -89,6 +90,7 @@ import {
   TimeSection,
   VotingWatchControls,
 } from './CardExtras';
+import { CardHistorySection } from './CardHistorySection';
 import { LabelChips } from './CardItem';
 import { MarkdownView } from './MarkdownView';
 import { MemberAvatar } from './MemberAvatar';
@@ -1701,6 +1703,22 @@ export function CardModal({
                   onChange={onChange}
                 />
                 )}
+              </Section>
+
+              {/* History */}
+              <Section
+                id="card-history-heading"
+                title="History"
+                icon={<History size={14} aria-hidden="true" />}
+              >
+                <CardHistorySection
+                  board={board}
+                  card={card}
+                  displayName={displayName}
+                  now={now}
+                  readOnly={readOnly}
+                  onChange={onChange}
+                />
               </Section>
             </div>
 

@@ -495,6 +495,7 @@ export function createBoardFromTemplate(
         checklists,
         comments: [],
         attachments: [],
+        history: [],
         cover: null,
         activity: [
           {
@@ -529,6 +530,7 @@ export function createBoardFromTemplate(
     customFields: [],
     cardTemplates: [],
     savedFilters: [],
+    automation: { rules: [], log: [], scheduled: {}, fired: {} },
     activity: [
       {
         id: makeId('activity'),
