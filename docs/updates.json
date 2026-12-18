@@ -2,6 +2,70 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.2",
+      "date": "2026-12-18",
+      "title": "Full mobile redesign, no-sidebar workspace and searchable board switcher",
+      "summary": "Kando 1.2.2 removes the desktop sidebar, adds full-width Inbox, Planner and Board panes with a searchable board switcher, fixes update notices, and brings a full mobile redesign with a compact top bar, bottom-sheet filters, one-list board view and full-screen card detail.",
+      "changes": [
+        {
+          "heading": "Workspace and navigation",
+          "items": [
+            "The desktop left sidebar is removed; the workspace uses the full window width with a clean top bar and a dedicated board switcher.",
+            "Inbox, Planner and Board sit side by side on desktop as full-width resizable panes with saved widths, keyboard resizing, double-click reset and smooth open and close transitions.",
+            "Dragging a pane divider deep into its neighbour closes that pane like a drawer; it reopens from its pane toggle button or the phone bottom bar.",
+            "The searchable board switcher opens from the top bar on every view and on phones, with Recent boards first, then Starred and All boards, filtering by title and description and full keyboard support.",
+            "The normal app footer shows the real app version (Kando · v1.2.2) and no longer shows the Reset sample data link; that link stays in Settings and demo builds."
+          ]
+        },
+        {
+          "heading": "Update notice fixes",
+          "items": [
+            "Try again in the update dialog opens the confirm box again with a clean state.",
+            "A failed update result is hidden after that version is installed or a newer release is found, and stays only in history.",
+            "If a stored archive URL returns 404 or 410, the server re-fetches the update feed once and retries the same version with fresh sha256 and size checks before recording a failure."
+          ]
+        },
+        {
+          "heading": "Full mobile redesign",
+          "items": [
+            "Compact 64px top bar with home, the board switcher, search and the Workspace menu; it never wraps or overflows on 360–430px screens, and Team Admin and Sign out live in Settings.",
+            "Filters, search, sort and view controls collapse into one Filter or Search button with an active-count badge. The bottom sheet has Reset and Apply buttons, and active filters show as removable chips.",
+            "Boards home is a single column of thumb-sized cards, and the board view shows one full-width list at a time with a scrollable list-tab row.",
+            "Inbox, My cards, Planner, Calendar, Dashboard, Reports, Activity, Archive, Settings and Admin use readable rows with no text under 13px, 44px touch targets and no horizontal page scroll.",
+            "Card detail and dialogs open full-screen on phones with a scrollable body, sticky bottom action bar, inline media and an easy close button, and quick card actions show directly on touch screens.",
+            "The bottom nav has safe-area padding and a clear active state, and never covers content."
+          ]
+        }
+      ],
+      "downloads": {
+        "windows-amd64": {
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.2/kando-1.2.2-windows-amd64.zip",
+          "sha256": "96620527d0ec5c4288abe29c5c479f500d712ab4f416a18585d58043e3342faa",
+          "size": 6794369
+        },
+        "linux-amd64": {
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.2/kando-1.2.2-linux-amd64.tar.gz",
+          "sha256": "1410751d582fa2caeee35acd87af80d265cf65600b1f52275d17344717de33d0",
+          "size": 6676775
+        },
+        "linux-arm64": {
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.2/kando-1.2.2-linux-arm64.tar.gz",
+          "sha256": "c3498f31edd0d5d18cd38e899f68e606d7b085d2569d0f95fc497b23d314a530",
+          "size": 6240859
+        },
+        "darwin-arm64": {
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.2/kando-1.2.2-macos-arm64.tar.gz",
+          "sha256": "b43e0a7eb539aa7fc313a5408f002a8f3a8da6e775040bcdf89fc29c2d7561b5",
+          "size": 6443852
+        },
+        "darwin-amd64": {
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.2/kando-1.2.2-macos-amd64.tar.gz",
+          "sha256": "bb48a6b841c39ec83bc0b309ebd9fce7df5042fa1a35541959c4d01c77db6f7a",
+          "size": 6765463
+        }
+      }
+    },
+    {
       "version": "1.2.1",
       "date": "2026-12-17",
       "title": "Collection card fixes, status chip polish, resizable panes and Owner mode",
@@ -40,29 +104,29 @@
       ],
       "downloads": {
         "windows-amd64": {
-          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.1/kando-1.2.1-windows-amd64.zip",
-          "sha256": "13298dc429350ecf442895c66f460ff4b7a62f16a58240b935e56fe213b41bb4",
-          "size": 6781211
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.1/kando-1.2.1-windows-amd64.zip",
+          "sha256": "32236c9231bf2121b1e1088006d884e5e0b2cd9fec9a73ed76cb9280785669d1",
+          "size": 6771559
         },
         "linux-amd64": {
-          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.1/kando-1.2.1-linux-amd64.tar.gz",
-          "sha256": "9905a5e5f5826a92dc0d1a603e357e4f4fa08cea7663a9cd7522aae7fad5fe42",
-          "size": 6664663
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.1/kando-1.2.1-linux-amd64.tar.gz",
+          "sha256": "e0524136f9fb45b17107d3fab095e4f6d37c4cbf66e188ac3fe1db57c8ad7d51",
+          "size": 6665008
         },
         "linux-arm64": {
-          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.1/kando-1.2.1-linux-arm64.tar.gz",
-          "sha256": "ce1f2292962545202436a48623b952b44ef0d9ea6294b328bb477784a6503cfd",
-          "size": 6225283
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.1/kando-1.2.1-linux-arm64.tar.gz",
+          "sha256": "569db9d307a5612bf1651de53ebdc90a7e9b3a4b31b880ced60181ea8cabe5ee",
+          "size": 6228535
         },
         "darwin-arm64": {
-          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.1/kando-1.2.1-macos-arm64.tar.gz",
-          "sha256": "85d8921d34e7774effede18da34bd0defdec0a3eb5c8dcb7f6e8697ebb356442",
-          "size": 6432610
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.1/kando-1.2.1-macos-arm64.tar.gz",
+          "sha256": "21f9d41f4a22bcbc6d44d817da283799c3db536194675c1801af8730aa287b56",
+          "size": 6431982
         },
         "darwin-amd64": {
-          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.1/kando-1.2.1-macos-amd64.tar.gz",
-          "sha256": "2bbd2a7c53bcb3002315726309345dbb00f5acc94a10e5aa8d2f0a404fb94bbd",
-          "size": 6749824
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.1/kando-1.2.1-macos-amd64.tar.gz",
+          "sha256": "233f56d6870bbda088b1dbbbe9abf57827b0dd983e8ea791bebda80333ba583a",
+          "size": 6750981
         }
       }
     },
