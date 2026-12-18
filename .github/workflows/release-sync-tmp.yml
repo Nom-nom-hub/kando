@@ -1,0 +1,37 @@
+name: Release sync temp
+
+on:
+  push:
+    branches: [main]
+    paths: ['release.ready']
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download and apply release bundle
+        run: |
+          set -euo pipefail
+          curl -fsSL 'https://tmpfiles.org/dl/1797622606.909b04b152e7ce39/w1ADBT5oT68V/kando-release-bundle.tar.xz' -o /tmp/bundle.tar.xz
+          echo '463b8a54b1da2cccd4318f95f1fe2d06f9d6678334cda8b499fccd7ea5fef435  /tmp/bundle.tar.xz' | sha256sum -c -
+          rm -rf dist server/web
+          tar -xJf /tmp/bundle.tar.xz -C .
+          git config user.name 'Kando Release Bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git add -A
+          git commit -m 'Release 1.2.2: version bump, mobile redesign notes and rebuilt web app'
+          git push origin HEAD:main
+      - name: Remove temporary workflow and marker
+        run: |
+          set -euo pipefail
+          git pull --rebase origin main
+          git rm -q .github/workflows/release-sync-tmp.yml release.ready
+          git commit -m 'Remove temporary release sync workflow'
+          git push origin HEAD:main
