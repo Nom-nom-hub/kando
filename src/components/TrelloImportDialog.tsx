@@ -149,7 +149,7 @@ export function TrelloImportDialog({ workspace, onClose, onImport }: TrelloImpor
       panelClassName="max-w-[720px] max-sm:max-h-[94dvh] max-sm:rounded-[24px] sm:max-h-[90dvh]"
     >
       <div className="flex min-h-0 flex-col">
-        <div className="flex flex-none items-start justify-between gap-3 px-5 pt-5 sm:px-7 sm:pt-6">
+        <div className="flex flex-none items-start justify-between gap-3 px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-7 sm:pt-6">
           <div className="flex items-center gap-3">
             <span className="grid h-10 w-10 place-items-center rounded-2xl bg-canvas text-ink">
               <Import size={19} aria-hidden="true" />
@@ -414,7 +414,7 @@ export function TrelloImportDialog({ workspace, onClose, onImport }: TrelloImpor
           ) : null}
         </div>
 
-        <div className="flex flex-none flex-wrap items-center justify-end gap-2 border-t border-line/80 px-5 py-4 sm:px-7">
+        <div className="flex flex-none flex-wrap items-center justify-end gap-2 border-t border-line/80 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 sm:px-7 sm:pb-4">
           {preview ? (
             <span className="mr-auto hidden items-center gap-1.5 text-[11.5px] font-semibold text-muted sm:inline-flex">
               <Check size={13} aria-hidden="true" className="text-fern" />

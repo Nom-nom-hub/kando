@@ -11,6 +11,12 @@ import {
 import { getLabelStyle } from '../lib/labels';
 import { PRIORITIES, PRIORITY_LABELS } from '../lib/listSort';
 import { MemberAvatar } from './MemberAvatar';
+import {
+  MobileChipsRow,
+  MobileFilterButton,
+  MobileSheet,
+  MobileSheetFooter,
+} from './MobileSheet';
 
 interface FilterBarProps {
   board: Board;
@@ -40,6 +46,7 @@ export function FilterBar({
   onDeleteSavedFilter,
 }: FilterBarProps) {
   const [openPanel, setOpenPanel] = useState<Panel>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const [filterName, setFilterName] = useState('');
   const activeCount = activeFilterCount(filters);
   const active = hasActiveFilters(filters);
@@ -108,6 +115,25 @@ export function FilterBar({
       aria-label="Card filters"
       className="relative z-20 flex-none border-b border-ink/[0.07] bg-surface/90 px-4 py-2.5 backdrop-blur-md sm:px-6"
     >
+      <div className="flex items-center gap-2 md:hidden">
+        <MobileFilterButton
+          label="Filter & search"
+          activeCount={activeCount}
+          expanded={mobileOpen}
+          onClick={() => setMobileOpen(true)}
+        />
+        <span className="min-w-0 truncate text-[13px] font-semibold text-muted">
+          {chips.length > 0 ? `${chips.length} active` : 'Search, due, labels'}
+        </span>
+      </div>
+      <MobileChipsRow
+        items={chips.map((chip) => ({
+          key: chip.key,
+          label: chip.label,
+          onRemove: () => onChange(removeFilterChip(filters, chip)),
+        }))}
+      />
+      <div className="hidden md:block">
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
           <Filter size={13} aria-hidden="true" />
@@ -422,6 +448,254 @@ export function FilterBar({
             </button>
           ))}
         </div>
+      ) : null}
+      </div>
+
+      {mobileOpen ? (
+        <MobileSheet
+          onClose={() => setMobileOpen(false)}
+          title="Filter cards"
+          footer={
+            <MobileSheetFooter
+              onReset={() => {
+                onChange(clearFilters());
+                setOpenPanel(null);
+              }}
+              onApply={() => setMobileOpen(false)}
+              resetLabel="Reset"
+              applyLabel="Apply"
+            />
+          }
+        >
+          <div className="space-y-4">
+            <label className="block">
+              <span className="text-[13px] font-bold text-ink-soft">Search cards</span>
+              <input
+                id="board-filter-text-mobile"
+                value={filters.text}
+                onChange={(event) => onChange({ ...filters, text: event.target.value })}
+                placeholder="Search cards…"
+                autoComplete="off"
+                className="mt-1.5 h-11 w-full rounded-2xl border border-line bg-surface px-3.5 text-[13px] font-semibold text-ink focus:border-ember-strong"
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="block">
+                <span className="text-[13px] font-bold text-ink-soft">Due date</span>
+                <select
+                  id="board-filter-due-mobile"
+                  value={filters.due}
+                  onChange={(event) => onChange({ ...filters, due: event.target.value as DueFilter })}
+                  className="mt-1.5 h-11 w-full rounded-2xl border border-line bg-surface px-3 text-[13px] font-semibold text-ink focus:border-ember-strong"
+                >
+                  {DUE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="text-[13px] font-bold text-ink-soft">Priority</span>
+                <select
+                  id="board-filter-priority-mobile"
+                  value={filters.priority ?? 'any'}
+                  onChange={(event) =>
+                    onChange({ ...filters, priority: event.target.value as Priority | 'any' })
+                  }
+                  className="mt-1.5 h-11 w-full rounded-2xl border border-line bg-surface px-3 text-[13px] font-semibold text-ink focus:border-ember-strong"
+                >
+                  <option value="any">Any priority</option>
+                  {PRIORITIES.filter((priority) => priority !== 'none').map((priority) => (
+                    <option key={priority} value={priority}>
+                      {PRIORITY_LABELS[priority]}
+                    </option>
+                  ))}
+                  <option value="none">No priority</option>
+                </select>
+              </label>
+            </div>
+
+            <div>
+              <p className="mb-2 text-[13px] font-bold text-ink-soft">Labels</p>
+              {board.labels.length === 0 ? (
+                <p className="text-[13px] text-muted">No labels on this board yet.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by label mobile">
+                  {board.labels.map((label) => {
+                    const selected = filters.labels.includes(label.id);
+                    const style = getLabelStyle(label.color);
+                    return (
+                      <button
+                        key={label.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => toggleLabel(label.id)}
+                        style={
+                          selected
+                            ? { backgroundColor: style.bg, borderColor: style.border, color: style.text }
+                            : undefined
+                        }
+                        className={`inline-flex h-11 items-center gap-2 rounded-full border px-3.5 text-[13px] font-bold transition ${
+                          selected ? '' : 'border-line bg-surface text-ink-soft'
+                        }`}
+                      >
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: label.color }}
+                          aria-hidden="true"
+                        />
+                        {label.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {board.members.length > 0 ? (
+              <div>
+                <p className="mb-2 text-[13px] font-bold text-ink-soft">Members</p>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by member mobile">
+                  {board.members.map((member) => {
+                    const selected = filters.members.includes(member.id);
+                    return (
+                      <button
+                        key={member.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => toggleMember(member.id)}
+                        className={`inline-flex h-11 items-center gap-2 rounded-full border px-3 text-[13px] font-bold transition ${
+                          selected
+                            ? 'border-ink bg-ink text-paper'
+                            : 'border-line bg-surface text-ink-soft'
+                        }`}
+                      >
+                        <MemberAvatar member={member} size="sm" className="ring-0" />
+                        {member.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            {board.customFields.length > 0 ? (
+              <div className="space-y-2.5">
+                <p className="text-[13px] font-bold text-ink-soft">Fields</p>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {board.customFields.map((field) => {
+                    const value = filters.custom?.[field.id] ?? '';
+                    return (
+                      <label key={field.id} className="block">
+                        <span className="text-[13px] font-bold text-ink-soft">{field.name}</span>
+                        {field.type === 'checkbox' ? (
+                          <select
+                            aria-label={`Filter by ${field.name}`}
+                            value={value}
+                            onChange={(event) => setCustomFilter(field.id, event.target.value)}
+                            className="mt-1.5 h-11 w-full rounded-2xl border border-line bg-surface px-3 text-[13px] font-semibold text-ink focus:border-ember-strong"
+                          >
+                            <option value="">Any</option>
+                            <option value="true">Checked</option>
+                            <option value="false">Unchecked</option>
+                          </select>
+                        ) : field.type === 'dropdown' ? (
+                          <select
+                            aria-label={`Filter by ${field.name}`}
+                            value={value}
+                            onChange={(event) => setCustomFilter(field.id, event.target.value)}
+                            className="mt-1.5 h-11 w-full rounded-2xl border border-line bg-surface px-3 text-[13px] font-semibold text-ink focus:border-ember-strong"
+                          >
+                            <option value="">Any</option>
+                            {field.options.map((option) => (
+                              <option key={option} value={option}>
+                                {option}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            type={field.type === 'date' ? 'date' : field.type === 'number' ? 'number' : 'text'}
+                            aria-label={`Filter by ${field.name}`}
+                            value={value}
+                            onChange={(event) => setCustomFilter(field.id, event.target.value)}
+                            placeholder="Any"
+                            className="mt-1.5 h-11 w-full rounded-2xl border border-line bg-surface px-3 text-[13px] font-semibold text-ink focus:border-ember-strong"
+                          />
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            {board.savedFilters.length > 0 ? (
+              <div>
+                <p className="mb-2 text-[13px] font-bold text-ink-soft">Saved filters</p>
+                <ul className="space-y-2">
+                  {board.savedFilters.map((saved) => (
+                    <li key={saved.id} className="flex items-center gap-2 rounded-2xl border border-line bg-paper p-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onChange({
+                            labels: [...saved.filters.labels],
+                            members: [...saved.filters.members],
+                            due: saved.filters.due,
+                            text: saved.filters.text,
+                            priority: saved.filters.priority ?? 'any',
+                            custom: { ...(saved.filters.custom ?? {}) },
+                          });
+                          setMobileOpen(false);
+                        }}
+                        className="min-w-0 flex-1 truncate px-2 py-2 text-left text-[13px] font-bold text-ink"
+                      >
+                        {saved.name}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete saved filter ${saved.name}`}
+                        onClick={() => onDeleteSavedFilter(saved.id)}
+                        className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-muted"
+                      >
+                        <Trash2 size={15} aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {canSaveFilters ? (
+              <form onSubmit={submitSave} className="rounded-2xl border border-line bg-paper p-3">
+                <label htmlFor="saved-filter-name-mobile" className="text-[13px] font-bold text-ink-soft">
+                  Save this filter
+                </label>
+                <div className="mt-2 flex gap-2">
+                  <input
+                    id="saved-filter-name-mobile"
+                    value={filterName}
+                    onChange={(event) => setFilterName(event.target.value)}
+                    maxLength={40}
+                    placeholder="Name this filter…"
+                    autoComplete="off"
+                    className="h-11 min-w-0 flex-1 rounded-2xl border border-line bg-surface px-3 text-[13px] font-semibold text-ink focus:border-ember-strong"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!filterName.trim() || !active}
+                    className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-ink px-4 text-[13px] font-bold text-paper disabled:opacity-40"
+                  >
+                    <Save size={14} aria-hidden="true" />
+                    Save
+                  </button>
+                </div>
+              </form>
+            ) : null}
+          </div>
+        </MobileSheet>
       ) : null}
     </section>
   );

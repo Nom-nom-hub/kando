@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   Activity,
   Archive,
@@ -17,6 +17,7 @@ import {
   Menu,
   Plus,
   Redo2,
+  Search,
   Server,
   Settings2,
   Undo2,
@@ -28,6 +29,7 @@ import { LogoMark, Wordmark } from './Brand';
 import { BoardSwitcher } from './BoardSwitcher';
 import { EditableTitle } from './EditableTitle';
 import { SearchBox } from './SearchBox';
+import { MobileSheet } from './MobileSheet';
 import { StatusChip, type ToastData } from './Toast';
 
 interface ProfileButtonProps {
@@ -191,6 +193,8 @@ export function AppHeader({
   status = null,
   onDismissStatus = () => undefined,
 }: AppHeaderProps) {
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const mobileSearchRef = useRef<HTMLInputElement | null>(null);
   const undoTitle = undoLabel ? `Undo: ${undoLabel}` : 'Undo';
   const redoTitle = redoLabel ? `Redo: ${redoLabel}` : 'Redo';
   const activeWorkspace = getActiveWorkspace(workspace);
@@ -301,6 +305,20 @@ export function AppHeader({
       icon: <Settings2 size={15} />,
       onSelect: onOpenWorkspaceSettings,
     },
+    ...(readOnly
+      ? []
+      : [
+          {
+            label: 'Quick capture',
+            icon: <Plus size={15} />,
+            onSelect: onOpenQuickCapture,
+          },
+        ]),
+    {
+      label: 'Settings',
+      icon: <Settings2 size={15} />,
+      onSelect: onOpenSettings,
+    },
     ...workspaceOptions.map((item, index) => ({
       label: `Switch workspace: ${item.name}`,
       icon:
@@ -392,113 +410,96 @@ export function AppHeader({
   const showBack = activeView !== 'home';
 
   return (
-    <header
-      className="sticky top-0 z-30 flex-none border-b border-line/80 bg-paper/95 backdrop-blur-xl"
-    >
-      {status ? <StatusChip toast={status} onDismiss={onDismissStatus} /> : null}
-      <div className="mx-auto flex w-full max-w-[1440px] flex-col px-4 pb-3 pt-3 sm:px-6 xl:h-[68px] xl:flex-row xl:items-center xl:gap-2 xl:px-6 xl:py-0">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
+    <>
+      <header className="sticky top-0 z-30 flex-none border-b border-line/80 bg-paper/95 backdrop-blur-xl">
+        {status ? <StatusChip toast={status} onDismiss={onDismissStatus} /> : null}
+
+        {/* Phone and tablet header: one compact row. */}
+        <div className="kando-mobile-header flex h-16 w-full items-center gap-1.5 px-3 sm:px-5 xl:hidden">
           {showBack ? (
             <button
               type="button"
               onClick={onGoHome}
               aria-label="Kando — go to workspace home"
-              className="shrink-0 rounded-xl"
+              title="Go to workspace home"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl transition hover:bg-canvas"
             >
-              <span className="hidden sm:inline-flex">
-                <Wordmark />
-              </span>
-              <span className="inline-flex sm:hidden">
-                <LogoMark />
-              </span>
+              <LogoMark />
             </button>
           ) : (
-            <div className="shrink-0">
-              <span className="hidden sm:inline-flex">
-                <Wordmark />
-              </span>
-              <span className="inline-flex sm:hidden">
-                <LogoMark />
-              </span>
+            <div className="grid h-11 w-11 shrink-0 place-items-center">
+              <LogoMark />
             </div>
           )}
-
-          {board ? (
-            <>
-              <button
-                type="button"
-                onClick={onGoHome}
-                title="All boards"
-                className="ml-1 hidden h-9 items-center gap-1 rounded-full px-3 text-[13px] font-bold text-ink-soft transition hover:bg-ink/[0.06] hover:text-ink xl:inline-flex"
-              >
-                <ChevronLeft size={16} aria-hidden="true" />
-                All boards
-              </button>
-              <span className="mx-0.5 hidden h-5 w-px bg-ink/10 xl:block" aria-hidden="true" />
-              <button
-                type="button"
-                onClick={onGoHome}
-                aria-label="Back to workspace"
-                title="Back to workspace"
-                className="ml-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-soft transition hover:bg-ink/[0.06] hover:text-ink xl:hidden"
-              >
-                <ChevronLeft size={19} aria-hidden="true" />
-              </button>
-              <div className="ml-0.5 flex min-w-0 shrink items-center">{boardSwitcher}</div>
-              <div className="min-w-[60px] flex-1">
-                <EditableTitle
-                  as="h1"
-                  value={board.title}
-                  onSave={onRenameBoard}
-                  ariaLabel="board title"
-                  maxLength={80}
-                  className="font-display text-[18px] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[20px]"
-                  viewClassName="block truncate"
-                />
-              </div>
-            </>
-          ) : (
-            <div className="ml-0.5 flex min-w-0 flex-1 items-center gap-1.5 sm:ml-1 sm:gap-2">
-              {workspaceSwitcher}
-              {boardSwitcher}
-            </div>
-          )}
-
-          <div className="flex shrink-0 items-center gap-1.5 xl:hidden">
-            {!board ? (
-              <>
-                <button
-                  type="button"
-                  onClick={onOpenMyCards}
-                  aria-label="My cards"
-                  aria-current={activeView === 'my-cards' ? 'page' : undefined}
-                  className={`hidden h-10 w-10 place-items-center rounded-full border transition sm:grid ${
-                    activeView === 'my-cards'
-                      ? 'border-ink bg-ink text-paper'
-                      : 'border-line bg-surface text-ink-soft hover:bg-canvas hover:text-ink'
-                  }`}
-                >
-                  <LayoutGrid size={17} aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={onNewBoard}
-                  aria-label="New board"
-                  className="hidden h-10 items-center gap-1.5 rounded-full bg-ink pl-3 pr-3.5 text-[13px] font-bold text-paper transition hover:bg-[#2b352f] sm:inline-flex"
-                >
-                  <Plus size={16} aria-hidden="true" />
-                  New
-                </button>
-              </>
-            ) : null}
-            {workspaceMenuButton('hidden min-[360px]:grid xl:hidden')}
+          <div className="flex min-w-0 flex-1 items-center">{boardSwitcher}</div>
+          <button
+            type="button"
+            data-testid="mobile-search-button"
+            onClick={() => setMobileSearchOpen(true)}
+            aria-label="Search cards"
+            title="Search cards"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas hover:text-ink"
+          >
+            <Search size={18} aria-hidden="true" />
+          </button>
+          {workspaceMenuButton('grid')}
+          <div className="hidden shrink-0 sm:block">
             <ProfileButton displayName={workspace.settings.displayName} onClick={onOpenSettings} compact />
           </div>
         </div>
 
-        {/* Mobile search + compact actions */}
-        <div className="mt-2.5 flex w-full items-center gap-1.5 xl:hidden">
-          <div className="min-w-0 flex-1">
+        {/* Desktop header. */}
+        <div className="mx-auto hidden w-full max-w-[1440px] items-center gap-2 px-6 xl:flex xl:h-[68px]">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {showBack ? (
+              <button
+                type="button"
+                onClick={onGoHome}
+                aria-label="Kando — go to workspace home"
+                className="shrink-0 rounded-xl"
+              >
+                <Wordmark />
+              </button>
+            ) : (
+              <div className="shrink-0">
+                <Wordmark />
+              </div>
+            )}
+
+            {board ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onGoHome}
+                  title="All boards"
+                  className="ml-1 inline-flex h-9 items-center gap-1 rounded-full px-3 text-[13px] font-bold text-ink-soft transition hover:bg-ink/[0.06] hover:text-ink"
+                >
+                  <ChevronLeft size={16} aria-hidden="true" />
+                  All boards
+                </button>
+                <span className="mx-0.5 h-5 w-px bg-ink/10" aria-hidden="true" />
+                <div className="ml-0.5 flex min-w-0 shrink items-center">{boardSwitcher}</div>
+                <div className="min-w-[60px] flex-1">
+                  <EditableTitle
+                    as="h1"
+                    value={board.title}
+                    onSave={onRenameBoard}
+                    ariaLabel="board title"
+                    maxLength={80}
+                    className="font-display text-[20px] font-semibold leading-tight tracking-[-0.02em] text-ink"
+                    viewClassName="block truncate"
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="ml-1 flex min-w-0 flex-1 items-center gap-2">
+                {workspaceSwitcher}
+                {boardSwitcher}
+              </div>
+            )}
+          </div>
+
+          <div className="w-[240px] flex-none">
             <SearchBox
               workspace={workspace}
               currentBoardId={board?.id}
@@ -506,77 +507,81 @@ export function AppHeader({
               focusRef={searchFocusRef}
             />
           </div>
+
           <div className="flex shrink-0 items-center gap-0.5">
+            {board ? workspaceSwitcher : null}
+            {workspaceMenuButton('grid')}
+            <HeaderIconButton
+              label="Open planner"
+              onClick={onOpenPlanner}
+              active={activeView === 'planner'}
+            >
+              <CalendarDays size={17} aria-hidden="true" />
+            </HeaderIconButton>
+            <HeaderIconButton
+              label="Open reports"
+              onClick={onOpenReports}
+              active={activeView === 'reports'}
+            >
+              <FileBarChart size={17} aria-hidden="true" />
+            </HeaderIconButton>
+            <HeaderIconButton
+              label="Open workspace activity"
+              onClick={onOpenActivity}
+              active={activeView === 'activity'}
+            >
+              <Activity size={17} aria-hidden="true" />
+            </HeaderIconButton>
+            {myCardsButton}
+            <span
+              title={undoTitle}
+              className="hidden h-10 max-w-[150px] items-center truncate rounded-full bg-surface/60 px-3 text-[11px] font-semibold text-muted 2xl:inline-flex"
+            >
+              {undoLabel ? `Undo: ${undoLabel}` : 'Nothing to undo'}
+            </span>
             {undoRedo}
+            <span className="mx-0.5 h-5 w-px bg-ink/10" aria-hidden="true" />
             {captureButton}
             {inboxButton}
             {commandButton}
+            <HeaderIconButton label="Keyboard shortcuts (?)" onClick={onOpenShortcuts}>
+              <Keyboard size={17} aria-hidden="true" />
+            </HeaderIconButton>
+            {!board ? (
+              <button
+                type="button"
+                onClick={onNewBoard}
+                className="ml-0.5 inline-flex h-9 items-center gap-1.5 rounded-full bg-ink px-3 text-[13px] font-bold text-paper shadow-sm transition hover:bg-[#2b352f]"
+              >
+                <Plus size={16} aria-hidden="true" />
+                New board
+              </button>
+            ) : null}
+            <div className="ml-0.5">
+              <ProfileButton displayName={workspace.settings.displayName} onClick={onOpenSettings} />
+            </div>
           </div>
         </div>
+      </header>
 
-        <div className="hidden w-[180px] flex-none xl:block 2xl:w-[240px]">
+      {mobileSearchOpen ? (
+        <MobileSheet
+          onClose={() => setMobileSearchOpen(false)}
+          title="Search cards"
+          initialFocusRef={mobileSearchRef as unknown as RefObject<HTMLElement | null>}
+        >
           <SearchBox
+            inline
             workspace={workspace}
             currentBoardId={board?.id}
-            onSelectResult={onSelectSearchResult}
-            focusRef={searchFocusRef}
+            onSelectResult={(result) => {
+              setMobileSearchOpen(false);
+              onSelectSearchResult(result);
+            }}
+            focusRef={mobileSearchRef}
           />
-        </div>
-
-        <div className="hidden shrink-0 items-center gap-1 xl:flex xl:gap-0.5">
-          {board ? workspaceSwitcher : null}
-          {workspaceMenuButton('hidden xl:grid')}
-          <HeaderIconButton
-            label="Open planner"
-            onClick={onOpenPlanner}
-            active={activeView === 'planner'}
-          >
-            <CalendarDays size={17} aria-hidden="true" />
-          </HeaderIconButton>
-          <HeaderIconButton
-            label="Open reports"
-            onClick={onOpenReports}
-            active={activeView === 'reports'}
-          >
-            <FileBarChart size={17} aria-hidden="true" />
-          </HeaderIconButton>
-          <HeaderIconButton
-            label="Open workspace activity"
-            onClick={onOpenActivity}
-            active={activeView === 'activity'}
-          >
-            <Activity size={17} aria-hidden="true" />
-          </HeaderIconButton>
-          {myCardsButton}
-          <span
-            title={undoTitle}
-            className="hidden h-10 max-w-[150px] items-center truncate rounded-full bg-surface/60 px-3 text-[11px] font-semibold text-muted 2xl:inline-flex"
-          >
-            {undoLabel ? `Undo: ${undoLabel}` : 'Nothing to undo'}
-          </span>
-          {undoRedo}
-          <span className="mx-0.5 h-5 w-px bg-ink/10" aria-hidden="true" />
-          {captureButton}
-          {inboxButton}
-          {commandButton}
-          <HeaderIconButton label="Keyboard shortcuts (?)" onClick={onOpenShortcuts}>
-            <Keyboard size={17} aria-hidden="true" />
-          </HeaderIconButton>
-          {!board ? (
-            <button
-              type="button"
-              onClick={onNewBoard}
-              className="ml-0.5 inline-flex h-9 items-center gap-1.5 rounded-full bg-ink px-3 text-[13px] font-bold text-paper shadow-sm transition hover:bg-[#2b352f]"
-            >
-              <Plus size={16} aria-hidden="true" />
-              New board
-            </button>
-          ) : null}
-          <div className="ml-0.5">
-            <ProfileButton displayName={workspace.settings.displayName} onClick={onOpenSettings} />
-          </div>
-        </div>
-      </div>
-    </header>
+        </MobileSheet>
+      ) : null}
+    </>
   );
 }

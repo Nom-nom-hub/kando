@@ -474,7 +474,12 @@ test.describe('phone and tablet layout', () => {
     await expect(cardByTitle(page, 'Refresh the pricing page')).toBeVisible();
     await expectNoPageOverflow(page);
 
-    await page.getByRole('tab', { name: 'List view' }).click();
+    const chooseView = async (name: string) => {
+      await page.getByTestId('mobile-view-button').click();
+      await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+    };
+
+    await chooseView('List');
     await expect(
       page
         .locator('ul[aria-label^="All cards"]')
@@ -482,11 +487,11 @@ test.describe('phone and tablet layout', () => {
     ).toBeVisible();
     await expectNoPageOverflow(page);
 
-    await page.getByRole('tab', { name: 'Calendar view' }).click();
+    await chooseView('Calendar');
     await expect(page.getByRole('button', { name: 'Next month' })).toBeVisible();
     await expectNoPageOverflow(page);
 
-    await page.getByRole('tab', { name: 'Board view' }).click();
+    await chooseView('Board');
     await page.getByRole('button', { name: 'Open card: Refresh the pricing page' }).click();
     const dialog = page.getByRole('dialog', { name: 'Card: Refresh the pricing page' });
     await expect(dialog).toBeVisible();

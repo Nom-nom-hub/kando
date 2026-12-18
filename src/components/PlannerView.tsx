@@ -10,6 +10,7 @@ import {
 import { getActiveWorkspace } from '../lib/roles';
 import { PRIORITY_LABELS } from '../lib/listSort';
 import { priorityBadgeClass } from './CardExtras';
+import { MobileChipsRow, MobileFilterButton, MobileSheet, MobileSheetFooter } from './MobileSheet';
 
 interface PlannerViewProps {
   workspace: KandoState;
@@ -30,9 +31,15 @@ export function PlannerView({
 }: PlannerViewProps) {
   const activeWorkspace = getActiveWorkspace(workspace);
   const [anchor, setAnchor] = useState(() => new Date(now));
-  const days = useMemo(
+  const [hideDone, setHideDone] = useState(false);
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const allDays = useMemo(
     () => buildPlannerWeek(workspace, anchor, { workspaceId: activeWorkspace.id }),
     [workspace, anchor, activeWorkspace.id],
+  );
+  const days = useMemo(
+    () => (hideDone ? allDays.map((day) => ({ ...day, cards: day.cards.filter((card) => !card.dueDone) })) : allDays),
+    [allDays, hideDone],
   );
   const total = plannerTotalCards(days);
   const rangeLabel = plannerWeekRangeLabel(anchor);
@@ -180,25 +187,25 @@ export function PlannerView({
   return (
     <main
       data-testid="planner-view"
-      className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas pb-28 md:pb-10"
+      className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-10"
     >
-      <div className="mx-auto w-full max-w-[1320px] px-4 pt-5 sm:px-6 lg:px-8">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
+      <div className="mx-auto w-full max-w-[1320px] px-4 pt-3 sm:px-6 sm:pt-5 lg:px-8">
+        <div className="flex items-center justify-between gap-2 md:items-end md:gap-4">
+          <div className="min-w-0">
             <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft">
               <span className="h-1.5 w-1.5 rounded-full bg-ember" aria-hidden="true" />
               {activeWorkspace.name}
-              <span className="mx-1 h-1 w-1 rounded-full bg-ink/25" aria-hidden="true" />
-              <span className="text-muted">Week view</span>
+              <span className="mx-1 hidden h-1 w-1 rounded-full bg-ink/25 sm:inline-block" aria-hidden="true" />
+              <span className="hidden text-muted sm:inline">Week view</span>
             </p>
-            <h1 className="mt-1.5 font-display text-[32px] font-semibold leading-none tracking-[-0.035em] text-ink sm:text-[36px]">
+            <h1 className="mt-1 font-display text-[28px] font-semibold leading-none tracking-[-0.03em] text-ink sm:mt-1.5 sm:text-[36px]">
               Planner
             </h1>
-            <p className="mt-1.5 max-w-[600px] text-[13.5px] leading-snug text-ink-soft">
+            <p className="mt-1.5 hidden max-w-[600px] text-[13.5px] leading-snug text-ink-soft sm:block">
               Every card with a due date across your boards, in one calm week.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Planner week">
+          <div className="hidden flex-wrap items-center gap-2 md:flex" role="group" aria-label="Planner week">
             <button
               type="button"
               aria-label="Previous week"
@@ -227,10 +234,27 @@ export function PlannerView({
               This week
             </button>
           </div>
+          <div className="md:hidden">
+            <MobileFilterButton
+              label="Planner options"
+              activeCount={hideDone ? 1 : 0}
+              expanded={mobileFilterOpen}
+              onClick={() => setMobileFilterOpen(true)}
+            />
+          </div>
+        </div>
+        <div className="mt-2 flex items-center gap-2 md:hidden">
+          <span className="min-w-0 truncate rounded-full border border-line bg-surface px-3 py-1.5 text-[13px] font-bold text-ink">{rangeLabel}</span>
+          {hideDone ? <span className="shrink-0 text-[13px] font-semibold text-muted">Done hidden</span> : null}
+        </div>
+        <div className="-mx-4">
+          <MobileChipsRow
+            items={hideDone ? [{ key: 'hide-done', label: 'Hide done', onRemove: () => setHideDone(false) }] : []}
+          />
         </div>
 
         {total === 0 ? (
-          <div className="mt-7 rounded-[28px] border border-dashed border-ink/15 bg-surface/70 px-6 py-12 text-center shadow-card">
+          <div className="mt-4 rounded-[28px] border border-dashed border-ink/15 bg-surface/70 px-5 py-9 text-center shadow-card sm:mt-7 sm:px-6 sm:py-12">
             <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-canvas text-ember-strong">
               <CalendarDays size={24} aria-hidden="true" />
             </div>
@@ -260,12 +284,12 @@ export function PlannerView({
             </div>
           </div>
         ) : (
-          <div className="mt-7 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7">
+          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:mt-7 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4 2xl:grid-cols-7">
             {days.map((day) => (
               <section
                 key={day.date}
                 aria-label={`${day.weekday}, ${day.date}`}
-                className={`min-h-[190px] rounded-[22px] border p-3 shadow-[0_1px_2px_rgba(28,35,31,0.04)] ${
+                className={`min-h-0 rounded-[22px] border p-3 shadow-[0_1px_2px_rgba(28,35,31,0.04)] sm:min-h-[190px] ${
                   day.isToday
                     ? 'border-ember-strong/45 bg-ember-soft/55'
                     : 'border-line bg-surface/80'
@@ -334,6 +358,71 @@ export function PlannerView({
           </div>
         )}
       </div>
+      {mobileFilterOpen ? (
+        <MobileSheet
+          onClose={() => setMobileFilterOpen(false)}
+          title="Planner options"
+          footer={
+            <MobileSheetFooter
+              onReset={() => {
+                setAnchor(new Date(now));
+                setHideDone(false);
+              }}
+              onApply={() => setMobileFilterOpen(false)}
+              resetLabel="Reset"
+              applyLabel="Apply"
+            />
+          }
+        >
+          <div className="space-y-4">
+            <div>
+              <p className="mb-2 text-[13px] font-bold text-ink-soft">Week</p>
+              <div className="grid grid-cols-[44px_1fr_44px] items-center gap-2" role="group" aria-label="Planner week phone">
+                <button
+                  type="button"
+                  aria-label="Previous week"
+                  onClick={() => setAnchor((current) => shiftPlannerWeek(current, -1))}
+                  className="grid h-11 w-11 place-items-center rounded-full border border-line bg-surface text-ink"
+                >
+                  <ChevronLeft size={17} aria-hidden="true" />
+                </button>
+                <span className="inline-flex h-11 min-w-0 items-center justify-center truncate rounded-2xl border border-line bg-surface px-2 text-[13px] font-bold text-ink">
+                  {rangeLabel}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Next week"
+                  onClick={() => setAnchor((current) => shiftPlannerWeek(current, 1))}
+                  className="grid h-11 w-11 place-items-center rounded-full border border-line bg-surface text-ink"
+                >
+                  <ChevronRight size={17} aria-hidden="true" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAnchor(new Date(now))}
+                className="mt-2 inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-full border border-line bg-surface px-4 text-[13px] font-bold text-ink"
+              >
+                <CalendarDays size={14} aria-hidden="true" />
+                This week
+              </button>
+            </div>
+            <button
+              type="button"
+              aria-pressed={hideDone}
+              onClick={() => setHideDone((value) => !value)}
+              className={`flex h-12 w-full items-center justify-between gap-3 rounded-2xl border px-4 text-[14px] font-bold transition ${
+                hideDone ? 'border-ink bg-ink text-paper' : 'border-line bg-surface text-ink'
+              }`}
+            >
+              Hide completed cards
+              <span className={`rounded-full px-2 py-0.5 text-[13px] ${hideDone ? 'bg-paper/20' : 'bg-ink/[0.07]'}`}>
+                {hideDone ? 'On' : 'Off'}
+              </span>
+            </button>
+          </div>
+        </MobileSheet>
+      ) : null}
     </main>
   );
 }

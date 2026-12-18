@@ -19,6 +19,8 @@ import { buildInbox, type InboxActivityItem, type InboxItem } from '../lib/inbox
 import { PRIORITY_LABELS } from '../lib/listSort';
 import { getActiveWorkspace, getWorkspaceBoards } from '../lib/roles';
 
+import { MobileChipsRow, MobileFilterButton, MobileSheet, MobileSheetFooter } from './MobileSheet';
+
 interface InboxViewProps {
   workspace: KandoState;
   now: Date;
@@ -143,7 +145,7 @@ function InboxRows({
         <button
           type="button"
           onClick={() => setShowAll((value) => !value)}
-          className="mt-2 inline-flex h-8 items-center rounded-full px-2.5 text-[12px] font-bold text-ember-strong transition hover:bg-ember-soft"
+          className="mt-1 inline-flex h-11 items-center rounded-full px-3 text-[13px] font-bold text-ember-strong transition hover:bg-ember-soft"
         >
           {showAll ? 'Show less' : `Show ${hidden} more`}
         </button>
@@ -205,7 +207,7 @@ function InboxSection({
               type="button"
               onClick={() => setCollapsed((value) => !value)}
               aria-expanded={!collapsed}
-              className={`flex w-full items-center gap-2 text-left font-bold text-ink ${
+              className={`flex min-h-11 w-full items-center gap-2 text-left font-bold text-ink ${
                 compact ? 'text-[13.5px]' : 'text-[14px]'
               }`}
             >
@@ -285,7 +287,7 @@ function ActivityList({
         <button
           type="button"
           onClick={() => setShowAll((value) => !value)}
-          className="mt-2 inline-flex h-8 items-center rounded-full px-2.5 text-[12px] font-bold text-ember-strong transition hover:bg-ember-soft"
+          className="mt-1 inline-flex h-11 items-center rounded-full px-3 text-[13px] font-bold text-ember-strong transition hover:bg-ember-soft"
         >
           {showAll ? 'Show less' : `Show ${hidden} more`}
         </button>
@@ -309,6 +311,7 @@ export function InboxView({
   const activeWorkspace = getActiveWorkspace(workspace);
   const captureInputRef = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState<InboxFilter>('all');
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const inbox = useMemo(
     () =>
       buildInbox(workspace, now, {
@@ -640,31 +643,31 @@ export function InboxView({
   return (
     <main
       data-testid="inbox-view"
-      className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas pb-28 md:pb-8"
+      className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-8"
     >
-      <div className="mx-auto w-full max-w-[1320px] px-4 pt-5 sm:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-[1320px] px-4 pt-3 sm:px-6 sm:pt-5 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <p className="inline-flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-ink-soft">
               <span className="h-1.5 w-1.5 rounded-full bg-ember" aria-hidden="true" />
               {activeWorkspace.name}
-              <span className="h-1 w-1 rounded-full bg-ink/25" aria-hidden="true" />
-              <span className="inline-flex items-center gap-1 text-muted">
+              <span className="hidden h-1 w-1 rounded-full bg-ink/25 sm:inline-block" aria-hidden="true" />
+              <span className="hidden items-center gap-1 text-muted sm:inline-flex">
                 <Lock size={11} aria-hidden="true" />
                 Only you can see this
               </span>
             </p>
-            <h1 className="mt-1 font-display text-[32px] font-semibold leading-none tracking-[-0.035em] text-ink sm:text-[36px]">
+            <h1 className="mt-0.5 font-display text-[28px] font-semibold leading-none tracking-[-0.03em] text-ink sm:mt-1 sm:text-[36px]">
               Inbox
             </h1>
-            <p className="mt-1.5 max-w-[680px] text-[13.5px] leading-snug text-ink-soft">
+            <p className="mt-1.5 hidden max-w-[680px] text-[13.5px] leading-snug text-ink-soft sm:block">
               Cards assigned to you, due dates, mentions, and recent activity on your cards.
             </p>
           </div>
           <button
             type="button"
             onClick={onOpenPlanner}
-            className="inline-flex h-9 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-[13px] font-bold text-ink transition hover:bg-canvas"
+            className="hidden h-11 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-[13px] font-bold text-ink transition hover:bg-canvas sm:inline-flex sm:h-9"
           >
             <CalendarDays size={15} aria-hidden="true" />
             Open planner
@@ -673,16 +676,16 @@ export function InboxView({
 
         <aside
           aria-label="Inbox quick capture"
-          className="mt-4 rounded-2xl border border-line bg-surface p-3 shadow-card"
+          className="mt-3 rounded-2xl border border-line bg-surface p-3 shadow-card sm:mt-4"
         >
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3 sm:gap-y-2">
             <div className="flex items-center gap-2">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-ink text-paper">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-ink text-paper">
                 <Plus size={16} aria-hidden="true" />
               </span>
               <div>
-                <h2 className="text-[13.5px] font-bold text-ink">Quick capture</h2>
-                <p className="text-[11px] text-muted">Add a card to any list in this workspace.</p>
+                <h2 className="text-[14px] font-bold text-ink">Quick capture</h2>
+                <p className="hidden text-[12px] text-muted sm:block">Add a card to any list in this workspace.</p>
               </div>
             </div>
             {readOnly ? (
@@ -694,8 +697,11 @@ export function InboxView({
                 Create a board and a list first. Then you can capture cards here.
               </p>
             ) : (
-              <form onSubmit={submitCapture} className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                <label className="min-w-[180px] flex-1">
+              <form
+                onSubmit={submitCapture}
+                className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:flex sm:flex-1 sm:flex-wrap"
+              >
+                <label className="col-span-3 min-w-0 sm:min-w-[180px] sm:flex-1 sm:basis-auto">
                   <span className="sr-only">Card title</span>
                   <input
                     ref={captureInputRef}
@@ -707,10 +713,10 @@ export function InboxView({
                     maxLength={140}
                     placeholder="Card title…"
                     autoComplete="off"
-                    className="h-9 w-full rounded-full border border-line bg-paper px-3.5 text-[13.5px] font-semibold text-ink transition focus:border-ember-strong"
+                    className="h-11 w-full rounded-2xl border border-line bg-paper px-3 text-[14px] font-semibold text-ink transition focus:border-ember-strong sm:h-9 sm:px-3.5 sm:rounded-full"
                   />
                 </label>
-                <label>
+                <label className="min-w-0 flex-1 sm:flex-none">
                   <span className="sr-only">Inbox board</span>
                   <select
                     aria-label="Inbox board"
@@ -721,7 +727,7 @@ export function InboxView({
                       const nextBoard = boards.find((board) => board.id === nextBoardId);
                       setListId(nextBoard?.lists.find((list) => !list.archived)?.id ?? '');
                     }}
-                    className="h-9 max-w-[180px] rounded-full border border-line bg-paper px-3 text-[12.5px] font-bold text-ink transition focus:border-ember-strong"
+                    className="h-11 w-full rounded-2xl border border-line bg-paper px-2 text-[13px] font-bold text-ink transition focus:border-ember-strong sm:h-9 sm:max-w-[180px] sm:rounded-full sm:px-3 sm:text-[12.5px]"
                   >
                     {boards.map((board) => (
                       <option key={board.id} value={board.id}>
@@ -730,14 +736,14 @@ export function InboxView({
                     ))}
                   </select>
                 </label>
-                <label>
+                <label className="min-w-0 flex-1 sm:flex-none">
                   <span className="sr-only">Inbox list</span>
                   <select
                     aria-label="Inbox list"
                     value={selectedListId}
                     onChange={(event) => setListId(event.target.value)}
                     disabled={activeLists.length === 0}
-                    className="h-9 max-w-[160px] rounded-full border border-line bg-paper px-3 text-[12.5px] font-bold text-ink transition focus:border-ember-strong disabled:opacity-50"
+                    className="h-11 w-full rounded-2xl border border-line bg-paper px-2 text-[13px] font-bold text-ink transition focus:border-ember-strong disabled:opacity-50 sm:h-9 sm:max-w-[160px] sm:rounded-full sm:px-3 sm:text-[12.5px]"
                   >
                     {activeLists.length === 0 ? (
                       <option value="">No lists</option>
@@ -752,11 +758,13 @@ export function InboxView({
                 </label>
                 <button
                   type="submit"
+                  aria-label="Add to board"
                   disabled={!title.trim() || !selectedListId}
-                  className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-ink px-4 text-[13px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
+                  className="inline-flex h-11 w-auto shrink-0 items-center justify-center gap-1.5 rounded-full bg-ink px-3.5 text-[13px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40 sm:h-9 sm:w-auto sm:px-4"
                 >
                   <Plus size={14} aria-hidden="true" />
-                  Add to board
+                  <span className="sm:hidden">Add</span>
+                  <span className="hidden sm:inline">Add to board</span>
                 </button>
               </form>
             )}
@@ -768,7 +776,33 @@ export function InboxView({
           ) : null}
         </aside>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="mt-3 md:mt-4">
+          <div className="mb-2 flex items-center gap-2 md:hidden">
+            <MobileFilterButton
+              label="Filter inbox"
+              activeCount={filter === 'all' ? 0 : 1}
+              expanded={mobileFilterOpen}
+              onClick={() => setMobileFilterOpen(true)}
+            />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-[12px] font-bold text-muted">
+              <Lock size={12} aria-hidden="true" />
+              Private
+            </span>
+          </div>
+          <MobileChipsRow
+            items={
+              filter === 'all'
+                ? []
+                : [
+                    {
+                      key: filter,
+                      label: tabs.find((tab) => tab.id === filter)?.label ?? filter,
+                      onRemove: () => setFilter('all'),
+                    },
+                  ]
+            }
+          />
+          <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
           <div
             role="tablist"
             aria-label="Inbox filters"
@@ -805,10 +839,11 @@ export function InboxView({
             <Lock size={12} aria-hidden="true" />
             Private to you
           </span>
+          </div>
         </div>
 
         {totalItems === 0 ? (
-          <div className="mt-4 rounded-[24px] border border-dashed border-line-strong bg-surface/70 px-6 py-8 text-center shadow-card">
+          <div className="mt-3 rounded-[24px] border border-dashed border-line-strong bg-surface/70 px-6 py-8 text-center shadow-card sm:mt-4">
             <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-canvas text-ember-strong">
               <InboxIcon size={22} aria-hidden="true" />
             </div>
@@ -820,7 +855,7 @@ export function InboxView({
             </p>
           </div>
         ) : (
-          <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
+          <div className="mt-3 grid items-start gap-3 sm:mt-4 sm:gap-4 lg:grid-cols-2">
             {show('assigned') ? (
               <InboxSection
                 id="assigned"
@@ -914,6 +949,46 @@ export function InboxView({
           </div>
         )}
       </div>
+      {mobileFilterOpen ? (
+        <MobileSheet
+          onClose={() => setMobileFilterOpen(false)}
+          title="Filter inbox"
+          footer={
+            <MobileSheetFooter
+              onReset={() => setFilter('all')}
+              onApply={() => setMobileFilterOpen(false)}
+              resetLabel="Reset"
+              applyLabel="Apply"
+            />
+          }
+        >
+          <div className="grid gap-2" role="group" aria-label="Inbox filter options">
+            {tabs.map((tab) => {
+              const selected = filter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setFilter(tab.id)}
+                  className={`flex h-12 w-full items-center justify-between gap-3 rounded-2xl border px-4 text-[14px] font-bold transition ${
+                    selected ? 'border-ink bg-ink text-paper' : 'border-line bg-surface text-ink'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[13px] leading-5 ${
+                      selected ? 'bg-paper/20 text-paper' : 'bg-ink/[0.08] text-ink-soft'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </MobileSheet>
+      ) : null}
     </main>
   );
 }

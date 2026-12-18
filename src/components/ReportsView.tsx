@@ -31,6 +31,7 @@ import {
 } from '../lib/reports';
 import { getActiveWorkspace } from '../lib/roles';
 import { readableAvatarStyle } from '../lib/labels';
+import { MobileChipsRow, MobileFilterButton, MobileSheet, MobileSheetFooter } from './MobileSheet';
 
 interface ReportsViewProps {
   workspace: KandoState;
@@ -70,7 +71,7 @@ function Panel({
   return (
     <section
       aria-label={title}
-      className={`report-section rounded-[24px] border border-line bg-surface p-4 shadow-card sm:p-5 ${className}`}
+      className={`report-section min-w-0 rounded-[24px] border border-line bg-surface p-4 shadow-card sm:p-5 ${className}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2.5">
@@ -256,6 +257,7 @@ export function ReportsView({
   const activeWorkspace = getActiveWorkspace(workspace);
   const [range, setRange] = useState<ReportRange>(30);
   const [boardId, setBoardId] = useState<string>('all');
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
   const boards = useMemo(
     () =>
@@ -285,13 +287,13 @@ export function ReportsView({
   if (boards.length === 0) {
     return (
       <main className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas">
-        <div className="report-page mx-auto w-full max-w-[1180px] px-4 py-6 sm:px-6 lg:px-8">
+        <div className="report-page mx-auto w-full max-w-[1180px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:py-8 lg:px-8">
           <div>
             <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft">
               <span className="h-1.5 w-1.5 rounded-full bg-ember" aria-hidden="true" />
               Workspace reports
             </p>
-            <h1 className="mt-2 font-display text-[36px] font-semibold leading-none tracking-[-0.035em] text-ink sm:text-[44px]">
+            <h1 className="mt-1.5 font-display text-[30px] font-semibold leading-none tracking-[-0.03em] text-ink sm:mt-2 sm:text-[44px]">
               Reports
             </h1>
             <p className="mt-2 max-w-[620px] text-sm leading-relaxed text-ink-soft">
@@ -355,16 +357,16 @@ export function ReportsView({
 
   return (
     <main className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas">
-      <div className="report-page mx-auto w-full max-w-[1180px] px-4 py-6 sm:px-6 lg:px-8">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="report-page mx-auto w-full max-w-[1180px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:py-8 lg:px-8">
+        <div className="flex items-start justify-between gap-2 md:items-end md:gap-4">
           <div className="min-w-0">
-            <p className="inline-flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft">
+            <p className="hidden flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft sm:inline-flex">
               <span className="h-1.5 w-1.5 rounded-full bg-ember" aria-hidden="true" />
               Workspace reports
               <span className="h-1 w-1 rounded-full bg-ink/25" aria-hidden="true" />
               <span className="text-muted">{workspaceName}</span>
             </p>
-            <h1 className="mt-2 font-display text-[36px] font-semibold leading-none tracking-[-0.035em] text-ink sm:text-[44px]">
+            <h1 className="mt-1.5 font-display text-[30px] font-semibold leading-none tracking-[-0.03em] text-ink sm:mt-2 sm:text-[44px]">
               Reports
             </h1>
             <p className="mt-2 max-w-[640px] text-sm leading-relaxed text-ink-soft">
@@ -375,7 +377,15 @@ export function ReportsView({
               Generated {generatedLabel}
             </p>
           </div>
-          <div className="print-hide no-print flex flex-wrap items-center gap-2" data-print="hide">
+          <div className="print-hide no-print flex shrink-0 items-center gap-2 md:hidden">
+            <MobileFilterButton
+              label="Report options"
+              activeCount={(range !== 30 ? 1 : 0) + (effectiveBoardId !== 'all' ? 1 : 0)}
+              expanded={mobileFilterOpen}
+              onClick={() => setMobileFilterOpen(true)}
+            />
+          </div>
+          <div className="print-hide no-print hidden flex-wrap items-center gap-2 md:flex" data-print="hide">
             <label className="flex items-center gap-2">
               <span className="sr-only">Date range</span>
               <select
@@ -437,11 +447,32 @@ export function ReportsView({
           </div>
         </div>
 
-        <div className="report-section mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="-mx-4 md:hidden">
+          <MobileChipsRow
+            items={[
+              ...(range !== 30
+                ? [{
+                    key: 'range',
+                    label: REPORT_RANGES.find((item) => item.value === range)?.label ?? 'Range',
+                    onRemove: () => setRange(30),
+                  }]
+                : []),
+              ...(effectiveBoardId !== 'all'
+                ? [{
+                    key: 'board',
+                    label: boards.find((board) => board.id === effectiveBoardId)?.title ?? 'Board',
+                    onRemove: () => setBoardId('all'),
+                  }]
+                : []),
+            ]}
+          />
+        </div>
+
+        <div className="report-section mt-3 grid grid-cols-2 gap-2.5 sm:mt-6 sm:gap-3 lg:grid-cols-4">
           {summaryStats.map((stat) => (
             <div
               key={stat.label}
-              className="rounded-[22px] border border-line bg-surface p-4 shadow-card"
+              className="rounded-[22px] border border-line bg-surface p-3 shadow-card sm:p-4"
             >
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
@@ -454,7 +485,7 @@ export function ReportsView({
                   {stat.icon}
                 </span>
               </div>
-              <p className="mt-2.5 font-display text-[29px] font-semibold leading-none tracking-[-0.03em] text-ink tabular-nums sm:text-[32px]">
+              <p className="mt-2 font-display text-[25px] font-semibold leading-none tracking-[-0.03em] text-ink tabular-nums sm:mt-2.5 sm:text-[32px]">
                 {stat.value}
               </p>
               <p className="mt-1.5 text-[11.5px] leading-snug text-muted">{stat.hint}</p>
@@ -462,7 +493,7 @@ export function ReportsView({
           ))}
         </div>
 
-        <div className="mt-5 space-y-5">
+        <div className="mt-4 space-y-4 sm:mt-5 sm:space-y-5">
           <Panel
             title="Weekly trend"
             subtitle={`Cards created and completed per week · ${data.rangeLabel}`}
@@ -769,6 +800,85 @@ export function ReportsView({
           </div>
         </div>
       </div>
+      {mobileFilterOpen ? (
+        <MobileSheet
+          onClose={() => setMobileFilterOpen(false)}
+          title="Report options"
+          footer={
+            <MobileSheetFooter
+              onReset={() => {
+                setRange(30);
+                setBoardId('all');
+              }}
+              onApply={() => setMobileFilterOpen(false)}
+              resetLabel="Reset"
+              applyLabel="Apply"
+            />
+          }
+        >
+          <div className="space-y-4">
+            <label className="block">
+              <span className="text-[13px] font-bold text-ink-soft">Date range</span>
+              <select
+                aria-label="Date range phone"
+                value={range}
+                onChange={(event) => setRange(Number(event.target.value) as ReportRange)}
+                className="mt-1.5 h-12 w-full rounded-2xl border border-line bg-surface px-3.5 text-[14px] font-bold text-ink focus:border-ember-strong"
+              >
+                {REPORT_RANGES.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-[13px] font-bold text-ink-soft">Board</span>
+              <select
+                aria-label="Board phone"
+                value={effectiveBoardId}
+                onChange={(event) => setBoardId(event.target.value)}
+                className="mt-1.5 h-12 w-full rounded-2xl border border-line bg-surface px-3.5 text-[14px] font-bold text-ink focus:border-ember-strong"
+              >
+                <option value="all">All boards</option>
+                {boards.map((board) => (
+                  <option key={board.id} value={board.id}>
+                    {board.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl border border-line-strong bg-surface px-3 text-[13px] font-bold text-ink"
+              >
+                <Printer size={15} aria-hidden="true" />
+                Print / PDF
+              </button>
+              {canExportCsv ? (
+                <button
+                  type="button"
+                  onClick={() => downloadCsv(data, now)}
+                  className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl bg-ink px-3 text-[13px] font-bold text-paper"
+                >
+                  <Download size={15} aria-hidden="true" />
+                  Export CSV
+                </button>
+              ) : (
+                <a
+                  href="/billing"
+                  className="inline-flex h-12 items-center justify-center gap-1.5 rounded-2xl border border-line-strong bg-surface px-3 text-[13px] font-bold text-ink"
+                >
+                  <Download size={15} aria-hidden="true" />
+                  Export · Pro
+                </a>
+              )}
+            </div>
+          </div>
+        </MobileSheet>
+      ) : null}
     </main>
   );
 }

@@ -30,13 +30,13 @@ export function BoardCalendarView({ board, filters, now, onOpenCard }: BoardCale
 
   return (
     <div className="mx-auto w-full max-w-[1180px]">
-      <div className="overflow-hidden rounded-[24px] border border-ink/[0.08] bg-surface shadow-card">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-5">
+      <div className="min-w-0 overflow-hidden rounded-[24px] border border-ink/[0.08] bg-surface shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2.5 sm:gap-3 sm:px-5 sm:py-3">
           <div className="flex items-center gap-2">
             <span className="grid h-9 w-9 place-items-center rounded-xl bg-canvas text-ink-soft">
               <CalendarDays size={17} aria-hidden="true" />
             </span>
-            <h2 className="font-display text-[22px] font-semibold tracking-[-0.02em] text-ink sm:text-[26px]">
+            <h2 className="font-display text-[20px] font-semibold tracking-[-0.02em] text-ink sm:text-[26px]">
               {monthLabel(cursor.year, cursor.month)}
             </h2>
           </div>
@@ -45,14 +45,14 @@ export function BoardCalendarView({ board, filters, now, onOpenCard }: BoardCale
               type="button"
               aria-label="Previous month"
               onClick={() => setCursor((value) => shiftMonth(value.year, value.month, -1))}
-              className="grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas"
+              className="grid h-11 w-11 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas sm:h-9 sm:w-9"
             >
               <ChevronLeft size={17} aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={goToday}
-              className="h-9 rounded-full border border-line bg-surface px-3.5 text-[12px] font-bold text-ink-soft transition hover:bg-canvas"
+              className="h-11 rounded-full border border-line bg-surface px-3.5 text-[13px] font-bold text-ink-soft transition hover:bg-canvas sm:h-9 sm:text-[12px]"
             >
               Today
             </button>
@@ -60,20 +60,20 @@ export function BoardCalendarView({ board, filters, now, onOpenCard }: BoardCale
               type="button"
               aria-label="Next month"
               onClick={() => setCursor((value) => shiftMonth(value.year, value.month, 1))}
-              className="grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas"
+              className="grid h-11 w-11 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas sm:h-9 sm:w-9"
             >
               <ChevronRight size={17} aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        <div className="kando-scroll overflow-x-auto">
-          <div className="min-w-[640px]">
+        <div className="kando-scroll overflow-x-auto sm:overflow-x-auto">
+          <div className="min-w-0 sm:min-w-[640px]">
             <div className="grid grid-cols-7 border-b border-line bg-canvas/60">
               {WEEKDAYS.map((day) => (
                 <div
                   key={day}
-                  className="px-2 py-2 text-center text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted"
+                  className="px-0.5 py-1.5 text-center text-[11px] font-bold uppercase tracking-[0.04em] text-muted sm:px-2 sm:py-2 sm:text-[10.5px] sm:tracking-[0.12em]"
                 >
                   {day}
                 </div>
@@ -81,13 +81,13 @@ export function BoardCalendarView({ board, filters, now, onOpenCard }: BoardCale
             </div>
             <div className="grid grid-cols-7">
               {cells.map((cell) => {
-                if (!cell.date) return <div key={`empty-${cell.day}`} className="min-h-[104px] border-b border-r border-line/70" />;
+                if (!cell.date) return <div key={`empty-${cell.day}`} className="min-h-[64px] border-b border-r border-line/70 sm:min-h-[104px]" />;
                 const dayCards = grouped.get(cell.date) ?? [];
                 const selected = selectedDay === cell.date;
                 return (
                   <div
                     key={cell.date}
-                    className={`min-h-[104px] border-b border-r border-line/70 p-1.5 ${
+                    className={`flex min-h-[64px] min-w-0 flex-col items-center border-b border-r border-line/70 p-0.5 sm:block sm:min-h-[104px] sm:p-1.5 ${
                       cell.inMonth ? 'bg-surface' : 'bg-canvas/45'
                     } ${selected ? 'ring-2 ring-inset ring-ember-strong/60' : ''}`}
                   >
@@ -96,7 +96,7 @@ export function BoardCalendarView({ board, filters, now, onOpenCard }: BoardCale
                       onClick={() => setSelectedDay(cell.date!)}
                       aria-label={`Select ${cell.date}${dayCards.length ? `, ${dayCards.length} cards` : ''}`}
                       aria-pressed={selected}
-                      className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-[11px] font-bold transition ${
+                      className={`grid h-11 w-11 place-items-center rounded-full px-1 text-[12px] font-bold transition sm:h-6 sm:w-6 sm:min-w-6 sm:px-1.5 sm:text-[11px] ${
                         cell.isToday
                           ? 'bg-ember-strong text-white'
                           : cell.inMonth
@@ -106,7 +106,13 @@ export function BoardCalendarView({ board, filters, now, onOpenCard }: BoardCale
                     >
                       {cell.day}
                     </button>
-                    <div className="mt-1 space-y-1">
+                    {dayCards.length > 0 ? (
+                      <span className="mt-0.5 text-[11px] font-bold leading-none text-ember-strong sm:hidden">
+                        {dayCards.length}
+                        <span className="sr-only"> cards</span>
+                      </span>
+                    ) : null}
+                    <div className="mt-1 hidden space-y-1 sm:block">
                       {dayCards.slice(0, 3).map((item) => {
                         const badge = getDueBadgeState(item.card.dueDate, item.card.dueDone, now);
                         return (
@@ -148,7 +154,7 @@ export function BoardCalendarView({ board, filters, now, onOpenCard }: BoardCale
         </div>
       </div>
 
-      <div className="mt-4 rounded-[22px] border border-ink/[0.08] bg-surface p-4 shadow-card">
+      <div className="mt-3 rounded-[22px] border border-ink/[0.08] bg-surface p-3.5 shadow-card sm:mt-4 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-ink">
             {selectedDay ? formatDueDate(selectedDay, now) : 'Selected day'}
@@ -173,7 +179,7 @@ export function BoardCalendarView({ board, filters, now, onOpenCard }: BoardCale
                 <button
                   type="button"
                   onClick={() => onOpenCard(item.card.id)}
-                  className="flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-paper px-3 py-2.5 text-left transition hover:border-line-strong"
+                  className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-line bg-paper px-3 py-2.5 text-left transition hover:border-line-strong"
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-[13px] font-bold text-ink">

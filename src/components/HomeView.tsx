@@ -42,6 +42,12 @@ import { getArchivedCards, getArchivedLists } from '../lib/views';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { BoardArt, EmptyWorkspaceIllustration } from './Brand';
 import { EditableTitle, type EditableTitleHandle } from './EditableTitle';
+import {
+  MobileChipsRow,
+  MobileFilterButton,
+  MobileSheet,
+  MobileSheetFooter,
+} from './MobileSheet';
 
 interface HomeViewProps {
   workspace: KandoState;
@@ -200,7 +206,7 @@ function BoardCard({
           role="presentation"
           data-board-cover
           onClick={onOpen}
-          className="relative block aspect-[16/9] w-full cursor-pointer overflow-hidden text-left"
+          className="relative block aspect-[16/4.3] w-full cursor-pointer overflow-hidden text-left sm:aspect-[16/9]"
           style={{ background: background.css }}
         >
           <BoardArt
@@ -210,13 +216,13 @@ function BoardCard({
           <span className="absolute inset-0 bg-gradient-to-t from-black/30 via-black/0 to-white/10" aria-hidden="true" />
           <span
             data-board-badge="background"
-            className="absolute left-4 top-4 inline-flex max-w-[calc(100%-8rem)] items-center gap-1.5 truncate rounded-full bg-black/60 px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white backdrop-blur-md"
+            className="absolute left-4 top-4 hidden max-w-[calc(100%-8rem)] items-center gap-1.5 truncate rounded-full bg-black/60 px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white backdrop-blur-md sm:inline-flex"
           >
             {background.name}
           </span>
           <span
             data-board-badge="counts"
-            className="absolute bottom-4 left-4 inline-flex max-w-[calc(100%-2rem)] items-center gap-2 truncate rounded-full bg-black/65 px-3 py-1.5 text-[11.5px] font-semibold text-white backdrop-blur-md"
+            className="absolute bottom-2 left-2 inline-flex max-w-[calc(100%-2rem)] items-center gap-2 truncate rounded-full bg-black/65 px-3 py-1.5 text-[11.5px] font-semibold text-white backdrop-blur-md sm:bottom-4 sm:left-4"
           >
             <Columns3 size={13} aria-hidden="true" />
             {pluralize(listCount, 'list')}
@@ -226,14 +232,14 @@ function BoardCard({
         </div>
         <div
           data-board-actions="cover"
-          className="absolute right-3.5 top-3.5 z-10 flex items-center gap-2"
+          className="absolute right-2 top-2 z-10 flex items-center gap-2 sm:right-3.5 sm:top-3.5"
         >
           <button
             type="button"
             onClick={toggleStar}
             aria-pressed={board.starred}
             aria-label={board.starred ? `Unstar ${board.title}` : `Star ${board.title}`}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-white/60 bg-white/90 text-ink-soft shadow-sm backdrop-blur-md transition hover:scale-105 hover:bg-white"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-white/60 bg-white/90 text-ink-soft shadow-sm backdrop-blur-md transition hover:scale-105 hover:bg-white sm:h-10 sm:w-10"
           >
             <Star
               size={17}
@@ -246,14 +252,14 @@ function BoardCard({
             type="button"
             onClick={onOpen}
             aria-label={`Open board: ${board.title}`}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-ink shadow-sm transition hover:scale-105 hover:bg-white"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white text-ink shadow-sm transition hover:scale-105 hover:bg-white sm:h-10 sm:w-10"
           >
             <ArrowUpRight size={17} aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      <div className="mt-4 flex items-start gap-2 px-0.5">
+      <div className="mt-2 flex items-start gap-2 px-0.5 sm:mt-4">
         <div className="min-w-0 flex-1">
           <div data-board-title>
             <EditableTitle
@@ -263,14 +269,14 @@ function BoardCard({
               onSave={(title) => onUpdate((state) => renameBoard(state, board.id, title), 'Rename board')}
               ariaLabel={`board title: ${board.title}`}
               maxLength={80}
-              className="font-display text-[22px] font-semibold leading-snug tracking-[-0.015em] text-ink"
+              className="font-display text-[18px] font-semibold leading-snug tracking-[-0.015em] text-ink sm:text-[22px]"
               viewClassName="block break-words"
             />
           </div>
-          <p className="mt-1 line-clamp-2 text-[13.5px] leading-relaxed text-muted">
+          <p className="mt-0.5 hidden line-clamp-1 text-[13px] leading-relaxed text-muted sm:mt-1 sm:block sm:line-clamp-2 sm:text-[13.5px]">
             {board.description || 'A fresh board, ready when you are.'}
           </p>
-          <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] font-semibold text-ink-soft">
+          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] font-semibold text-ink-soft sm:mt-2.5 sm:gap-x-3 sm:text-[12px]">
             <span className="inline-flex items-center gap-1.5">
               <Columns3 size={13} aria-hidden="true" className="text-muted" />
               {pluralize(listCount, 'list')}
@@ -279,12 +285,12 @@ function BoardCard({
               <StickyNote size={13} aria-hidden="true" className="text-muted" />
               {pluralize(cardCount, 'card')}
             </span>
-            <span className="inline-flex items-center gap-1.5">
+            <span className="hidden items-center gap-1.5 sm:inline-flex">
               <VisibilityIcon visibility={board.visibility} />
               {VISIBILITY_LABELS[board.visibility]}
             </span>
             {collection ? (
-              <span className="inline-flex items-center gap-1.5 text-ink-soft">
+              <span className="hidden items-center gap-1.5 text-ink-soft sm:inline-flex">
                 <FolderKanban size={13} aria-hidden="true" className="text-muted" />
                 {collection.name}
               </span>
@@ -307,7 +313,7 @@ function BoardCard({
           <ActionMenu
             label={`Board actions for ${board.title}`}
             actions={actions}
-            buttonClassName="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-ink/[0.06] hover:text-ink"
+            buttonClassName="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted transition hover:bg-ink/[0.06] hover:text-ink sm:h-10 sm:w-10"
           />
         </div>
       </div>
@@ -337,6 +343,7 @@ export function HomeView({
   const [filter, setFilter] = useState<'all' | 'starred'>('all');
   const [grouping, setGrouping] = useState<'all' | 'collections'>('collections');
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const activeWorkspace = getActiveWorkspace(workspace);
   const collections = activeWorkspace.collections;
   const workspaceBoards = getWorkspaceBoards(workspace, activeWorkspace.id);
@@ -425,33 +432,33 @@ export function HomeView({
   return (
     <div
       data-testid="home-view"
-      className="kando-scroll flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pb-24 md:pb-0"
+      className="kando-scroll flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-clip pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-0"
     >
       {/* Compact header: boards stay above the fold on laptop screens. */}
       <section className="relative flex-none border-b border-line/70 bg-surface/55">
-        <div className="mx-auto w-full max-w-[1360px] px-4 py-3 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2.5">
-            <div className="min-w-0 flex-1 basis-[320px]">
-              <p className="inline-flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-ink-soft">
+        <div className="mx-auto w-full max-w-[1360px] px-4 py-2.5 sm:px-6 sm:py-3 lg:px-8">
+          <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2">
+            <div className="hidden min-w-0 flex-1 basis-[320px] sm:block">
+              <p className="inline-flex flex-wrap items-center gap-2 text-[13px] font-bold uppercase tracking-[0.12em] text-ink-soft sm:text-[11px] sm:tracking-[0.16em]">
                 <span className="h-1.5 w-1.5 rounded-full bg-ember" aria-hidden="true" />
                 {activeWorkspace.name}
-                <span className="h-1 w-1 rounded-full bg-ink/25" aria-hidden="true" />
-                <span className="text-muted">Local-first workspace</span>
+                <span className="hidden h-1 w-1 rounded-full bg-ink/25 sm:inline-block" aria-hidden="true" />
+                <span className="hidden text-muted sm:inline">Local-first workspace</span>
               </p>
-              <h1 className="mt-1 font-display text-[28px] font-semibold leading-[1.05] tracking-[-0.03em] text-ink sm:text-[30px]">
+              <h1 className="mt-0.5 font-display text-[22px] font-semibold leading-[1.08] tracking-[-0.025em] text-ink sm:mt-1 sm:text-[30px]">
                 Make room for{' '}
                 <span className="italic text-ember-strong">work that matters.</span>
               </h1>
-              <p className="mt-0.5 line-clamp-1 max-w-[640px] text-[13.5px] leading-snug text-ink-soft">
+              <p className="mt-0.5 hidden line-clamp-1 max-w-[640px] text-[13.5px] leading-snug text-ink-soft sm:block">
                 {activeWorkspace.description ||
                   'A calm place to plan projects, move work forward, and see what needs attention next.'}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="kando-chip-row flex w-full flex-nowrap items-center gap-1 overflow-x-auto pb-0.5 sm:w-auto sm:flex-wrap sm:gap-2 sm:overflow-visible sm:pb-0">
               <button
                 type="button"
                 onClick={onNewBoard}
-                className="inline-flex h-10 items-center gap-2 rounded-full bg-ink px-4 text-[13.5px] font-bold text-paper shadow-sm transition hover:bg-[#2b352f]"
+                className="inline-flex h-11 shrink-0 items-center gap-1 rounded-full bg-ink px-2.5 text-[13px] font-bold text-paper shadow-sm transition hover:bg-[#2b352f] sm:h-10 sm:gap-2 sm:px-4 sm:text-[13.5px]"
               >
                 <Plus size={16} aria-hidden="true" />
                 New board
@@ -459,23 +466,26 @@ export function HomeView({
               <button
                 type="button"
                 onClick={onNewFromTemplate}
-                className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-[13.5px] font-bold text-ink transition hover:bg-canvas"
+                className="inline-flex h-11 shrink-0 items-center gap-1 rounded-full border border-line bg-surface px-2.5 text-[13px] font-bold text-ink transition hover:bg-canvas sm:h-10 sm:gap-2 sm:px-3.5 sm:text-[13.5px]"
               >
                 <LayoutTemplate size={15} aria-hidden="true" />
-                New from template
+                <span className="sm:hidden">Template</span>
+                <span className="hidden sm:inline">New from template</span>
               </button>
               <button
                 type="button"
                 onClick={onOpenTrelloImport}
-                className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-[13.5px] font-bold text-ink transition hover:bg-canvas"
+                aria-label="Import from Trello"
+                className="inline-flex h-11 shrink-0 items-center gap-1 rounded-full border border-line bg-surface px-2.5 text-[13px] font-bold text-ink transition hover:bg-canvas sm:h-10 sm:gap-2 sm:px-3.5 sm:text-[13.5px]"
               >
                 <Import size={15} aria-hidden="true" />
-                Import from Trello
+                <span className="sm:hidden">Import</span>
+                <span className="hidden sm:inline">Import from Trello</span>
               </button>
               <button
                 type="button"
                 onClick={onOpenMyCards}
-                className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-[13.5px] font-bold text-ink transition hover:bg-canvas"
+                className="hidden h-10 shrink-0 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-[13.5px] font-bold text-ink transition hover:bg-canvas sm:inline-flex"
               >
                 <LayoutGrid size={15} aria-hidden="true" />
                 My cards
@@ -485,16 +495,16 @@ export function HomeView({
 
           <div
             aria-label="Workspace pulse"
-            className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-2xl border border-line bg-paper/80 px-3 py-1.5"
+            className="mt-2 hidden items-center gap-x-3 gap-y-1 overflow-hidden rounded-2xl border border-line bg-paper/80 px-3 py-1.5 sm:mt-2.5 sm:flex sm:flex-wrap sm:gap-y-1.5"
           >
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
+            <span className="hidden items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-muted sm:inline-flex">
               <Sparkles size={13} aria-hidden="true" className="text-ember-strong" />
               Workspace pulse
             </span>
             {stats.map((stat) => (
               <span key={stat.label} className="inline-flex items-baseline gap-1.5">
                 <stat.icon size={13} aria-hidden="true" className="self-center text-muted" />
-                <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
+                <span className="hidden text-[11px] font-bold uppercase tracking-[0.06em] text-muted sm:inline">
                   {stat.label}
                 </span>
                 <span className="font-display text-[20px] font-semibold leading-none tracking-[-0.02em] text-ink">
@@ -502,7 +512,7 @@ export function HomeView({
                 </span>
               </span>
             ))}
-            <span className="flex w-full min-w-0 flex-1 basis-full items-center gap-1.5 sm:ml-auto sm:w-auto sm:min-w-[140px] sm:max-w-[220px] sm:basis-auto">
+            <span className="hidden w-full min-w-0 flex-1 basis-full items-center gap-1.5 sm:ml-auto sm:flex sm:w-auto sm:min-w-[140px] sm:max-w-[220px] sm:basis-auto">
               <span className="whitespace-nowrap text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
                 Checklist {progressPercent}%
               </span>
@@ -516,7 +526,7 @@ export function HomeView({
                 {stepsDone}/{stepsTotal}
               </span>
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-fern-soft px-2.5 py-1 text-[11px] font-bold text-fern">
+            <span className="ml-auto hidden items-center gap-1.5 rounded-full bg-fern-soft px-2.5 py-1 text-[11px] font-bold text-fern sm:inline-flex">
               <span className="h-1.5 w-1.5 rounded-full bg-fern-soft ring-2 ring-fern" aria-hidden="true" />
               Saved locally
             </span>
@@ -525,9 +535,9 @@ export function HomeView({
       </section>
 
       {/* Boards */}
-      <section className="relative mx-auto w-full max-w-[1360px] flex-1 px-4 pb-5 pt-4 sm:px-6 lg:px-8">
+      <section className="relative mx-auto w-full max-w-[1360px] flex-1 px-4 pb-5 pt-2 sm:px-6 sm:pt-4 lg:px-8">
         {recentBoards.length > 0 && filter === 'all' ? (
-          <div className="mb-3">
+          <div className="mb-3 hidden md:block">
             <h2 className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted">
               Recently viewed boards
             </h2>
@@ -557,22 +567,22 @@ export function HomeView({
           </div>
         ) : null}
 
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
+        <div className="flex items-center justify-between gap-2 md:items-end md:gap-4">
+          <div className="min-w-0">
             <div className="flex items-center gap-2.5">
-              <h2 className="font-display text-[26px] font-semibold tracking-[-0.025em] text-ink sm:text-[28px]">
+              <h2 className="font-display text-[23px] font-semibold tracking-[-0.025em] text-ink sm:text-[28px]">
                 Your boards
               </h2>
               <span className="rounded-full border border-line bg-surface/70 px-2.5 py-0.5 text-[12px] font-bold text-ink-soft">
                 {activeBoards.length}
               </span>
             </div>
-            <p className="mt-1 text-sm text-muted">
+            <p className="mt-0.5 hidden text-sm text-muted sm:block">
               Pick up where you left off, or start something new.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="hidden flex-wrap items-center gap-2 md:flex">
             {activeBoards.length > 0 ? (
               <div
                 className="flex items-center gap-1 rounded-full border border-line bg-surface/70 p-1"
@@ -672,7 +682,25 @@ export function HomeView({
               ) : null}
             </button>
           </div>
+          <div className="md:hidden">
+            <MobileFilterButton
+              label="Filter"
+              activeCount={(filter !== 'all' ? 1 : 0) + (collections.length > 0 && grouping === 'all' ? 1 : 0)}
+              expanded={mobileFilterOpen}
+              onClick={() => setMobileFilterOpen(true)}
+            />
+          </div>
         </div>
+        <MobileChipsRow
+          items={[
+            ...(filter === 'starred'
+              ? [{ key: 'starred', label: 'Starred', onRemove: () => setFilter('all') }]
+              : []),
+            ...(collections.length > 0 && grouping === 'all'
+              ? [{ key: 'all-boards', label: 'All boards', onRemove: () => setGrouping('collections') }]
+              : []),
+          ]}
+        />
 
         {activeBoards.length === 0 ? (
           <div className="mt-7 rounded-[32px] border border-line bg-surface/70 px-5 py-9 text-center shadow-card sm:px-10 sm:py-12">
@@ -759,7 +787,7 @@ export function HomeView({
                         [section.id]: !previous[section.id],
                       }))
                     }
-                    className="flex w-full items-center gap-2 rounded-xl py-1 text-left transition hover:text-ink"
+                    className="kando-collection-toggle flex w-full items-center gap-2 rounded-xl py-0.5 text-left transition hover:text-ink"
                   >
                     {collapsed ? (
                       <ChevronRight size={18} aria-hidden="true" className="text-muted" />
@@ -767,7 +795,7 @@ export function HomeView({
                       <ChevronDown size={18} aria-hidden="true" className="text-muted" />
                     )}
                     <FolderKanban size={16} aria-hidden="true" className="text-ember-strong" />
-                    <h3 className="min-w-0 flex-1 truncate font-display text-[21px] font-semibold tracking-[-0.015em] text-ink">
+                    <h3 className="min-w-0 flex-1 truncate font-display text-[18px] font-semibold tracking-[-0.015em] text-ink sm:text-[21px]">
                       {section.name}
                     </h3>
                     <span className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11.5px] font-bold text-ink-soft">
@@ -781,7 +809,7 @@ export function HomeView({
                         (⋯ → Move to collection).
                       </p>
                     ) : (
-                      <div className="mt-3 grid grid-cols-1 gap-x-4 gap-y-5 min-[480px]:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
+                      <div className="mt-2 grid grid-cols-1 gap-x-4 gap-y-3 min-[480px]:grid-cols-2 sm:mt-3 sm:gap-y-5 xl:grid-cols-1 2xl:grid-cols-2">
                         {section.boards.map(renderBoardCard)}
                       </div>
                     )
@@ -791,7 +819,7 @@ export function HomeView({
             })}
           </div>
         ) : (
-          <div className="mt-5 grid grid-cols-1 gap-x-5 gap-y-7 md:grid-cols-2 xl:grid-cols-3">
+          <div className="mt-3 grid grid-cols-1 gap-x-5 gap-y-4 sm:mt-5 sm:gap-y-7 md:grid-cols-2 xl:grid-cols-3">
             {visibleBoards.map(renderBoardCard)}
           </div>
         )}
@@ -821,6 +849,91 @@ export function HomeView({
           </div>
         </div>
       </footer>
+
+      {mobileFilterOpen ? (
+        <MobileSheet
+          onClose={() => setMobileFilterOpen(false)}
+          title="Filter boards"
+          footer={
+            <MobileSheetFooter
+              onReset={() => {
+                setFilter('all');
+                setGrouping('collections');
+                setCollapsedSections({});
+              }}
+              onApply={() => setMobileFilterOpen(false)}
+              resetLabel="Reset"
+              applyLabel="Apply"
+            />
+          }
+        >
+          <div className="space-y-5">
+            {activeBoards.length > 0 ? (
+              <div>
+                <p className="mb-2 text-[13px] font-bold text-ink-soft">Show boards</p>
+                <div className="grid grid-cols-2 gap-2" role="group" aria-label="Filter boards mobile">
+                  {[
+                    { id: 'all' as const, label: 'All', icon: LayoutGrid },
+                    { id: 'starred' as const, label: 'Starred', icon: Star },
+                  ].map((option) => {
+                    const selected = filter === option.id;
+                    const Icon = option.icon;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setFilter(option.id)}
+                        className={`inline-flex h-12 items-center justify-center gap-2 rounded-2xl border text-[14px] font-bold transition ${
+                          selected
+                            ? 'border-ink bg-ink text-paper'
+                            : 'border-line bg-surface text-ink'
+                        }`}
+                      >
+                        <Icon size={16} aria-hidden="true" />
+                        {option.label}
+                        {option.id === 'starred' && starredCount > 0 ? (
+                          <span className="rounded-full bg-paper/20 px-1.5 text-[12px] leading-5">
+                            {starredCount}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+            {collections.length > 0 && filter === 'all' ? (
+              <div>
+                <p className="mb-2 text-[13px] font-bold text-ink-soft">Group boards</p>
+                <div className="grid grid-cols-2 gap-2" role="group" aria-label="Group boards mobile">
+                  {[
+                    { id: 'collections' as const, label: 'By collection' },
+                    { id: 'all' as const, label: 'All boards' },
+                  ].map((option) => {
+                    const selected = grouping === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setGrouping(option.id)}
+                        className={`inline-flex h-12 items-center justify-center rounded-2xl border px-2 text-[14px] font-bold transition ${
+                          selected
+                            ? 'border-ink bg-ink text-paper'
+                            : 'border-line bg-surface text-ink'
+                        }`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </MobileSheet>
+      ) : null}
     </div>
   );
 }

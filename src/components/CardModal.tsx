@@ -28,6 +28,7 @@ import {
   ListTree,
   MessageSquare,
   Mic,
+  MoreHorizontal,
   Paperclip,
   Pencil,
   Play,
@@ -103,6 +104,7 @@ import {
   getDueBadgeState,
 } from '../lib/date';
 import { getLabelStyle, nextMemberColor } from '../lib/labels';
+import { ActionMenu } from './ActionMenu';
 import { saveCardAsTemplate } from '../lib/pro';
 import {
   CustomFieldsSection,
@@ -1678,7 +1680,7 @@ export function CardModal({
       panelClassName="max-w-[960px] max-sm:max-h-[96dvh] max-sm:rounded-[24px] sm:max-h-[92dvh]"
     >
       <div className="flex min-h-0 flex-col">
-        <div className="flex flex-none items-center justify-between gap-3 border-b border-line/80 px-5 py-3 sm:px-7">
+        <div className="flex flex-none items-center justify-between gap-3 border-b border-line/80 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-7 sm:py-3">
           <p className="min-w-0 truncate text-[11.5px] font-bold uppercase tracking-[0.12em] text-muted">
             {board.title} <span className="mx-1 text-muted/50">/</span> {list.title}
           </p>
@@ -1686,18 +1688,18 @@ export function CardModal({
             type="button"
             onClick={onClose}
             aria-label="Close card"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted transition hover:bg-canvas hover:text-ink"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted transition hover:bg-canvas hover:text-ink sm:h-9 sm:w-9"
           >
             <X size={18} aria-hidden="true" />
           </button>
         </div>
 
-        <div className="kando-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-8 pt-4 sm:px-7">
+        <div className="kando-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-4 sm:px-7">
           <h2 id="card-modal-title" className="sr-only">
             Card: {card.title}
           </h2>
           {readOnly ? (
-            <h1 className="px-2 py-1 font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[32px]">
+            <h1 className="px-2 py-1 font-display text-[24px] font-semibold leading-tight tracking-[-0.025em] text-ink sm:text-[32px]">
               {card.title}
             </h1>
           ) : (
@@ -1717,7 +1719,7 @@ export function CardModal({
                   }
                 }}
                 maxLength={140}
-                className="w-full rounded-2xl border border-transparent bg-transparent px-2 py-1 font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink transition hover:border-line focus:border-line focus:bg-paper sm:text-[32px]"
+                className="w-full rounded-2xl border border-transparent bg-transparent px-2 py-1 font-display text-[24px] font-semibold leading-tight tracking-[-0.025em] text-ink transition hover:border-line focus:border-line focus:bg-paper sm:text-[32px]"
               />
             </>
           )}
@@ -1730,7 +1732,7 @@ export function CardModal({
               </span>
             </div>
           ) : (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 px-1">
+          <div className="mt-2 hidden flex-wrap items-center gap-1.5 px-1 sm:flex">
             <button
               type="button"
               onClick={onDuplicate}
@@ -2510,6 +2512,44 @@ export function CardModal({
               </Section>
             </aside>
           </div>
+        </div>
+        <div className="flex flex-none items-center gap-2 border-t border-line/80 bg-surface px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:hidden">
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex h-12 flex-1 items-center justify-center rounded-full bg-ink px-4 text-[14px] font-bold text-paper"
+          >
+            Done
+          </button>
+          {!readOnly ? (
+            <ActionMenu
+              label="Card actions"
+              actions={[
+                { label: 'Duplicate card', icon: <Copy size={15} />, onSelect: onDuplicate },
+                { label: 'Move card', icon: <ArrowRightLeft size={15} />, onSelect: onMove },
+                { label: 'Archive card', icon: <Archive size={15} />, onSelect: onArchive },
+                {
+                  label: 'Save as template',
+                  icon: <LayoutTemplate size={15} />,
+                  onSelect: () =>
+                    onChange(
+                      (state) => saveCardAsTemplate(state, board.id, card.id, undefined, displayName),
+                      'Save card as template',
+                    ),
+                },
+                {
+                  label: 'Delete card',
+                  icon: <Trash2 size={15} />,
+                  danger: true,
+                  separatorBefore: true,
+                  onSelect: onDelete,
+                },
+              ]}
+              buttonClassName="grid h-12 w-12 place-items-center rounded-full border border-line-strong bg-surface text-ink"
+            >
+              <MoreHorizontal size={20} aria-hidden="true" />
+            </ActionMenu>
+          ) : null}
         </div>
       </div>
     </Modal>

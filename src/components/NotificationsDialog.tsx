@@ -93,7 +93,7 @@ export function NotificationsDialog({ session, onClose, onJump }: NotificationsD
       panelClassName="max-w-[580px] max-sm:max-h-[94dvh] max-sm:rounded-[24px] sm:max-h-[86dvh]"
     >
       <div className="flex min-h-0 flex-col">
-        <div className="flex flex-none items-start justify-between gap-3 px-5 pt-5 sm:px-7 sm:pt-6">
+        <div className="flex flex-none items-start justify-between gap-3 px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-7 sm:pt-6">
           <div className="flex items-center gap-3">
             <span className="relative grid h-10 w-10 place-items-center rounded-2xl bg-canvas text-ink">
               <Bell size={19} aria-hidden="true" />

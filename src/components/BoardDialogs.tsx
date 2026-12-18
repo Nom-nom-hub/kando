@@ -94,7 +94,7 @@ export function CreateBoardDialog({
       panelClassName="max-w-[570px] max-sm:max-h-[94dvh] max-sm:rounded-[24px] sm:max-h-[92dvh]"
     >
       <form onSubmit={handleSubmit} className="flex min-h-0 flex-col">
-        <div className="flex flex-none items-center justify-between px-5 pt-5 sm:px-7 sm:pt-6">
+        <div className="flex flex-none items-center justify-between px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-7 sm:pt-6">
           <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-ember-strong">
             <span className="h-1.5 w-1.5 rounded-full bg-ember" aria-hidden="true" />
             New board
@@ -160,7 +160,7 @@ export function CreateBoardDialog({
           </fieldset>
         </div>
 
-        <div className="flex flex-none items-center justify-end gap-2 border-t border-line/80 px-5 py-4 sm:px-7">
+        <div className="flex flex-none items-center justify-end gap-2 border-t border-line/80 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 sm:px-7 sm:pb-4">
           <button
             type="button"
             onClick={onClose}
@@ -200,7 +200,7 @@ export function CoverPickerDialog({ board, onClose, onApply }: CoverPickerDialog
       panelClassName="max-w-[570px] max-sm:rounded-[24px]"
     >
       <div className="flex min-h-0 flex-col">
-        <div className="flex flex-none items-center justify-between px-5 pt-5 sm:px-7 sm:pt-6">
+        <div className="flex flex-none items-center justify-between px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-7 sm:pt-6">
           <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-ember-strong">
             <span className="h-1.5 w-1.5 rounded-full bg-ember" aria-hidden="true" />
             Board cover
@@ -242,7 +242,7 @@ export function CoverPickerDialog({ board, onClose, onApply }: CoverPickerDialog
           </div>
         </div>
 
-        <div className="flex flex-none items-center justify-end gap-2 border-t border-line/80 px-5 py-4 sm:px-7">
+        <div className="flex flex-none items-center justify-end gap-2 border-t border-line/80 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 sm:px-7 sm:pb-4">
           <button
             type="button"
             onClick={onClose}

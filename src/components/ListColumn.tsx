@@ -65,6 +65,7 @@ interface ListColumnProps {
   onSortList: (listId: string, key: ListSortKey | null) => void;
   composerRequest?: { nonce: number } | null;
   onFocusList?: (listId: string) => void;
+  className?: string;
 }
 
 interface CardListProps {
@@ -246,6 +247,7 @@ export function ListColumn({
   onSortList,
   composerRequest = null,
   onFocusList,
+  className = '',
 }: ListColumnProps) {
   const {
     attributes,
@@ -445,7 +447,7 @@ export function ListColumn({
       onFocusCapture={() => onFocusList?.(list.id)}
       className={`flex h-full max-h-full shrink-0 flex-col rounded-[22px] border border-ink/[0.06] bg-canvas/85 shadow-card backdrop-blur-md transition-shadow ${
         list.collapsed ? 'w-[min(72vw,220px)] sm:w-[220px]' : 'w-[min(84vw,300px)] sm:w-[300px]'
-      } ${isDragging ? 'opacity-40' : ''}`}
+      } ${isDragging ? 'opacity-40' : ''} ${className}`}
     >
       <header className="kando-list-header flex flex-none items-start justify-between gap-1 px-3 pb-1 pt-3">
         <div className="flex min-w-0 flex-1 items-start gap-1">

@@ -471,7 +471,7 @@ export function BoardTimelineView({ board, filters, now, onOpenCard }: BoardTime
                     onClick={() => onOpenCard(ref.cardId)}
                     aria-label={`Open card ${ref.title}`}
                     title={`${ref.title} · ${ref.listTitle}`}
-                    className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1.5 text-left text-[12px] font-bold text-ink transition hover:border-line-strong hover:bg-canvas"
+                    className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1.5 text-left text-[12px] font-bold text-ink transition hover:border-line-strong hover:bg-canvas"
                   >
                     <span className="truncate">{ref.title}</span>
                     <span className="shrink-0 text-[10.5px] font-semibold text-muted">
@@ -503,7 +503,7 @@ export function BoardTimelineView({ board, filters, now, onOpenCard }: BoardTime
                     onClick={() => onOpenCard(ref.cardId)}
                     aria-label={`Open card ${ref.title}`}
                     title={`${ref.title} · ${formatRefDates(ref)}`}
-                    className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1.5 text-left text-[12px] font-bold text-ink transition hover:border-line-strong hover:bg-canvas"
+                    className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1.5 text-left text-[12px] font-bold text-ink transition hover:border-line-strong hover:bg-canvas"
                   >
                     <span className="truncate">{ref.title}</span>
                     <span className="shrink-0 text-[10.5px] font-semibold text-muted">

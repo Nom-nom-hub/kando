@@ -273,7 +273,7 @@ test('touch drag reorders lists and keeps the new order after reload', async ({ 
   expect(await cardTitlesInList(page, 'Todo')).toEqual(['Todo card']);
 
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Edit board title' })).toHaveText('Touch list order check');
+  await expect(page.locator('header').getByRole('button', { name: 'Switch board: Touch list order check' })).toBeVisible();
   await expect.poll(() => listTitles(page)).toEqual(['Doing', 'Todo']);
   expect(await cardTitlesInList(page, 'Doing')).toEqual(['Doing card']);
   expect(await cardTitlesInList(page, 'Todo')).toEqual(['Todo card']);
@@ -368,12 +368,24 @@ test('header workspace switcher stays readable and clickable from desktop to pho
         const title = Array.from(
           header.querySelectorAll('h1, [aria-label="board title"]'),
         ).find(isVisible);
+        const boardTrigger = controls.find((element) =>
+          (element.getAttribute('aria-label') || '').startsWith('Switch board:'),
+        ) as HTMLElement | undefined;
+        const workspaceMenuButton = controls.find(
+          (element) => element.getAttribute('aria-label') === 'Workspace menu',
+        ) as HTMLElement | undefined;
+        const boardRect = boardTrigger?.getBoundingClientRect();
+        const menuRect = workspaceMenuButton?.getBoundingClientRect();
         return {
           documentWidth: document.documentElement.scrollWidth,
           outside,
           overlaps,
           switcher: switcherInfo,
           titleWidth: title ? title.getBoundingClientRect().width : null,
+          boardTrigger: boardRect
+            ? { label: boardTrigger?.getAttribute('aria-label'), width: boardRect.width, height: boardRect.height }
+            : null,
+          workspaceMenu: menuRect ? { width: menuRect.width, height: menuRect.height } : null,
         };
       },
       { fullName: longName, viewportWidth: width },
@@ -386,24 +398,40 @@ test('header workspace switcher stays readable and clickable from desktop to pho
     expect(layout.documentWidth, `home ${width}px page width`).toBeLessThanOrEqual(width + 1);
     expect(layout.outside, `home ${width}px offscreen header controls`).toEqual([]);
     expect(layout.overlaps, `home ${width}px header overlaps`).toEqual([]);
-    expect(layout.switcher, `home ${width}px workspace switcher`).not.toBeNull();
-    const switcher = layout.switcher as Record<string, unknown>;
-    expect(switcher.label).toBe(`Switch workspace: ${longName}`);
-    expect(switcher.title).toBe(longName);
-    expect(switcher.left as number).toBeGreaterThanOrEqual(0);
-    expect(switcher.right as number).toBeLessThanOrEqual(width);
-    expect(switcher.width as number).toBeGreaterThanOrEqual(96);
-    expect(switcher.height as number).toBeGreaterThanOrEqual(36);
-    expect(switcher.labelWidth as number).toBeGreaterThan(30);
-    expect(switcher.overflow).toBe('ellipsis');
-    expect(switcher.whiteSpace).toBe('nowrap');
-    expect(switcher.scrollWidth as number).toBeGreaterThan(switcher.clientWidth as number);
-    expect(switcher.hit).toBe(true);
+    expect(layout.boardTrigger, `home ${width}px board switcher`).not.toBeNull();
+    expect(layout.boardTrigger!.label).toBe('Switch board: Boards');
+    const phoneWidth = width < 640;
+    expect(layout.boardTrigger!.height, `home ${width}px board switcher height`).toBeGreaterThanOrEqual(phoneWidth ? 44 : 32);
+    expect(layout.workspaceMenu, `home ${width}px workspace menu`).not.toBeNull();
+    expect(layout.workspaceMenu!.width).toBeGreaterThanOrEqual(phoneWidth ? 44 : 32);
+    expect(layout.workspaceMenu!.height).toBeGreaterThanOrEqual(phoneWidth ? 44 : 32);
 
-    await page.getByRole('button', { name: `Switch workspace: ${longName}` }).click();
-    await expect(page.getByRole('menuitem', { name: longName })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('menuitem', { name: longName })).toHaveCount(0);
+    if (width >= 1280) {
+      expect(layout.switcher, `home ${width}px workspace switcher`).not.toBeNull();
+      const switcher = layout.switcher as Record<string, unknown>;
+      expect(switcher.label).toBe(`Switch workspace: ${longName}`);
+      expect(switcher.title).toBe(longName);
+      expect(switcher.left as number).toBeGreaterThanOrEqual(0);
+      expect(switcher.right as number).toBeLessThanOrEqual(width);
+      expect(switcher.width as number).toBeGreaterThanOrEqual(96);
+      expect(switcher.height as number).toBeGreaterThanOrEqual(36);
+      expect(switcher.labelWidth as number).toBeGreaterThan(30);
+      expect(switcher.overflow).toBe('ellipsis');
+      expect(switcher.whiteSpace).toBe('nowrap');
+      expect(switcher.scrollWidth as number).toBeGreaterThan(switcher.clientWidth as number);
+      expect(switcher.hit).toBe(true);
+
+      await page.getByRole('button', { name: `Switch workspace: ${longName}` }).click();
+      await expect(page.getByRole('menuitem', { name: longName })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menuitem', { name: longName })).toHaveCount(0);
+    } else {
+      expect(layout.switcher, `home ${width}px compact header`).toBeNull();
+      await page.locator('header').getByRole('button', { name: 'Workspace menu' }).click();
+      await expect(page.getByRole('menuitem', { name: `Switch workspace: ${longName}` })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menuitem', { name: `Switch workspace: ${longName}` })).toHaveCount(0);
+    }
   }
 
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -415,8 +443,12 @@ test('header workspace switcher stays readable and clickable from desktop to pho
     expect(layout.documentWidth, `board ${width}px page width`).toBeLessThanOrEqual(width + 1);
     expect(layout.outside, `board ${width}px offscreen header controls`).toEqual([]);
     expect(layout.overlaps, `board ${width}px header overlaps`).toEqual([]);
-    expect(layout.titleWidth, `board ${width}px title width`).toBeGreaterThanOrEqual(60);
+    expect(layout.boardTrigger, `board ${width}px board switcher`).not.toBeNull();
+    expect(layout.boardTrigger!.label).toBe('Switch board: Product launch');
+    expect(layout.boardTrigger!.height, `board ${width}px board switcher height`).toBeGreaterThanOrEqual(width < 640 ? 44 : 32);
+    expect(layout.workspaceMenu, `board ${width}px workspace menu`).not.toBeNull();
     if (width >= 1280) {
+      expect(layout.titleWidth, `board ${width}px title width`).toBeGreaterThanOrEqual(60);
       expect(layout.switcher, `board ${width}px workspace switcher`).not.toBeNull();
       const switcher = layout.switcher as Record<string, unknown>;
       expect(switcher.title).toBe(longName);
@@ -588,7 +620,7 @@ test('touch drag moves a card to another list and index and keeps it after reloa
   ]);
 
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Edit board title' })).toHaveText('Touch drag check');
+  await expect(page.locator('header').getByRole('button', { name: 'Switch board: Touch drag check' })).toBeVisible();
   expect(await cardTitlesInList(page, 'Todo')).toEqual([
     'Fourth card',
     'Second card',

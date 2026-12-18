@@ -786,3 +786,229 @@ html.pane-resizing * {
     white-space: nowrap !important;
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Phone pass                                                                  */
+/* -------------------------------------------------------------------------- */
+
+.kando-chip-row {
+  scrollbar-width: none;
+}
+
+.kando-chip-row::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  /* Full-screen dialogs on phones. Sheets and compact confirms opt out below. */
+  .kando-modal-overlay {
+    align-items: stretch;
+    padding: 0;
+  }
+
+  .kando-modal-panel {
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    box-shadow: none;
+    /* Full-screen sheets stay at exact viewport bounds while opening. */
+    animation: kando-fade-in 0.16s ease-out both;
+  }
+
+  .kando-modal-overlay.kando-modal-compact-overlay {
+    align-items: center;
+    padding: 1rem;
+  }
+
+  .kando-modal-panel.kando-modal-compact-panel {
+    width: 100%;
+    max-width: 440px;
+    height: auto;
+    max-height: 88dvh;
+    border-radius: 24px;
+    box-shadow: var(--shadow-modal);
+  }
+
+  .kando-modal-overlay.kando-sheet-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .kando-modal-panel.kando-sheet-panel {
+    width: 100%;
+    max-width: none;
+    height: auto;
+    max-height: 88dvh;
+    border-radius: 24px 24px 0 0;
+    box-shadow: var(--shadow-modal);
+  }
+
+  /* Board view: one full-width list at a time with safe bottom space. */
+  .board-scroll {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 0.75rem 0.75rem calc(6.25rem + env(safe-area-inset-bottom));
+    overscroll-behavior: contain;
+  }
+
+  .board-scroll [data-list-column] {
+    width: 100%;
+    max-width: none;
+    flex: 0 0 auto;
+  }
+
+  .board-scroll [data-list-column].mobile-list-hidden {
+    display: none;
+  }
+
+  /* Card quick actions stay visible on touch screens. */
+  .kando-card .card-quick-actions {
+    position: static;
+    display: flex;
+    margin: 0 0.875rem 0.75rem;
+    padding: 0.35rem 0 0;
+    border: 0;
+    border-top: 1px solid var(--color-line);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+    gap: 0.35rem;
+  }
+
+  .kando-card .card-quick-actions button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .kando-card-body {
+    padding-bottom: 0.35rem;
+  }
+
+  .kando-card button[data-card-drag-handle],
+  .kando-card [data-card-control] [aria-label^="Card actions"] {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* Header targets and bottom navigation. */
+  header button,
+  header a[href] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  [data-testid="team-bar"] {
+    display: none;
+  }
+
+  [data-testid="mobile-bottom-nav"] {
+    padding-bottom: calc(0.45rem + env(safe-area-inset-bottom));
+  }
+
+  [data-testid="mobile-bottom-nav"] button {
+    min-height: 48px;
+  }
+
+  /* Keep scrollable regions inside the viewport. */
+  .report-table-wrap,
+  .kando-scroll {
+    max-width: 100%;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .kando-page-compact {
+    padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 1279px) {
+  .kando-mobile-header [aria-label^="Switch board:"] {
+    width: 100%;
+    max-width: 100%;
+    flex-shrink: 1;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 639px) {
+  .kando-modal-panel button[aria-label^="Close"] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .kando-modal-panel [role="tab"] {
+    min-height: 44px;
+    flex-shrink: 0;
+  }
+
+  .kando-modal-panel select,
+  .kando-modal-panel textarea,
+  .kando-modal-panel input:not([type="checkbox"]):not([type="radio"]):not(.sr-only) {
+    min-height: 44px;
+  }
+
+  .kando-modal-panel input[type="color"] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .kando-modal-panel audio,
+  .kando-modal-panel video,
+  .kando-modal-panel iframe,
+  .kando-modal-panel img {
+    max-width: 100%;
+  }
+
+  .kando-modal-panel audio {
+    min-height: 40px;
+  }
+
+  [data-list-column] > header button,
+  [data-list-column] > footer button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  [data-list-column] > header {
+    align-items: center;
+  }
+
+  /* Every visible control in a full-screen modal is finger sized. */
+  .kando-modal-panel button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  /* Editable titles keep their visual height but gain a 44px touch box. */
+  [role="button"][aria-label^="Edit board title:"],
+  [role="button"][aria-label^="Edit list title:"],
+  [role="button"][aria-label^="Edit card title:"] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    margin-top: -10px;
+    margin-bottom: -10px;
+  }
+
+  .kando-collection-toggle {
+    min-height: 44px;
+  }
+
+  [data-testid="timeline-view"] button[aria-label="Month zoom"],
+  [data-testid="timeline-view"] button[aria-label="Quarter zoom"],
+  button[data-testid="timeline-label"],
+  [data-testid="timeline-view"] button:not([data-testid="timeline-bar"]) {
+    min-height: 44px;
+  }
+}

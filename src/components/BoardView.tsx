@@ -22,6 +22,7 @@ import {
   Archive,
   CalendarDays,
   CheckSquare,
+  ChevronDown,
   Columns3,
   Eye,
   Filter,
@@ -100,6 +101,7 @@ import { FilterBar } from './FilterBar';
 import { ListColumn, ListOverlayPreview } from './ListColumn';
 import { MemberAvatar } from './MemberAvatar';
 import { ConfirmDialog, Modal } from './Modal';
+import { MobileSheet } from './MobileSheet';
 
 type ActiveDrag =
   | { type: 'card'; id: string; width: number }
@@ -260,7 +262,7 @@ function BoardActivityDialog({
       panelClassName="max-w-[560px] max-sm:max-h-[94dvh] max-sm:rounded-[24px] sm:max-h-[88dvh]"
     >
       <div className="flex min-h-0 flex-col">
-        <div className="flex flex-none items-start justify-between gap-3 px-5 pt-5 sm:px-7 sm:pt-6">
+        <div className="flex flex-none items-start justify-between gap-3 px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-7 sm:pt-6">
           <div className="flex items-center gap-3">
             <span className="grid h-10 w-10 place-items-center rounded-2xl bg-canvas text-ink">
               <Activity size={19} aria-hidden="true" />
@@ -316,7 +318,7 @@ function BoardActivityDialog({
             </ol>
           )}
         </div>
-        <div className="flex flex-none items-center justify-end border-t border-line/80 px-5 py-4 sm:px-7">
+        <div className="flex flex-none items-center justify-end border-t border-line/80 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 sm:px-7 sm:pb-4">
           <button
             type="button"
             onClick={onClose}
@@ -523,6 +525,8 @@ export function BoardView({
   const [infoOpen, setInfoOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [automationOpen, setAutomationOpen] = useState(false);
+  const [mobileViewOpen, setMobileViewOpen] = useState(false);
+  const [mobileListId, setMobileListId] = useState<string | null>(null);
   const [pendingMoveWarning, setPendingMoveWarning] = useState<{
     title: string;
     targets: string[];
@@ -554,6 +558,20 @@ export function BoardView({
     () => displayLists.reduce((total, list) => total + list.cards.length, 0),
     [displayLists],
   );
+
+  useEffect(() => {
+    if (activeLists.length === 0) {
+      if (mobileListId !== null) setMobileListId(null);
+      return;
+    }
+    if (!mobileListId || !activeLists.some((list) => list.id === mobileListId)) {
+      setMobileListId(activeLists[0].id);
+    }
+  }, [activeLists, mobileListId]);
+
+  useEffect(() => {
+    if (composerRequest) setMobileListId(composerRequest.listId);
+  }, [composerRequest]);
   const archivedCount = useMemo(
     () => getArchivedCards(board).length + getArchivedLists(board).length,
     [board],
@@ -864,6 +882,29 @@ export function BoardView({
   const selectedCount = selectedCardIds.length;
 
   const boardMenuActions: MenuAction[] = [
+    ...(!readOnly && board.view === 'board'
+      ? [
+          {
+            label: selectMode ? 'Done selecting' : 'Select cards',
+            icon: <CheckSquare size={15} />,
+            onSelect: () => setSelectMode((value) => !value),
+          },
+        ]
+      : []),
+    {
+      label: 'Share board',
+      icon: <Share2 size={15} />,
+      onSelect: onShareBoard,
+    },
+    {
+      label: board.starred ? 'Unstar board' : 'Star board',
+      icon: <Star size={15} fill={board.starred ? 'currentColor' : 'none'} />,
+      onSelect: () =>
+        onChange(
+          (state) => toggleBoardStar(state, board.id),
+          board.starred ? 'Unstar board' : 'Star board',
+        ),
+    },
     {
       label: 'Board activity',
       icon: <Activity size={15} />,
@@ -952,6 +993,39 @@ export function BoardView({
         onDragCancel={cancelDrag}
       >
         <div className="flex min-h-0 flex-1 flex-col">
+          {displayLists.length > 0 ? (
+            <div
+              data-testid="mobile-list-tabs"
+              className="kando-chip-row flex flex-none items-center gap-1.5 overflow-x-auto border-b border-line/70 bg-surface/90 px-3 py-1.5 sm:hidden"
+            >
+              {displayLists.map((list) => {
+                const selected = mobileListId === list.id;
+                return (
+                  <button
+                    key={list.id}
+                    type="button"
+                    aria-pressed={selected}
+                    aria-label={`Show list ${list.title}`}
+                    onClick={() => setMobileListId(list.id)}
+                    className={`inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold transition ${
+                      selected
+                        ? 'bg-ink text-paper shadow-sm'
+                        : 'border border-line bg-surface text-ink-soft'
+                    }`}
+                  >
+                    <span className="max-w-[170px] truncate">{list.title}</span>
+                    <span
+                      className={`rounded-full px-1.5 text-[12px] leading-5 ${
+                        selected ? 'bg-paper/20 text-paper' : 'bg-ink/[0.08] text-ink-soft'
+                      }`}
+                    >
+                      {list.cards.length}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
           {filtered && visibleCardCount === 0 ? (
             <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface/95 px-4 py-3 text-xs font-semibold text-ink-soft shadow-card sm:mx-6">
               <span>No cards match these filters.</span>
@@ -979,6 +1053,7 @@ export function BoardView({
                   board={board}
                   listIndex={index}
                   totalLists={displayLists.length}
+                  className={list.id === mobileListId ? '' : 'mobile-list-hidden'}
                   highlightedCardId={highlightCardId}
                   readOnly={readOnly}
                   canUndo={canUndo}
@@ -1085,7 +1160,10 @@ export function BoardView({
                   composerRequest={
                     composerRequest && composerRequest.listId === list.id ? composerRequest : null
                   }
-                  onFocusList={onFocusList}
+                  onFocusList={(listId) => {
+                    setMobileListId(listId);
+                    onFocusList(listId);
+                  }}
                 />
               ))}
               {!readOnly ? <AddListComposer onAddList={handleAddList} request={addListRequest} /> : null}
@@ -1111,12 +1189,27 @@ export function BoardView({
   return (
     <>
       <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper">
-        {/* View toolbar: stays in the neutral shell surface above the board cover. */}
-        <div className="relative z-10 flex flex-none flex-nowrap items-center justify-between gap-x-2 gap-y-1.5 overflow-x-auto border-b border-line/80 bg-paper px-4 py-2 sm:px-6 md:flex-wrap md:overflow-visible">
+        {/* View toolbar: compact on phones, full tabs from 640px up. */}
+        <div className="relative z-10 flex flex-none flex-nowrap items-center justify-between gap-1.5 overflow-x-auto border-b border-line/80 bg-paper px-2.5 py-1.5 sm:gap-x-2 sm:px-4 sm:py-2 md:flex-wrap md:overflow-visible md:px-6">
+          <button
+            type="button"
+            data-testid="mobile-view-button"
+            onClick={() => setMobileViewOpen(true)}
+            aria-label={`Board view: ${VIEW_TABS.find((tab) => tab.id === board.view)?.label ?? 'Board'}`}
+            className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-[13px] font-bold text-ink shadow-sm sm:hidden"
+          >
+            {(() => {
+              const CurrentIcon = VIEW_TABS.find((tab) => tab.id === board.view)?.icon ?? Columns3;
+              return <CurrentIcon size={15} aria-hidden="true" />;
+            })()}
+            {VIEW_TABS.find((tab) => tab.id === board.view)?.label ?? 'Board'}
+            <ChevronDown size={14} aria-hidden="true" />
+          </button>
+
           <div
             role="tablist"
             aria-label="Board views"
-            className="flex max-w-full shrink-0 items-center overflow-x-auto rounded-full border border-line bg-surface p-1 shadow-sm"
+            className="hidden min-w-0 shrink items-center overflow-x-auto rounded-full border border-line bg-surface p-1 shadow-sm sm:flex"
           >
             {VIEW_TABS.map((tab) => {
               const selected = board.view === tab.id;
@@ -1157,134 +1250,135 @@ export function BoardView({
           </div>
 
           <div className="flex shrink-0 flex-nowrap items-center gap-1 md:flex-wrap">
-            {board.members.length > 0 ? (
-              <div
-                className="hidden items-center -space-x-1.5 sm:flex"
-                aria-label={`Board members: ${board.members.map((member) => member.name).join(', ')}`}
+            <div className="hidden items-center gap-1 sm:flex">
+              {board.members.length > 0 ? (
+                <div
+                  className="hidden items-center -space-x-1.5 sm:flex"
+                  aria-label={`Board members: ${board.members.map((member) => member.name).join(', ')}`}
+                >
+                  {board.members.slice(0, 4).map((member) => (
+                    <MemberAvatar key={member.id} member={member} size="sm" />
+                  ))}
+                  {board.members.length > 4 ? (
+                    <span className="grid h-6 w-6 place-items-center rounded-full bg-ink/[0.08] text-[9.5px] font-bold text-ink-soft ring-2 ring-surface">
+                      +{board.members.length - 4}
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+              <button
+                type="button"
+                onClick={onShareBoard}
+                aria-label="Share board"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px] font-bold text-ink shadow-sm transition hover:bg-canvas"
               >
-                {board.members.slice(0, 4).map((member) => (
-                  <MemberAvatar key={member.id} member={member} size="sm" />
-                ))}
-                {board.members.length > 4 ? (
-                  <span className="grid h-6 w-6 place-items-center rounded-full bg-ink/[0.08] text-[9.5px] font-bold text-ink-soft ring-2 ring-surface">
-                    +{board.members.length - 4}
+                <Share2 size={15} aria-hidden="true" />
+                <span className="hidden sm:inline">Share</span>
+              </button>
+              {!readOnly && board.view === 'board' ? (
+                <button
+                  type="button"
+                  aria-pressed={selectMode}
+                  aria-label="Select mode"
+                  title={selectMode ? 'Done selecting' : 'Select cards'}
+                  onClick={() => setSelectMode((value) => !value)}
+                  className={`grid h-9 w-9 place-items-center rounded-full border transition ${
+                    selectMode
+                      ? 'border-ink bg-ink text-paper'
+                      : 'border-line bg-surface text-ink-soft hover:bg-canvas hover:text-ink'
+                  }`}
+                >
+                  <CheckSquare size={16} aria-hidden="true" />
+                </button>
+              ) : null}
+              <button
+                type="button"
+                aria-label="Board info"
+                title="Board info"
+                aria-expanded={infoOpen}
+                onClick={() => setInfoOpen((value) => !value)}
+                className={`grid h-9 w-9 place-items-center rounded-full border transition ${
+                  infoOpen
+                    ? 'border-ink bg-ink text-paper'
+                    : 'border-line bg-surface text-ink-soft hover:bg-canvas hover:text-ink'
+                }`}
+              >
+                <Info size={16} aria-hidden="true" />
+              </button>
+              {!readOnly ? (
+                <button
+                  type="button"
+                  onClick={onOpenBoardSettings}
+                  aria-label="Board settings"
+                  title="Board settings"
+                  className="grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas hover:text-ink"
+                >
+                  <Settings2 size={16} aria-hidden="true" />
+                </button>
+              ) : null}
+              <button
+                type="button"
+                aria-label={board.starred ? 'Unstar board' : 'Star board'}
+                aria-pressed={board.starred}
+                title={board.starred ? 'Unstar board' : 'Star board'}
+                onClick={() =>
+                  onChange(
+                    (state) => toggleBoardStar(state, board.id),
+                    board.starred ? 'Unstar board' : 'Star board',
+                  )
+                }
+                className={`grid h-9 w-9 place-items-center rounded-full border transition ${
+                  board.starred
+                    ? 'border-[#E8C784] bg-[#FBF0D2] text-[#71500A]'
+                    : 'border-line bg-surface text-ink-soft hover:bg-canvas hover:text-ink'
+                }`}
+              >
+                <Star size={16} fill={board.starred ? 'currentColor' : 'none'} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="Filter cards"
+                title="Filter cards (F)"
+                onClick={() => {
+                  const input = document.getElementById('board-filter-text') as HTMLInputElement | null;
+                  input?.scrollIntoView({ block: 'nearest' });
+                  input?.focus();
+                  input?.select();
+                }}
+                className="relative hidden h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas hover:text-ink sm:grid"
+              >
+                <Filter size={16} aria-hidden="true" />
+                {hasActiveFilters(filters) ? (
+                  <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-ember-solid px-1 text-[11px] font-bold leading-none text-white">
+                    {filters.labels.length + filters.members.length + (filters.due !== 'any' ? 1 : 0) + (filters.text.trim() ? 1 : 0) + (filters.priority && filters.priority !== 'any' ? 1 : 0)}
                   </span>
                 ) : null}
-              </div>
-            ) : null}
-            <button
-              type="button"
-              onClick={onShareBoard}
-              aria-label="Share board"
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px] font-bold text-ink shadow-sm transition hover:bg-canvas"
-            >
-              <Share2 size={15} aria-hidden="true" />
-              <span className="hidden sm:inline">Share</span>
-            </button>
+              </button>
+              <button
+                type="button"
+                aria-label={`Board visibility: ${VISIBILITY_LABELS[board.visibility]}`}
+                title={`Visibility: ${VISIBILITY_LABELS[board.visibility]}`}
+                onClick={() => setInfoOpen(true)}
+                className="grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas hover:text-ink"
+              >
+                <Lock size={15} aria-hidden="true" />
+              </button>
+            </div>
             {!readOnly ? (
               <button
                 type="button"
                 onClick={onOpenQuickCapture}
                 aria-label="Create card"
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-ember-solid px-3.5 text-[13px] font-bold text-white shadow-sm transition hover:bg-[#9f3519]"
+                className="inline-flex h-11 items-center gap-1.5 rounded-full bg-ember-solid px-3.5 text-[13px] font-bold text-white shadow-sm transition hover:bg-[#9f3519] sm:h-9"
               >
                 <Plus size={16} aria-hidden="true" />
                 Create
               </button>
             ) : null}
-            <span className="mx-0.5 hidden h-6 w-px bg-ink/10 sm:block" aria-hidden="true" />
-            {!readOnly && board.view === 'board' ? (
-              <button
-                type="button"
-                aria-pressed={selectMode}
-                aria-label="Select mode"
-                title={selectMode ? 'Done selecting' : 'Select cards'}
-                onClick={() => setSelectMode((value) => !value)}
-                className={`grid h-9 w-9 place-items-center rounded-full border transition ${
-                  selectMode
-                    ? 'border-ink bg-ink text-paper'
-                    : 'border-line bg-surface text-ink-soft hover:bg-canvas hover:text-ink'
-                }`}
-              >
-                <CheckSquare size={16} aria-hidden="true" />
-              </button>
-            ) : null}
-            <button
-              type="button"
-              aria-label="Board info"
-              title="Board info"
-              aria-expanded={infoOpen}
-              onClick={() => setInfoOpen((value) => !value)}
-              className={`grid h-9 w-9 place-items-center rounded-full border transition ${
-                infoOpen
-                  ? 'border-ink bg-ink text-paper'
-                  : 'border-line bg-surface text-ink-soft hover:bg-canvas hover:text-ink'
-              }`}
-            >
-              <Info size={16} aria-hidden="true" />
-            </button>
-            {!readOnly ? (
-              <button
-                type="button"
-                onClick={onOpenBoardSettings}
-                aria-label="Board settings"
-                title="Board settings"
-                className="grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas hover:text-ink"
-              >
-                <Settings2 size={16} aria-hidden="true" />
-              </button>
-            ) : null}
-            <button
-              type="button"
-              aria-label={board.starred ? 'Unstar board' : 'Star board'}
-              aria-pressed={board.starred}
-              title={board.starred ? 'Unstar board' : 'Star board'}
-              onClick={() =>
-                onChange(
-                  (state) => toggleBoardStar(state, board.id),
-                  board.starred ? 'Unstar board' : 'Star board',
-                )
-              }
-              className={`grid h-9 w-9 place-items-center rounded-full border transition ${
-                board.starred
-                  ? 'border-[#E8C784] bg-[#FBF0D2] text-[#71500A]'
-                  : 'border-line bg-surface text-ink-soft hover:bg-canvas hover:text-ink'
-              }`}
-            >
-              <Star size={16} fill={board.starred ? 'currentColor' : 'none'} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label="Filter cards"
-              title="Filter cards (F)"
-              onClick={() => {
-                const input = document.getElementById('board-filter-text') as HTMLInputElement | null;
-                input?.scrollIntoView({ block: 'nearest' });
-                input?.focus();
-                input?.select();
-              }}
-              className="relative grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas hover:text-ink"
-            >
-              <Filter size={16} aria-hidden="true" />
-              {hasActiveFilters(filters) ? (
-                <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-ember-solid px-1 text-[11px] font-bold leading-none text-white">
-                  {filters.labels.length + filters.members.length + (filters.due !== 'any' ? 1 : 0) + (filters.text.trim() ? 1 : 0) + (filters.priority && filters.priority !== 'any' ? 1 : 0)}
-                </span>
-              ) : null}
-            </button>
-            <button
-              type="button"
-              aria-label={`Board visibility: ${VISIBILITY_LABELS[board.visibility]}`}
-              title={`Visibility: ${VISIBILITY_LABELS[board.visibility]}`}
-              onClick={() => setInfoOpen(true)}
-              className="grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas hover:text-ink"
-            >
-              <Lock size={15} aria-hidden="true" />
-            </button>
             <ActionMenu
               label="Board menu"
               actions={boardMenuActions}
-              buttonClassName="grid h-9 w-9 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas hover:text-ink"
+              buttonClassName="grid h-11 w-11 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas hover:text-ink sm:h-9 sm:w-9"
             >
               <MoreHorizontal size={18} aria-hidden="true" />
             </ActionMenu>
@@ -1371,7 +1465,7 @@ export function BoardView({
           {board.view === 'board' ? renderBoardCanvas() : null}
 
           {board.view === 'list' ? (
-            <div className="kando-scroll h-full overflow-y-auto px-4 py-5 sm:px-6">
+            <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5">
               <BoardListView
                 board={board}
                 filters={filters}
@@ -1386,13 +1480,13 @@ export function BoardView({
           ) : null}
 
           {board.view === 'calendar' ? (
-            <div className="kando-scroll h-full overflow-y-auto px-4 py-5 sm:px-6">
+            <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5">
               <BoardCalendarView board={board} filters={filters} now={now} onOpenCard={handleOpenCard} />
             </div>
           ) : null}
 
           {board.view === 'dashboard' ? (
-            <div className="kando-scroll h-full overflow-y-auto px-4 py-5 sm:px-6">
+            <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5">
               <BoardDashboardView
                 board={board}
                 filters={filters}
@@ -1404,13 +1498,13 @@ export function BoardView({
           ) : null}
 
           {board.view === 'timeline' ? (
-            <div className="kando-scroll h-full overflow-y-auto px-4 py-5 sm:px-6">
+            <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5">
               <BoardTimelineView board={board} filters={filters} now={now} onOpenCard={handleOpenCard} />
             </div>
           ) : null}
 
           {board.view === 'archive' ? (
-            <div className="kando-scroll h-full overflow-y-auto px-4 py-5 sm:px-6">
+            <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5">
               <BoardArchiveView
                 board={board}
                 onRestoreCard={(cardId) =>
@@ -1584,6 +1678,42 @@ export function BoardView({
           }}
           onClose={() => setPendingMoveWarning(null)}
         />
+      ) : null}
+
+      {mobileViewOpen ? (
+        <MobileSheet onClose={() => setMobileViewOpen(false)} title="Board view">
+          <div className="grid gap-2">
+            {VIEW_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const selected = board.view === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => {
+                    setMobileViewOpen(false);
+                    onChange(
+                      (state) => setBoardView(state, board.id, tab.id),
+                      `Switch to ${tab.label} view`,
+                    );
+                  }}
+                  className={`flex h-12 w-full items-center gap-3 rounded-2xl border px-4 text-left text-[14px] font-bold transition ${
+                    selected
+                      ? 'border-ink bg-ink text-paper'
+                      : 'border-line bg-surface text-ink'
+                  }`}
+                >
+                  <Icon size={17} aria-hidden="true" />
+                  {tab.label}
+                  {tab.id === 'archive' && archivedCount > 0 ? (
+                    <span className="ml-auto text-[13px] opacity-80">{archivedCount}</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        </MobileSheet>
       ) : null}
 
       {openLocation ? (

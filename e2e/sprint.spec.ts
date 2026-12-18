@@ -421,7 +421,7 @@ test('sprint touch drag via the grip moves a card between lists and keeps it aft
   );
 
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Edit board title' })).toHaveText('Touch move board');
+  await expect(page.locator('header').getByRole('button', { name: 'Switch board: Touch move board' })).toBeVisible();
   expect(await cardTitlesInList(page, 'Doing')).toEqual(['Touch card', 'Target card']);
   expect(await cardTitlesInList(page, 'Todo')).toEqual(['Keep card']);
   expect(errors).toEqual([]);

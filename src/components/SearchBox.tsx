@@ -37,10 +37,11 @@ interface SearchBoxProps {
   currentBoardId?: string;
   onSelectResult: (result: CardSearchResult) => void;
   focusRef?: { current: HTMLInputElement | null };
+  inline?: boolean;
 }
 
 /** One search box, used in the shared header on both home and board views. */
-export function SearchBox({ workspace, currentBoardId, onSelectResult, focusRef }: SearchBoxProps) {
+export function SearchBox({ workspace, currentBoardId, onSelectResult, focusRef, inline = false }: SearchBoxProps) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -157,7 +158,13 @@ export function SearchBox({ workspace, currentBoardId, onSelectResult, focusRef 
       ) : null}
 
       {showDropdown ? (
-        <div className="anim-pop absolute right-0 top-[calc(100%+8px)] z-50 w-full overflow-hidden rounded-[22px] border border-ink/10 bg-surface shadow-[var(--shadow-lift)] sm:w-[420px]">
+        <div
+          className={
+            inline
+              ? 'anim-pop mt-3 w-full overflow-hidden rounded-[22px] border border-ink/10 bg-surface shadow-card'
+              : 'anim-pop absolute right-0 top-[calc(100%+8px)] z-50 w-full overflow-hidden rounded-[22px] border border-ink/10 bg-surface shadow-[var(--shadow-lift)] sm:w-[420px]'
+          }
+        >
           <div className="flex items-center justify-between gap-3 px-4 pb-1.5 pt-3">
             <span className="text-[10.5px] font-bold uppercase tracking-[0.16em] text-muted">
               {currentBoardId ? 'In this board' : 'Across all boards'}

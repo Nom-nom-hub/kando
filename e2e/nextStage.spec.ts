@@ -99,9 +99,19 @@ test('collection board cards keep star, open and menu buttons in side-by-side sl
     await page.goto('/');
     const open = page.getByRole('button', { name: 'Open board: Product launch' }).first();
     await open.waitFor();
-    const group = page.getByRole('group', { name: 'Group boards' });
-    if ((await group.getByRole('button', { name: 'By collection' }).getAttribute('aria-pressed')) !== 'true') {
-      await group.getByRole('button', { name: 'By collection' }).click();
+    if (viewport.width >= 640) {
+      const group = page.getByRole('group', { name: 'Group boards' });
+      if ((await group.getByRole('button', { name: 'By collection' }).getAttribute('aria-pressed')) !== 'true') {
+        await group.getByRole('button', { name: 'By collection' }).click();
+      }
+    } else if (!(await open.isVisible())) {
+      await page.getByTestId('mobile-filter-button').click();
+      const sheet = page.getByRole('dialog');
+      await sheet
+        .getByRole('group', { name: 'Group boards mobile' })
+        .getByRole('button', { name: 'By collection' })
+        .click();
+      await sheet.getByRole('button', { name: 'Apply' }).click();
     }
     const card = page
       .locator('[data-board-card]')

@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { KandoState } from '../types';
+import { MobileChipsRow, MobileFilterButton, MobileSheet, MobileSheetFooter } from './MobileSheet';
 import { formatFullTimestamp, formatTimestamp } from '../lib/date';
 import {
   ACTIVITY_CATEGORY_LABELS,
@@ -185,7 +186,7 @@ function ActivityRow({
                 onClick={() => onJump(event.boardId, event.cardId as string)}
                 aria-label={`Open card ${event.cardTitle}`}
                 title={`Open card: ${event.cardTitle}`}
-                className="line-clamp-2 max-w-full break-words text-left text-[13.5px] font-bold leading-snug text-ink underline-offset-2 transition hover:text-ember-strong hover:underline focus-visible:text-ember-strong focus-visible:underline"
+                className="line-clamp-2 min-h-11 max-w-full break-words py-1 text-left text-[13.5px] font-bold leading-snug text-ink underline-offset-2 transition hover:text-ember-strong hover:underline focus-visible:text-ember-strong focus-visible:underline"
               >
                 {event.cardTitle}
               </button>
@@ -214,6 +215,7 @@ function ActivityRow({
 export function WorkspaceActivityView({ workspace, now, onJump }: WorkspaceActivityViewProps) {
   const [boardFilter, setBoardFilter] = useState('all');
   const [memberFilter, setMemberFilter] = useState('all');
+  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
   const activeWorkspace =
     workspace.workspaces.find((item) => item.id === workspace.activeWorkspaceId) ??
@@ -270,8 +272,8 @@ export function WorkspaceActivityView({ workspace, now, onJump }: WorkspaceActiv
   };
 
   return (
-    <main className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas">
-      <div className="mx-auto w-full max-w-[1000px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+    <main className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-0">
+      <div className="mx-auto w-full max-w-[1000px] px-4 pb-6 pt-4 sm:px-6 sm:py-8 lg:px-8">
         <header>
           <p className="inline-flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft">
             <span className="h-1.5 w-1.5 rounded-full bg-ember" aria-hidden="true" />
@@ -279,19 +281,49 @@ export function WorkspaceActivityView({ workspace, now, onJump }: WorkspaceActiv
             <span className="mx-0.5 h-1 w-1 rounded-full bg-ink/25" aria-hidden="true" />
             <span className="text-muted">{workspaceName}</span>
           </p>
-          <h1 className="mt-2 font-display text-[36px] font-semibold leading-none tracking-[-0.035em] text-ink sm:text-[44px]">
+          <h1 className="mt-1.5 font-display text-[30px] font-semibold leading-none tracking-[-0.03em] text-ink sm:mt-2 sm:text-[44px]">
             Activity
           </h1>
-          <p className="mt-2 max-w-[620px] text-sm leading-relaxed text-ink-soft">
+          <p className="mt-1.5 hidden max-w-[620px] text-sm leading-relaxed text-ink-soft sm:block sm:mt-2">
             Newest events across every board: created, moved, completed, archived, comments and
             automation runs. Click a card title to jump to it.
           </p>
         </header>
 
-        <section
-          aria-label="Activity filters"
-          className="mt-5 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center"
-        >
+        <section aria-label="Activity filters" className="mt-3 md:mt-5">
+          <div className="flex items-center justify-between gap-2 md:hidden">
+            <MobileFilterButton
+              label="Filter activity"
+              activeCount={(effectiveBoardFilter !== 'all' ? 1 : 0) + (effectiveMemberFilter !== 'all' ? 1 : 0)}
+              expanded={mobileFilterOpen}
+              onClick={() => setMobileFilterOpen(true)}
+            />
+            <p role="status" aria-live="polite" className="text-[13px] font-semibold text-muted">
+              {events.length} {events.length === 1 ? 'event' : 'events'}
+              {filtersActive ? ' · filtered' : ''}
+            </p>
+          </div>
+          <div className="-mx-4">
+            <MobileChipsRow
+              items={[
+                ...(effectiveBoardFilter !== 'all'
+                  ? [{
+                      key: 'board',
+                      label: boardOptions.find((board) => board.id === effectiveBoardFilter)?.title ?? 'Board',
+                      onRemove: () => setBoardFilter('all'),
+                    }]
+                  : []),
+                ...(effectiveMemberFilter !== 'all'
+                  ? [{
+                      key: 'member',
+                      label: effectiveMemberFilter,
+                      onRemove: () => setMemberFilter('all'),
+                    }]
+                  : []),
+              ]}
+            />
+          </div>
+          <div className="hidden flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center md:flex">
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex min-w-0 items-center gap-2 rounded-full border border-line bg-surface/80 py-1.5 pl-3 pr-2 text-[12px] font-bold text-ink-soft transition focus-within:border-ink/30">
               <LayoutGrid size={14} aria-hidden="true" className="shrink-0" />
@@ -346,6 +378,7 @@ export function WorkspaceActivityView({ workspace, now, onJump }: WorkspaceActiv
             {events.length} {events.length === 1 ? 'event' : 'events'}
             {filtersActive ? ' · filtered' : ''}
           </p>
+          </div>
         </section>
 
         {!hasBoards ? (
@@ -402,6 +435,55 @@ export function WorkspaceActivityView({ workspace, now, onJump }: WorkspaceActiv
           </div>
         )}
       </div>
+      {mobileFilterOpen ? (
+        <MobileSheet
+          onClose={() => setMobileFilterOpen(false)}
+          title="Filter activity"
+          footer={
+            <MobileSheetFooter
+              onReset={clearFilters}
+              onApply={() => setMobileFilterOpen(false)}
+              resetLabel="Reset"
+              applyLabel="Apply"
+            />
+          }
+        >
+          <div className="space-y-4">
+            <label className="block">
+              <span className="text-[13px] font-bold text-ink-soft">Board</span>
+              <select
+                aria-label="Filter by board phone"
+                value={effectiveBoardFilter}
+                onChange={(event) => setBoardFilter(event.target.value)}
+                className="mt-1.5 h-12 w-full rounded-2xl border border-line bg-surface px-3.5 text-[14px] font-bold text-ink focus:border-ember-strong"
+              >
+                <option value="all">All boards</option>
+                {boardOptions.map((board) => (
+                  <option key={board.id} value={board.id}>
+                    {board.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-[13px] font-bold text-ink-soft">Member</span>
+              <select
+                aria-label="Filter by member phone"
+                value={effectiveMemberFilter}
+                onChange={(event) => setMemberFilter(event.target.value)}
+                className="mt-1.5 h-12 w-full rounded-2xl border border-line bg-surface px-3.5 text-[14px] font-bold text-ink focus:border-ember-strong"
+              >
+                <option value="all">All members</option>
+                {memberOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </MobileSheet>
+      ) : null}
     </main>
   );
 }

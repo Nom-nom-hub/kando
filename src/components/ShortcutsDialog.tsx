@@ -38,7 +38,7 @@ export function ShortcutsDialog({ onClose }: ShortcutsDialogProps) {
       panelClassName="max-w-[560px] max-sm:max-h-[92dvh] max-sm:rounded-[24px]"
     >
       <div className="flex min-h-0 flex-col">
-        <div className="flex flex-none items-start justify-between gap-3 px-5 pt-5 sm:px-7 sm:pt-6">
+        <div className="flex flex-none items-start justify-between gap-3 px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-7 sm:pt-6">
           <div className="flex items-center gap-3">
             <span className="grid h-10 w-10 place-items-center rounded-2xl bg-canvas text-ink">
               <Keyboard size={19} aria-hidden="true" />

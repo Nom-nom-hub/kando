@@ -105,7 +105,7 @@ export function Modal({
 
   return createPortal(
     <div
-      className={`anim-fade fixed inset-0 z-[70] flex items-center justify-center bg-[#101612]/60 p-0 backdrop-blur-[3px] sm:p-6 ${overlayClassName}`}
+      className={`anim-fade kando-modal-overlay fixed inset-0 z-[70] flex items-center justify-center bg-[#101612]/60 p-0 backdrop-blur-[3px] sm:p-6 ${overlayClassName}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -117,7 +117,7 @@ export function Modal({
         aria-label={ariaLabel}
         aria-labelledby={labelledBy}
         tabIndex={-1}
-        className={`anim-pop relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-[28px] bg-surface shadow-[var(--shadow-modal)] outline-none ${panelClassName}`}
+        className={`anim-pop kando-modal-panel relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-[28px] bg-surface shadow-[var(--shadow-modal)] outline-none ${panelClassName}`}
       >
         {children}
       </div>
@@ -153,8 +153,8 @@ export function ConfirmDialog({
       onClose={onClose}
       labelledBy={titleId}
       initialFocusRef={cancelRef}
-      panelClassName="max-w-[440px] sm:max-h-[85dvh] max-sm:mx-3 max-sm:rounded-[24px]"
-      overlayClassName="max-sm:p-4"
+      panelClassName="kando-modal-compact-panel max-w-[440px] sm:max-h-[85dvh] max-sm:mx-3 max-sm:rounded-[24px]"
+      overlayClassName="kando-modal-compact-overlay max-sm:p-4"
     >
       <div className="p-6 sm:p-7">
         <div

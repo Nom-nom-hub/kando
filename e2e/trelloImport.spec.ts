@@ -260,9 +260,9 @@ test('trello import: phone layout fits the preview and imported board', async ({
   expect(box!.y + box!.height).toBeLessThanOrEqual(844);
 
   await dialog.getByRole('button', { name: 'Import board' }).click();
-  await expect(page.getByRole('button', { name: 'Edit board title' })).toHaveText(
-    'Trello sample board',
-  );
+  await expect(
+    page.locator('header').getByRole('button', { name: 'Switch board: Trello sample board' }),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit list title: To do' })).toBeVisible();
   await expectNoPageOverflow(page);
 

@@ -66,7 +66,7 @@ export function ConnectServerDialog({ onClose }: ConnectServerDialogProps) {
       panelClassName="max-w-[520px] max-sm:rounded-[24px]"
     >
       <form onSubmit={handleSubmit} className="flex min-h-0 flex-col">
-        <div className="flex flex-none items-start justify-between px-5 pt-5 sm:px-7 sm:pt-6">
+        <div className="flex flex-none items-start justify-between px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] sm:px-7 sm:pt-6">
           <div className="flex items-center gap-3">
             <span className="grid h-10 w-10 place-items-center rounded-2xl bg-canvas text-ink">
               <Server size={19} aria-hidden="true" />
@@ -129,7 +129,7 @@ export function ConnectServerDialog({ onClose }: ConnectServerDialogProps) {
           </div>
         </div>
 
-        <div className="flex flex-none items-center justify-end gap-2 border-t border-line/80 px-5 py-4 sm:px-7">
+        <div className="flex flex-none items-center justify-end gap-2 border-t border-line/80 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 sm:px-7 sm:pb-4">
           <button
             type="button"
             onClick={onClose}

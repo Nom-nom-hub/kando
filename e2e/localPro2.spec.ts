@@ -18,7 +18,7 @@ function cardByTitle(page: Page, title: string) {
 
 async function openBoard(page: Page, title: string) {
   await page.getByRole('button', { name: `Open board: ${title}` }).click();
-  await expect(page.getByRole('tablist', { name: 'Board views' })).toBeVisible();
+  await expect(page.locator('[data-board-canvas]')).toBeVisible();
 }
 
 async function openCard(page: Page, title: string) {
@@ -482,12 +482,17 @@ test.describe('new views on phone and tablet', () => {
     await openBoard(page, 'Product launch');
     await expectNoPageOverflow(page);
 
-    await page.getByRole('tab', { name: 'Dashboard', exact: true }).click();
+    const chooseView = async (name: string) => {
+      await page.getByTestId('mobile-view-button').click();
+      await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+    };
+
+    await chooseView('Dashboard');
     await expect(page.getByTestId('board-dashboard')).toBeVisible();
     await expectNoPageOverflow(page);
     await expect(page.getByTestId('dashboard-stat-completion')).toBeVisible();
 
-    await page.getByRole('tab', { name: 'Timeline view' }).click();
+    await chooseView('Timeline');
     const chart = page.getByRole('region', { name: 'Timeline chart, scroll horizontally' });
     await expect(chart).toBeVisible();
     await expectNoPageOverflow(page);
@@ -502,21 +507,20 @@ test.describe('new views on phone and tablet', () => {
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
 
-    await page.getByRole('button', { name: 'Back to workspace' }).click();
-    await page.getByRole('button', { name: 'Switch workspace: My workspace' }).click();
-    await page.getByRole('menuitem', { name: 'Workspace reports' }).click();
+    await page.locator('header').getByRole('button', { name: 'Workspace menu' }).click();
+    await page.getByRole('menuitem', { name: 'Reports', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Reports', level: 1 })).toBeVisible();
     await expectNoPageOverflow(page);
 
-    await page.getByRole('button', { name: 'Switch workspace: My workspace' }).click();
-    await page.getByRole('menuitem', { name: 'Workspace activity' }).click();
+    await page.locator('header').getByRole('button', { name: 'Workspace menu' }).click();
+    await page.getByRole('menuitem', { name: 'Activity', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Activity', level: 1 })).toBeVisible();
     await expectNoPageOverflow(page);
 
     await page.setViewportSize({ width: 768, height: 1024 });
     await expectNoPageOverflow(page);
-    await page.getByRole('button', { name: 'Switch workspace: My workspace' }).click();
-    await page.getByRole('menuitem', { name: 'Workspace reports' }).click();
+    await page.locator('header').getByRole('button', { name: 'Workspace menu' }).click();
+    await page.getByRole('menuitem', { name: 'Reports', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Reports', level: 1 })).toBeVisible();
     await expectNoPageOverflow(page);
 

@@ -53,7 +53,7 @@ function cardByTitle(page: Page, title: string) {
 async function openProductBoard(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open board: Product launch' }).click();
-  await expect(page.getByRole('button', { name: 'Edit board title' })).toHaveText('Product launch');
+  await expect(page.locator('header').getByRole('button', { name: 'Switch board: Product launch' })).toBeVisible();
   await expect(listByTitle(page, 'Backlog')).toBeVisible();
 }
 
@@ -450,9 +450,10 @@ test('mobile bottom nav, touch layout and empty inbox state', async ({ browser }
   await expect(page.getByRole('textbox', { name: 'New card title in Backlog' })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel adding card' }).click();
 
-  // Hover-only quick actions stay hidden on touch.
+  // Touch screens show card quick actions directly instead of hover only.
   const quickActions = cardByTitle(page, 'Refresh the pricing page').locator('.card-quick-actions');
-  await expect(quickActions).toHaveCSS('display', 'none');
+  await expect(quickActions).toBeVisible();
+  await expect(quickActions).toHaveCSS('display', 'flex');
 
   await nav.getByRole('button', { name: 'Inbox', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
@@ -461,9 +462,11 @@ test('mobile bottom nav, touch layout and empty inbox state', async ({ browser }
   await expect(page.getByRole('heading', { name: 'Planner', exact: true })).toBeVisible();
   await expectNoPageOverflow(page);
   await nav.getByRole('button', { name: 'Board', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Edit board title' })).toHaveText('Product launch');
+  await expect(page.locator('header').getByRole('button', { name: 'Switch board: Product launch' })).toBeVisible();
   await nav.getByRole('button', { name: 'Switch boards' }).click();
-  await expect(page.getByRole('button', { name: 'Open board: Product launch' })).toBeVisible();
+  await expect(page.getByTestId('home-view')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your boards', exact: true })).toBeVisible();
+  await expect(page.locator('[data-board-card]').filter({ hasText: 'Product launch' }).first()).toBeVisible();
 
   expect(errors).toEqual([]);
   await context.close();

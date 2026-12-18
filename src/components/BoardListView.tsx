@@ -227,13 +227,15 @@ export function BoardListView({
                 }`}
               >
                 {!readOnly ? (
-                  <input
-                    type="checkbox"
-                    aria-label={selected ? `Deselect card ${row.title}` : `Select card ${row.title}`}
-                    checked={selected}
-                    onChange={() => onToggleSelect(row.cardId)}
-                    className="mt-1 h-4 w-4 shrink-0 accent-[#D4522D]"
-                  />
+                  <label className="-m-2 grid h-11 w-11 shrink-0 cursor-pointer place-items-center">
+                    <input
+                      type="checkbox"
+                      aria-label={selected ? `Deselect card ${row.title}` : `Select card ${row.title}`}
+                      checked={selected}
+                      onChange={() => onToggleSelect(row.cardId)}
+                      className="h-5 w-5 accent-[#D4522D]"
+                    />
+                  </label>
                 ) : null}
                 <button
                   type="button"
