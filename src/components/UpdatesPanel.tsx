@@ -7,6 +7,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import type { AdminUpdatesController } from './UpdateNotice';
+import { currentUpdateResult } from '../lib/updateStatus';
 import { formatTimestamp } from '../lib/date';
 
 interface UpdatesPanelProps {
@@ -50,7 +51,7 @@ export function UpdatesPanel({ updates, currentVersion, onOpenWhatsNew }: Update
   const current = status.currentVersion || currentVersion;
   const latest = status.latest;
   const applying = status.applying;
-  const lastResult = status.lastResult;
+  const lastResult = currentUpdateResult(status);
 
   return (
     <div data-testid="updates-panel" className="space-y-4">

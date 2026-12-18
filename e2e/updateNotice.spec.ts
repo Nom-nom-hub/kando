@@ -111,3 +111,159 @@ test('updates: Admin Updates section shows current version, feed URL, Check for 
   expect(errors).toEqual([]);
   await adminContext.close();
 });
+
+test('updates: failed apply shows failure and Try again opens the confirm box with a clean state', async ({
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const adminContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const adminPage = await adminContext.newPage();
+  const errors = collectErrors(adminPage);
+  await signIn(adminPage, 'ada@example.com', 'password-ada-1');
+
+  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  const adminDialog = adminPage.getByRole('dialog');
+  await adminDialog.getByTestId('entitlements-card').waitFor();
+  await adminDialog.getByRole('tab', { name: 'Updates', exact: true }).click();
+  const panel = adminDialog.getByTestId('updates-panel');
+  await expect(panel).toBeVisible();
+  await panel.getByRole('button', { name: /What's new in 1\.2\.0/ }).click();
+  const whatsNew = adminPage.getByRole('dialog', { name: "What's new in Kando 1.2.0" });
+  await expect(whatsNew).toBeVisible();
+  await whatsNew.getByRole('button', { name: 'Update now' }).click();
+  const confirm = whatsNew.getByRole('group', { name: 'Confirm update' });
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText('Update to Kando 1.2.0?');
+  await confirm.getByRole('button', { name: 'Update now' }).click();
+
+  // The local test feed's archive URLs return 404. The server retries once after
+  // re-fetching the feed, then records the failure; the dialog shows it.
+  const failure = whatsNew.getByTestId('update-result');
+  await expect(failure).toBeVisible({ timeout: 30_000 });
+  await expect(failure).toContainText('Update failed');
+  await expect(failure).toContainText('HTTP 404');
+  await expect(whatsNew.getByRole('button', { name: 'Try again' })).toBeVisible();
+
+  // Try again must open the confirm box again, not silently do nothing.
+  await whatsNew.getByRole('button', { name: 'Try again' }).click();
+  await expect(confirm).toBeVisible();
+  await expect(confirm.getByRole('button', { name: 'Update now' })).toBeVisible();
+  await expect(failure).toHaveCount(0);
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(whatsNew.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await whatsNew.getByRole('button', { name: 'Try again' }).click();
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await whatsNew.getByRole('button', { name: "Close what's new" }).click();
+  await expect(whatsNew).toHaveCount(0);
+
+  // Admin > Updates also shows the failed result and keeps it in history.
+  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  const refreshed = adminPage.getByRole('dialog');
+  await refreshed.getByRole('tab', { name: 'Updates', exact: true }).click();
+  const refreshedPanel = refreshed.getByTestId('updates-panel');
+  await expect(refreshedPanel.getByTestId('updates-last-result')).toContainText('HTTP 404');
+  await expect(refreshedPanel.getByTestId('update-history-entry').first()).toContainText('Failed');
+
+  expect(errors).toEqual([]);
+  await adminContext.close();
+});
+
+test('updates: stale failed result is hidden after install and a fresh check clears the failure presentation', async ({
+  browser,
+}) => {
+  const adminContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const adminPage = await adminContext.newPage();
+  const errors = collectErrors(adminPage);
+  const latest120 = {
+    version: '1.2.0',
+    date: '2026-12-17',
+    title: 'A calmer board and safer updates',
+    summary: 'Fresh release details.',
+    changes: [{ heading: 'Updates', items: ['A fresh release.'] }],
+  };
+  const latest130 = {
+    ...latest120,
+    version: '1.3.0',
+    title: 'A newer release',
+    summary: 'A newer release for the clear-on-check check.',
+  };
+  const failed = {
+    version: '1.2.0',
+    at: '2026-12-17T10:00:00Z',
+    status: 'failed',
+    message: 'Update failed, Kando is still on 1.1.0: the update download failed with HTTP 404',
+  };
+  const olderFailed = {
+    version: '1.1.0',
+    at: '2026-12-16T10:00:00Z',
+    status: 'failed',
+    message: 'Update failed, Kando is still on 1.0.0: the update download failed with HTTP 410',
+  };
+  const baseStatus = {
+    hosted: false,
+    supported: true,
+    currentVersion: '1.2.0',
+    platform: 'linux-amd64',
+    feedUrl: FEED,
+    lastCheckedAt: '2026-12-17T10:00:00Z',
+    applying: false,
+  };
+  const staleStatus = {
+    ...baseStatus,
+    available: false,
+    dismissed: false,
+    latest: latest120,
+    lastResult: failed,
+    history: [failed, olderFailed],
+  };
+  const clearedStatus = {
+    ...baseStatus,
+    available: true,
+    dismissed: false,
+    latest: latest130,
+    lastResult: null,
+    history: [failed, olderFailed],
+  };
+  let checked = false;
+  await adminPage.route(/\/api\/admin\/updates(?:\/check)?$/, async (route) => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      checked = true;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(clearedStatus),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(checked ? clearedStatus : staleStatus),
+    });
+  });
+  await signIn(adminPage, 'ada@example.com', 'password-ada-1');
+  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  const adminDialog = adminPage.getByRole('dialog');
+  await adminDialog.getByTestId('entitlements-card').waitFor();
+  await adminDialog.getByRole('tab', { name: 'Updates', exact: true }).click();
+  const panel = adminDialog.getByTestId('updates-panel');
+  await expect(panel.getByTestId('updates-current-version')).toHaveText('Kando 1.2.0');
+  // A failure for 1.2.0 is stale while currentVersion is 1.2.0: hidden as current, kept in history.
+  await expect(panel.getByTestId('updates-last-result')).toHaveCount(0);
+  await expect(panel.getByTestId('update-history-entry')).toHaveCount(2);
+  await expect(panel.getByTestId('update-history-entry').first()).toContainText('Failed');
+  await expect(panel.getByTestId('updates-available')).toContainText('Kando 1.2.0 is up to date');
+
+  // Check finds a newer release: the failure presentation clears, history remains.
+  await panel.getByRole('button', { name: 'Check for updates' }).click();
+  await expect(panel.getByTestId('updates-available')).toContainText('Kando 1.3.0 is available');
+  await expect(panel.getByTestId('updates-last-result')).toHaveCount(0);
+  await expect(panel.getByTestId('update-history-entry')).toHaveCount(2);
+  await expect(panel.getByTestId('updates-check-message')).toHaveCount(0);
+
+  expect(errors).toEqual([]);
+  await adminContext.close();
+});

@@ -741,8 +741,8 @@ test('sprint shell, type scale, dashboard layout and contrast hold in light and 
   }
 
   // Dashboard "Cards per list" stays in normal flow and never overlaps other panels.
-  await page.getByRole('button', { name: 'Workspace menu' }).click();
-  await page.getByRole('menuitem', { name: 'Open board: Product launch', exact: true }).click();
+  await page.locator('header').getByRole('button', { name: /^Switch board:/ }).click();
+  await page.getByTestId('board-switcher-panel').getByRole('option', { name: 'Product launch', exact: true }).click();
   await page.locator('[data-list-id]').first().waitFor();
   await page.waitForTimeout(250);
   await page.getByRole('tab', { name: 'Dashboard' }).click();

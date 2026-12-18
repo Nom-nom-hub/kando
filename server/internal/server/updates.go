@@ -18,16 +18,17 @@ import (
 )
 
 const (
-	settingUpdateLastChecked  = "update_last_checked"
-	settingUpdateLatest       = "update_latest"
-	settingUpdateHistory      = "update_history"
-	settingUpdateLaterPrefix  = "update_later:"
-	maxUpdateHistory          = 20
-	updateCheckTimeout        = 20 * time.Second
-	updatePrepareTimeout      = 15 * time.Minute
-	updateStartupCheckDelay   = 500 * time.Millisecond
-	updateBackupLabel         = "pre-update"
-	hostedUpdatesErrorMessage = "Updates are managed by the Kando operator in hosted mode."
+	settingUpdateLastChecked   = "update_last_checked"
+	settingUpdateLatest        = "update_latest"
+	settingUpdateHistory       = "update_history"
+	settingUpdateResultCleared = "update_result_cleared"
+	settingUpdateLaterPrefix   = "update_later:"
+	maxUpdateHistory           = 20
+	updateCheckTimeout         = 20 * time.Second
+	updatePrepareTimeout       = 15 * time.Minute
+	updateStartupCheckDelay    = 500 * time.Millisecond
+	updateBackupLabel          = "pre-update"
+	hostedUpdatesErrorMessage  = "Updates are managed by the Kando operator in hosted mode."
 )
 
 type updateChangeView struct {
@@ -121,6 +122,20 @@ func (s *Server) loadLatestRelease(ctx context.Context) *updater.Release {
 	return &release
 }
 
+// failedResultIsStale reports whether a failed history entry is for a version
+// that is already installed. The entry stays in history, but is not current.
+func failedResultIsStale(currentVersion string, entry updater.HistoryEntry) bool {
+	if entry.Status != "failed" {
+		return false
+	}
+	cmp, err := updater.CompareVersions(currentVersion, entry.Version)
+	return err == nil && cmp >= 0
+}
+
+func updateResultFingerprint(entry updater.HistoryEntry) string {
+	return entry.Version + "|" + entry.At + "|" + entry.Status + "|" + entry.Message
+}
+
 func (s *Server) updateStatus(ctx context.Context, userID string) updateStatusView {
 	view := updateStatusView{
 		Hosted:         s.IsHosted(),
@@ -140,7 +155,12 @@ func (s *Server) updateStatus(ctx context.Context, userID string) updateStatusVi
 	view.History = history
 	if len(history) > 0 {
 		last := history[0]
-		view.LastResult = &last
+		cleared, _ := s.store.GetSetting(ctx, settingUpdateResultCleared)
+		cleared = strings.TrimSpace(cleared)
+		suppressedByCheck := last.Status == "failed" && cleared != "" && cleared == updateResultFingerprint(last)
+		if !failedResultIsStale(s.version, last) && !suppressedByCheck {
+			view.LastResult = &last
+		}
 	}
 	if release := s.loadLatestRelease(ctx); release != nil {
 		view.Latest = releaseView(*release)
@@ -184,7 +204,22 @@ func (s *Server) checkForUpdates(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return s.store.SetSetting(context.Background(), settingUpdateLatest, string(data))
+	if err := s.store.SetSetting(context.Background(), settingUpdateLatest, string(data)); err != nil {
+		return err
+	}
+	// A successful check that finds a newer release clears the current failure
+	// presentation. The failed entry stays in history for reference.
+	if updater.IsNewer(s.version, latest.Version) {
+		history := s.loadUpdateHistory(context.Background())
+		marker := ""
+		if len(history) > 0 && history[0].Status == "failed" {
+			marker = updateResultFingerprint(history[0])
+		}
+		if err := s.store.SetSetting(context.Background(), settingUpdateResultCleared, marker); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Server) runUpdateLoop(ctx context.Context) {
@@ -320,13 +355,14 @@ func (s *Server) handleAdminUpdatesApply(w http.ResponseWriter, r *http.Request)
 func (s *Server) runUpdateApply(release updater.Release) {
 	ctx, cancel := context.WithTimeout(context.Background(), updatePrepareTimeout)
 	defer cancel()
+	activeRelease := release
 	fail := func(reason string) {
 		reason = updater.ShortReason(reason)
 		// Save the result before clearing the applying flag so a status poll never
 		// sees "not applying" without the failure message already present.
 		s.recordUpdateResult(updater.HistoryEntry{
-			Version: release.Version,
-			Title:   release.Title,
+			Version: activeRelease.Version,
+			Title:   activeRelease.Title,
 			At:      s.now().UTC().Format(time.RFC3339),
 			Status:  "failed",
 			Reason:  reason,
@@ -337,7 +373,7 @@ func (s *Server) runUpdateApply(release updater.Release) {
 		s.updateApplyingVersion = ""
 		s.updateMu.Unlock()
 	}
-	download, ok := release.Downloads[s.updatePlatform]
+	download, ok := activeRelease.Downloads[s.updatePlatform]
 	if !ok {
 		fail("this release has no download for " + s.updatePlatform)
 		return
@@ -358,14 +394,35 @@ func (s *Server) runUpdateApply(release updater.Release) {
 		}
 		backupPath = path
 	}
-	plan, err := updater.StageUpdate(ctx, updater.StageOptions{
-		Release:    release,
-		Download:   download,
-		Platform:   s.updatePlatform,
-		BinaryPath: s.updateBinaryPath,
-		DataDir:    s.dataDir,
-		Client:     s.updateDownloadHTTP,
-	})
+	stage := func(rel updater.Release, dl updater.Download) (updater.Plan, error) {
+		return updater.StageUpdate(ctx, updater.StageOptions{
+			Release:    rel,
+			Download:   dl,
+			Platform:   s.updatePlatform,
+			BinaryPath: s.updateBinaryPath,
+			DataDir:    s.dataDir,
+			Client:     s.updateDownloadHTTP,
+		})
+	}
+	plan, err := stage(activeRelease, download)
+	if err != nil && updater.IsMovedDownload(err) {
+		// The stored archive URL is gone (404/410). Refresh the feed once and
+		// retry with the same version and its fresh sha256/size before failing.
+		fresh, refreshErr := s.refreshReleaseAfterMovedDownload(ctx, activeRelease.Version)
+		if refreshErr != nil {
+			fail(refreshErr.Error())
+			return
+		}
+		freshDownload, hasDownload := fresh.Downloads[s.updatePlatform]
+		if !hasDownload {
+			activeRelease = *fresh
+			fail("this release has no download for " + s.updatePlatform)
+			return
+		}
+		activeRelease = *fresh
+		download = freshDownload
+		plan, err = stage(activeRelease, download)
+	}
 	if err != nil {
 		fail(err.Error())
 		return
@@ -373,7 +430,7 @@ func (s *Server) runUpdateApply(release updater.Release) {
 	plan.OldVersion = s.version
 	plan.BackupPath = backupPath
 	plan.HealthURL = s.updateHealthURL()
-	plan.Title = release.Title
+	plan.Title = activeRelease.Title
 	plan.At = s.now().UTC().Format(time.RFC3339)
 	if err := updater.WritePlan(updater.PlanPath(plan.BinaryPath), plan); err != nil {
 		updater.CleanupStaging(plan.StagedBinary)
@@ -383,6 +440,36 @@ func (s *Server) runUpdateApply(release updater.Release) {
 	if s.updateRestart != nil {
 		s.updateRestart(plan)
 	}
+}
+
+// refreshReleaseAfterMovedDownload fetches the feed once and returns the
+// release with the same version, saving the fresh download data for retries.
+func (s *Server) refreshReleaseAfterMovedDownload(ctx context.Context, version string) (*updater.Release, error) {
+	fetchCtx, cancel := context.WithTimeout(ctx, updateCheckTimeout)
+	defer cancel()
+	feed, err := updater.FetchFeed(fetchCtx, s.updateFeedHTTP, s.updateFeedURL)
+	if err != nil {
+		return nil, err
+	}
+	var fresh *updater.Release
+	for i := range feed.Releases {
+		if feed.Releases[i].Version == version {
+			candidate := feed.Releases[i]
+			fresh = &candidate
+			break
+		}
+	}
+	if fresh == nil {
+		return nil, fmt.Errorf("the update feed no longer lists Kando %s", version)
+	}
+	data, err := json.Marshal(fresh)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.SetSetting(context.Background(), settingUpdateLatest, string(data)); err != nil {
+		return nil, err
+	}
+	return fresh, nil
 }
 
 func (s *Server) runBackupCommand(ctx context.Context) (string, error) {
@@ -442,7 +529,13 @@ func appendUpdateHistory(ctx context.Context, st *store.Store, entry updater.His
 	if err != nil {
 		return err
 	}
-	return st.SetSetting(ctx, settingUpdateHistory, string(data))
+	if err := st.SetSetting(ctx, settingUpdateHistory, string(data)); err != nil {
+		return err
+	}
+	// Any new result becomes the current result again; clear an older
+	// "failure was cleared by a check" marker.
+	_ = st.SetSetting(ctx, settingUpdateResultCleared, "")
+	return nil
 }
 
 func (s *Server) recordUpdateResult(entry updater.HistoryEntry) {

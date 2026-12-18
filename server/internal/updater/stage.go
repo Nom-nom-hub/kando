@@ -25,6 +25,26 @@ const (
 	maxBinaryBytes  = 512 << 20
 )
 
+// DownloadHTTPError reports a non-200 response from the update download URL.
+type DownloadHTTPError struct {
+	StatusCode int
+}
+
+func (e *DownloadHTTPError) Error() string {
+	return fmt.Sprintf("the update download failed with HTTP %d", e.StatusCode)
+}
+
+// IsMovedDownload reports whether an update download failed because the
+// stored archive URL is missing (404) or gone (410). The caller can refresh
+// the update feed once and retry with the fresh release data.
+func IsMovedDownload(err error) bool {
+	var httpErr *DownloadHTTPError
+	if !errors.As(err, &httpErr) {
+		return false
+	}
+	return httpErr.StatusCode == http.StatusNotFound || httpErr.StatusCode == http.StatusGone
+}
+
 // StageOptions describes the update archive to stage next to the binary.
 type StageOptions struct {
 	Release    Release
@@ -138,7 +158,7 @@ func DownloadAndVerify(ctx context.Context, client *http.Client, download Downlo
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("the update download failed with HTTP %d", resp.StatusCode)
+		return &DownloadHTTPError{StatusCode: resp.StatusCode}
 	}
 	file, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {

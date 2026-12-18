@@ -13,6 +13,7 @@ import {
   type TeamUpdateHistoryEntry,
   type TeamUpdateStatus,
 } from '../lib/team';
+import { currentUpdateResult } from '../lib/updateStatus';
 import { formatFullTimestamp } from '../lib/date';
 import { Modal } from './Modal';
 
@@ -131,7 +132,7 @@ export function useAdminUpdates(enabled: boolean): AdminUpdatesController {
   // After the new version answers, reload once to load any new web assets.
   useEffect(() => {
     if (!status || status.applying) return;
-    const result = status.lastResult;
+    const result = currentUpdateResult(status);
     if (!result || result.status !== 'success' || status.currentVersion !== result.version) return;
     const flag = `kando-update-reloaded:${result.version}`;
     try {
@@ -287,10 +288,16 @@ export function WhatsNewDialog({ updates, startConfirm = false, onClose }: Whats
 
   if (!status || !latest) return null;
   const applying = status.applying;
+  const currentResult = currentUpdateResult(status);
   const result: TeamUpdateHistoryEntry | null =
-    status.lastResult && status.lastResult.version === latest.version ? status.lastResult : null;
+    currentResult && currentResult.version === latest.version ? currentResult : null;
   const failed = !applying && result?.status === 'failed';
   const succeeded = !applying && result?.status === 'success' && status.currentVersion === latest.version;
+
+  useEffect(() => {
+    if (applying) setConfirming(false);
+  }, [applying]);
+
 
   const handleLater = async () => {
     setClosingLater(true);
@@ -397,7 +404,7 @@ export function WhatsNewDialog({ updates, startConfirm = false, onClose }: Whats
           </div>
         ) : null}
 
-        {failed ? (
+        {failed && !confirming ? (
           <div
             role="alert"
             data-testid="update-result"
@@ -418,7 +425,7 @@ export function WhatsNewDialog({ updates, startConfirm = false, onClose }: Whats
           </div>
         ) : null}
 
-        {applying || succeeded ? null : confirming && !failed ? (
+        {applying || succeeded ? null : confirming ? (
           <div
             role="group"
             aria-label="Confirm update"
@@ -433,7 +440,10 @@ export function WhatsNewDialog({ updates, startConfirm = false, onClose }: Whats
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => void updates.applyUpdate()}
+                onClick={() => {
+                  setConfirming(false);
+                  void updates.applyUpdate();
+                }}
                 disabled={updates.busy === 'apply'}
                 className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
               >
@@ -455,7 +465,7 @@ export function WhatsNewDialog({ updates, startConfirm = false, onClose }: Whats
             <button
               type="button"
               onClick={() => setConfirming(true)}
-              disabled={!status.available || updates.busy !== null}
+              disabled={!status.available || updates.busy !== null || applying}
               className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
             >
               <ArrowUpCircle size={15} aria-hidden="true" />

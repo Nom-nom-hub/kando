@@ -202,10 +202,13 @@ for (const viewport of [
     'Activity',
     'Archive',
     'Workspace settings',
-    'Open board: Product launch',
   ]) {
     assert(await menu.getByRole('menuitem', { name, exact: true }).isVisible(), `${viewport.width}: menu missing ${name}`);
   }
+  assert(
+    (await menu.getByRole('menuitem', { name: /^Open board:/ }).count()) === 0,
+    `${viewport.width}: board list should not be in the workspace menu`,
+  );
   const menuBox = await menu.boundingBox();
   assert(
     menuBox && menuBox.x >= -1 && menuBox.x + menuBox.width <= viewport.width + 1 && menuBox.y >= -1 && menuBox.y + menuBox.height <= viewport.height + 1,

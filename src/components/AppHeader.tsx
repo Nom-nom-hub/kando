@@ -24,7 +24,8 @@ import {
 import type { Board, CardSearchResult, KandoState } from '../types';
 import { getActiveWorkspace } from '../lib/roles';
 import { ActionMenu, type MenuAction } from './ActionMenu';
-import { Wordmark } from './Brand';
+import { LogoMark, Wordmark } from './Brand';
+import { BoardSwitcher } from './BoardSwitcher';
 import { EditableTitle } from './EditableTitle';
 import { SearchBox } from './SearchBox';
 import { StatusChip, type ToastData } from './Toast';
@@ -259,9 +260,6 @@ export function AppHeader({
     </ActionMenu>
   );
 
-  const orderedBoards = [...boards].sort(
-    (a, b) => Number(b.starred) - Number(a.starred) || a.title.localeCompare(b.title),
-  );
   const workspaceMenuActions: MenuAction[] = [
     {
       label: 'Boards',
@@ -303,21 +301,6 @@ export function AppHeader({
       icon: <Settings2 size={15} />,
       onSelect: onOpenWorkspaceSettings,
     },
-    ...orderedBoards.map((item, index) => ({
-      label: `Open board: ${item.title}`,
-      icon:
-        currentBoardId === item.id ? (
-          <Check size={15} strokeWidth={3} />
-        ) : (
-          <span
-            className={`block h-2 w-2 rounded-full ${
-              item.starred ? 'bg-ember-strong' : 'bg-muted/50'
-            }`}
-          />
-        ),
-      separatorBefore: index === 0,
-      onSelect: () => onOpenBoard(item.id),
-    })),
     ...workspaceOptions.map((item, index) => ({
       label: `Switch workspace: ${item.name}`,
       icon:
@@ -330,6 +313,17 @@ export function AppHeader({
       onSelect: () => onSwitchWorkspace(item.id),
     })),
   ];
+
+  const boardSwitcher = (
+    <BoardSwitcher
+      boards={boards}
+      currentBoardId={currentBoardId}
+      recentBoardIds={workspace.recentBoardIds}
+      onOpenBoard={onOpenBoard}
+      onGoHome={onGoHome}
+      buttonClassName={board ? 'max-w-[132px] shrink' : 'max-w-[160px] shrink-0'}
+    />
+  );
 
   const workspaceMenuButton = (className: string) => (
     <ActionMenu
@@ -411,11 +405,21 @@ export function AppHeader({
               aria-label="Kando — go to workspace home"
               className="shrink-0 rounded-xl"
             >
-              <Wordmark />
+              <span className="hidden sm:inline-flex">
+                <Wordmark />
+              </span>
+              <span className="inline-flex sm:hidden">
+                <LogoMark />
+              </span>
             </button>
           ) : (
             <div className="shrink-0">
-              <Wordmark />
+              <span className="hidden sm:inline-flex">
+                <Wordmark />
+              </span>
+              <span className="inline-flex sm:hidden">
+                <LogoMark />
+              </span>
             </div>
           )}
 
@@ -440,7 +444,8 @@ export function AppHeader({
               >
                 <ChevronLeft size={19} aria-hidden="true" />
               </button>
-              <div className="min-w-0 flex-1">
+              <div className="ml-0.5 flex min-w-0 shrink items-center">{boardSwitcher}</div>
+              <div className="min-w-[60px] flex-1">
                 <EditableTitle
                   as="h1"
                   value={board.title}
@@ -453,7 +458,10 @@ export function AppHeader({
               </div>
             </>
           ) : (
-            <div className="ml-0.5 flex min-w-0 flex-1 items-center sm:ml-1">{workspaceSwitcher}</div>
+            <div className="ml-0.5 flex min-w-0 flex-1 items-center gap-1.5 sm:ml-1 sm:gap-2">
+              {workspaceSwitcher}
+              {boardSwitcher}
+            </div>
           )}
 
           <div className="flex shrink-0 items-center gap-1.5 xl:hidden">
@@ -483,7 +491,7 @@ export function AppHeader({
                 </button>
               </>
             ) : null}
-            {workspaceMenuButton('hidden md:grid xl:hidden')}
+            {workspaceMenuButton('hidden min-[360px]:grid xl:hidden')}
             <ProfileButton displayName={workspace.settings.displayName} onClick={onOpenSettings} compact />
           </div>
         </div>

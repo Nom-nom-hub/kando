@@ -1800,7 +1800,7 @@ export function sortList(
 export function recordRecentBoard(state: KandoState, boardId: string): KandoState {
   const board = state.boards.find((item) => item.id === boardId && !item.archived);
   if (!board) return state;
-  const next = [boardId, ...state.recentBoardIds.filter((id) => id !== boardId)].slice(0, 6);
+  const next = [boardId, ...state.recentBoardIds.filter((id) => id !== boardId)].slice(0, 8);
   if (
     next.length === state.recentBoardIds.length &&
     next.every((id, index) => id === state.recentBoardIds[index])

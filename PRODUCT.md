@@ -101,8 +101,9 @@ Kando is a free, local-first project-management workspace for the browser, with 
 - **Type and contrast:** 15–16px body text and card titles, 13px minimum for labels, pills, badges and menu items across every page and modal. Light/dark contrast is audited for white text on solid fills, dark ink on colored panels and covers, avatars and badges. Dashboard **Cards per list** stays in normal flow inside its panel.
 - **Boards home:** compact header with inline buttons, slim Workspace pulse strip, and Recently viewed / Your boards above the fold at 1440x900 and 1280x800. Collections sit side by side in columns with header, count, wrapping card grid and an empty-collection hint.
 - **Inbox:** quick capture at top, filter chips with counts (All / Assigned / Due / Mentions), collapsible sections capped at five rows with Show more, two-column wide layout, and one-line board · list · due · priority meta.
-- **App shell:** one 68px top bar across Home, Board, Inbox, Planner, My cards, Calendar, Dashboard, Reports, Activity and settings, with no left sidebar on desktop. A Workspace menu in the top bar holds Boards, Inbox, Planner, My cards, Reports, Activity, Archive, Workspace settings, the workspace switcher and the board list. Inbox, Planner and Board panes use the full width at 1024px and wider. The top bar follows light/dark theme; board title and tools live inside the shell. Light mode shell is warm light; dark mode shell is fully dark.
+- **App shell:** one 68px top bar across Home, Board, Inbox, Planner, My cards, Calendar, Dashboard, Reports, Activity and settings, with no left sidebar on desktop. A dedicated board switcher in the top bar shows the current board (or Boards on home), searches title and description, lists Recent boards, Starred and scrollable All boards with the current board highlighted, supports ArrowUp/ArrowDown/Enter/Escape and click-outside, and links to Boards home. A separate Workspace menu holds Boards, Inbox, Planner, My cards, Reports, Activity, Archive, Workspace settings and workspace switching. Inbox, Planner and Board panes use the full width at 1024px and wider; dragging a pane divider deep into its neighbour past the snap threshold closes that pane like a drawer and it reopens from its pane button. The top bar follows light/dark theme; board title and tools live inside the shell. Light mode shell is warm light; dark mode shell is fully dark.
 - **Inline status:** a quiet top-bar chip replaces bottom toasts (**Moved to Done · Undo**, **Card added**, **Deleted · Undo**), fades after about 4 seconds, never overlaps content, and keeps Undo clickable. Decision errors show as an inline banner at the top of the pane.
+- **Updates:** failed results stay in history but are not shown as current once their version is installed; a newer release found by Check for updates clears the failure presentation; an archive URL that returns 404/410 triggers one feed refresh and retry with fresh sha256/size checks; Try again opens the confirm box again.
 
 ### Workspace home
 - Boards shown as cards with a cover, title, description, list and card counts, and a starred flag.
@@ -194,7 +195,7 @@ Kando is a free, local-first project-management workspace for the browser, with 
 - Double-click or press Enter on a title to edit it; Enter saves and Escape cancels.
 - Escape closes modals and menus.
 - Deleting a board and resetting sample data use confirmation dialogs.
-- Reset sample data restores the three original sample boards.
+- Reset sample data restores the three original sample boards; it lives in Settings, and only demo builds also show it in the footer. The normal app footer shows the real app version (for example Kando · v1.2.1).
 - Settings hold the local display name (default “You”) used for comments, activity, and reactions.
 
 ### Responsive layout

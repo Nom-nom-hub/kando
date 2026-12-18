@@ -242,8 +242,8 @@ test('board feel: inline add, add another list, collapse, list menu, move/copy a
   await copyDialog.getByRole('button', { name: 'Copy card', exact: true }).click();
   await expect(copyDialog).toBeHidden();
   await expect(cardByTitle(page, 'Refresh the pricing page v2')).toBeVisible();
-  await page.getByRole('button', { name: 'Workspace menu' }).click();
-  await page.getByRole('menuitem', { name: 'Open board: Studio ops', exact: true }).click();
+  await page.locator('header').getByRole('button', { name: /^Switch board:/ }).click();
+  await page.getByTestId('board-switcher-panel').getByRole('option', { name: 'Studio ops', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Edit board title' })).toHaveText('Studio ops');
   await expect(cardByTitle(page, 'Refresh the pricing page v2')).toBeVisible();
 
@@ -394,8 +394,8 @@ test('filters, quick search, shortcuts, inbox and planner', async ({ page }) => 
   await capture.getByRole('combobox', { name: 'Inbox list' }).selectOption({ label: 'Backlog' });
   await capture.getByRole('button', { name: 'Add to board' }).click();
   await expect(capture.getByRole('status')).toContainText('Inbox captured card');
-  await workspaceMenu.click();
-  await page.getByRole('menuitem', { name: 'Open board: Product launch', exact: true }).click();
+  await page.locator('header').getByRole('button', { name: /^Switch board:/ }).click();
+  await page.getByTestId('board-switcher-panel').getByRole('option', { name: 'Product launch', exact: true }).click();
   await expect(cardByTitle(page, 'Inbox captured card')).toBeVisible();
 
   // Planner opens a week view across boards and has an empty state for a quiet week.

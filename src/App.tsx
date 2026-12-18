@@ -65,6 +65,7 @@ import {
   replaceWorkspace,
 } from './lib/backup';
 import { boardToCsv } from './lib/csv';
+import { APP_VERSION, isDemoBuild } from './lib/appVersion';
 import { toISODate } from './lib/date';
 import { buildDigest, digestBadgeCount } from './lib/digest';
 import { EMPTY_FILTERS } from './lib/filters';
@@ -2046,7 +2047,9 @@ export default function App() {
               onUpdate={commit}
               onChangeCover={(board) => setCoverBoardId(board.id)}
               onRequestDeleteBoard={(board) => setDeleteBoardId(board.id)}
-              onRequestReset={() => setResetOpen(true)}
+              onRequestReset={isDemoBuild() ? () => setResetOpen(true) : undefined}
+              appVersion={APP_VERSION}
+              showDemoReset={isDemoBuild()}
               onOpenArchive={() => setArchiveDialogOpen(true)}
               onExportCsv={exportBoardCsv}
               onOpenWorkspaceSettings={openWorkspaceSettings}

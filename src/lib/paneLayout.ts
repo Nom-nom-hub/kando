@@ -22,6 +22,8 @@ export const PANE_DEFAULT_WIDTH: Record<'inbox' | 'planner', number> = {
 };
 
 export const PANE_DIVIDER_WIDTH = 8;
+/** Extra drag past a pane's resize limit that closes the pane like a drawer. */
+export const PANE_CLOSE_SNAP = 64;
 export const PANE_STORAGE_KEY = 'kando-workspace-panes-v1';
 
 export interface PaneLayout {

@@ -31,6 +31,40 @@ async function openBoard(page: Page) {
   await page.waitForTimeout(450);
 }
 
+async function switchBoard(page: Page, title: string) {
+  await page.locator('header').getByRole('button', { name: /^Switch board:/ }).click();
+  const panel = page.getByTestId('board-switcher-panel');
+  await expect(panel).toBeVisible();
+  await panel.getByRole('option', { name: title, exact: true }).click();
+  await expect(panel).toHaveCount(0);
+}
+
+async function touchDragDivider(page: Page, testId: string, dx: number, touchPoints?: { checkHint?: boolean }) {
+  const context = page.context();
+  const client = await context.newCDPSession(page);
+  const box = await page.getByTestId(testId).boundingBox();
+  if (!box) throw new Error(`Missing divider ${testId}`);
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await client.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x, y, id: 1 }],
+  });
+  for (let step = 1; step <= 14; step += 1) {
+    await client.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: x + (dx * step) / 14, y, id: 1 }],
+    });
+    await page.waitForTimeout(20);
+  }
+  if (touchPoints?.checkHint) {
+    await expect(page.getByTestId('pane-close-hint')).toBeVisible();
+  }
+  await page.waitForTimeout(100);
+  await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(450);
+}
+
 async function paneWidth(page: Page, pane: 'inbox' | 'planner' | 'board'): Promise<number> {
   return page
     .locator(`[data-pane="${pane}"]`)
@@ -387,8 +421,8 @@ test('dividers drag, clamp to min and max, double-click resets, and layout survi
   expect(plannerAfter).toBeGreaterThan(draggedPlanner + 30);
   expect(boardAfter).toBeLessThan(draggedBoard - 30);
 
-  // Clamp at minimum and maximum widths; panes never collapse to zero.
-  await dragDivider(page, 'pane-divider-1', -1200);
+  // Short drags clamp at minimum and maximum widths; panes never collapse to zero.
+  await dragDivider(page, 'pane-divider-1', -120);
   const minInbox = await paneWidth(page, 'inbox');
   const minBoard = await paneWidth(page, 'board');
   expect(minInbox).toBeGreaterThanOrEqual(220);
@@ -396,7 +430,7 @@ test('dividers drag, clamp to min and max, double-click resets, and layout survi
   expect(minBoard).toBeGreaterThanOrEqual(320);
   expect(await paneWidth(page, 'planner')).toBeGreaterThanOrEqual(230);
 
-  await dragDivider(page, 'pane-divider-1', 1200);
+  await dragDivider(page, 'pane-divider-1', 200);
   const maxInbox = await paneWidth(page, 'inbox');
   expect(maxInbox).toBeLessThanOrEqual(420);
   expect(maxInbox).toBeGreaterThanOrEqual(418);
@@ -579,7 +613,7 @@ test('no desktop sidebar: panes use the full width and top bar reaches every des
     await expect(menu).toHaveCount(0);
   };
   const openBoardAgain = async () => {
-    await pickMenu('Open board: Product launch');
+    await switchBoard(page, 'Product launch');
     await page.locator('[data-list-id]').first().waitFor();
     await page.waitForTimeout(350);
   };
@@ -642,12 +676,17 @@ test('no desktop sidebar: panes use the full width and top bar reaches every des
       'Activity',
       'Archive',
       'Workspace settings',
-      'Open board: Product launch',
     ]) {
       await expect(menu.getByRole('menuitem', { name, exact: true }), `${viewport.width} menu ${name}`).toBeVisible();
     }
+    await expect(menu.getByRole('menuitem', { name: /^Open board:/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
+    // The dedicated board switcher stays visible in the top bar and names the current board.
+    await expect(
+      page.locator('header').getByRole('button', { name: 'Switch board: Product launch' }),
+      `${viewport.width} board switcher`,
+    ).toBeVisible();
 
     // Click through every destination from the top bar.
     await pickMenu('Inbox');
@@ -715,6 +754,99 @@ test('no desktop sidebar: panes use the full width and top bar reaches every des
 
     await expectNoOverflow(page);
   }
+  expect(errors).toEqual([]);
+});
+
+test('dragging a pane divider deep into a neighbour closes it like a drawer with mouse and touch, and reopens from pane buttons', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const errors = collectErrors(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openBoard(page);
+
+  // Near the limit there is no close hint, then dragging past the snap threshold arms it.
+  const divider1 = await page.getByTestId('pane-divider-1').boundingBox();
+  if (!divider1) throw new Error('Missing Inbox/Planner divider');
+  const x1 = divider1.x + divider1.width / 2;
+  const y1 = divider1.y + divider1.height / 2;
+  await page.mouse.move(x1, y1);
+  await page.mouse.down();
+  await page.mouse.move(x1 + 160, y1, { steps: 10 });
+  await expect(page.getByTestId('pane-close-hint')).toHaveCount(0);
+  await page.mouse.move(x1 + 320, y1, { steps: 10 });
+  await expect(page.getByTestId('pane-close-hint')).toBeVisible();
+  await expect(page.getByTestId('pane-close-hint')).toContainText('Release to close Planner');
+  await expect(page.locator('[data-pane="planner"]')).toHaveAttribute('data-close-armed', 'true');
+  await page.mouse.up();
+  await page.waitForTimeout(450);
+
+  // Planner is closed with a clear state; widths stay sane and the toggle reopens it.
+  await expect(page.getByTestId('pane-toggle-planner')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('planner-pane')).toHaveCount(0);
+  await expect(page.getByTestId('pane-closed-notice')).toContainText('Planner pane closed');
+  expect(Math.abs((await paneWidth(page, 'inbox')) - 250)).toBeLessThanOrEqual(2);
+  expect(await paneWidth(page, 'board')).toBeGreaterThanOrEqual(700);
+  await page.reload();
+  await page.locator('[data-list-id]').first().waitFor();
+  await page.waitForTimeout(450);
+  await expect(page.getByTestId('pane-toggle-planner')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('planner-pane')).toHaveCount(0);
+  await page.getByTestId('pane-toggle-planner').click();
+  await page.waitForTimeout(350);
+  await expect(page.getByTestId('planner-pane')).toBeVisible();
+  expect(Math.abs((await paneWidth(page, 'planner')) - 260)).toBeLessThanOrEqual(2);
+
+  // Dragging the Planner/Board divider deep right closes the Board pane.
+  const divider2 = await page.getByTestId('pane-divider-2').boundingBox();
+  if (!divider2) throw new Error('Missing Planner/Board divider');
+  const x2 = divider2.x + divider2.width / 2;
+  const y2 = divider2.y + divider2.height / 2;
+  await page.mouse.move(x2, y2);
+  await page.mouse.down();
+  await page.mouse.move(x2 + 380, y2, { steps: 14 });
+  await expect(page.getByTestId('pane-close-hint')).toContainText('Release to close Board');
+  await page.mouse.up();
+  await page.waitForTimeout(450);
+  await expect(page.getByTestId('pane-toggle-board')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('[data-pane="board"] [data-board-canvas]')).toHaveCount(0);
+  await expect(page.getByTestId('pane-closed-notice')).toContainText('Board pane closed');
+  expect(await paneWidth(page, 'inbox')).toBeGreaterThanOrEqual(220);
+  expect(await paneWidth(page, 'planner')).toBeGreaterThanOrEqual(230);
+  await page.getByTestId('pane-toggle-board').click();
+  await page.waitForTimeout(350);
+  await expect(page.locator('[data-pane="board"] [data-board-canvas]')).toBeVisible();
+  expect(Math.abs((await paneWidth(page, 'planner')) - 260)).toBeLessThanOrEqual(2);
+  await expectNoOverflow(page);
+
+  // Touch: the same deep drag closes a pane and the pane button reopens it.
+  const touchContext = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const touchPage = await touchContext.newPage();
+  const touchErrors = collectErrors(touchPage);
+  await touchPage.goto('/#/board/board-product-launch');
+  await touchPage.locator('[data-list-id]').first().waitFor();
+  await touchPage.waitForTimeout(450);
+  await touchDragDivider(touchPage, 'pane-divider-1', 330, { checkHint: true });
+  await expect(touchPage.getByTestId('pane-toggle-planner')).toHaveAttribute('aria-pressed', 'false');
+  await expect(touchPage.getByTestId('planner-pane')).toHaveCount(0);
+  await touchPage.getByTestId('pane-toggle-planner').click();
+  await touchPage.waitForTimeout(350);
+  await expect(touchPage.getByTestId('planner-pane')).toBeVisible();
+  await touchDragDivider(touchPage, 'pane-divider-2', 360, { checkHint: true });
+  await expect(touchPage.getByTestId('pane-toggle-board')).toHaveAttribute('aria-pressed', 'false');
+  await expect(touchPage.locator('[data-pane="board"] [data-board-canvas]')).toHaveCount(0);
+  await touchPage.getByTestId('pane-toggle-board').click();
+  await touchPage.waitForTimeout(350);
+  await expect(touchPage.locator('[data-pane="board"] [data-board-canvas]')).toBeVisible();
+  expect(await touchPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  expect(touchErrors).toEqual([]);
+  await touchContext.close();
+
   expect(errors).toEqual([]);
 });
 

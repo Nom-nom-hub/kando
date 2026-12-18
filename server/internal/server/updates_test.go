@@ -1,7 +1,12 @@
 package server
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +24,7 @@ type feedStub struct {
 	mu     sync.Mutex
 	body   []byte
 	status int
+	hits   int
 }
 
 func (f *feedStub) set(body []byte, status int) {
@@ -28,8 +34,15 @@ func (f *feedStub) set(body []byte, status int) {
 	f.mu.Unlock()
 }
 
+func (f *feedStub) hitCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.hits
+}
+
 func (f *feedStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
+	f.hits++
 	status := f.status
 	body := append([]byte(nil), f.body...)
 	f.mu.Unlock()
@@ -352,6 +365,306 @@ func TestUpdatesApplyValidationAndFailureHistory(t *testing.T) {
 	// Still available so the admin can retry.
 	if !final.Available {
 		t.Fatalf("update should still be available after a failure: %+v", final)
+	}
+}
+
+func TestUpdatesStaleFailureHiddenButKeptInHistory(t *testing.T) {
+	env, _ := newUpdatesEnv(t, func(cfg *Config) { cfg.Version = "1.2.0" })
+	admin := env.client()
+	admin.signup("alice@example.com", "Alice Admin")
+
+	// A failure for the version that is now installed is not current.
+	env.srv.recordUpdateResult(updater.HistoryEntry{
+		Version: "1.2.0",
+		At:      "2026-12-17T09:00:00Z",
+		Status:  "failed",
+		Message: "Update failed, Kando is still on 1.1.0: the update download failed with HTTP 404",
+	})
+	status := decode[updateStatusView](t, admin.must("GET", "/api/admin/updates", nil, http.StatusOK))
+	if status.LastResult != nil {
+		t.Fatalf("stale failure should be hidden as current: %+v", status.LastResult)
+	}
+	if len(status.History) != 1 || status.History[0].Version != "1.2.0" || status.History[0].Status != "failed" {
+		t.Fatalf("stale failure must stay in history: %+v", status.History)
+	}
+
+	// A failure for a version newer than the running version stays current.
+	env.clock.Advance(time.Minute)
+	env.srv.recordUpdateResult(updater.HistoryEntry{
+		Version: "1.3.0",
+		At:      "2026-12-17T09:01:00Z",
+		Status:  "failed",
+		Message: "Update failed, Kando is still on 1.2.0: the update download failed with HTTP 410",
+	})
+	status = decode[updateStatusView](t, admin.must("GET", "/api/admin/updates", nil, http.StatusOK))
+	if status.LastResult == nil || status.LastResult.Version != "1.3.0" {
+		t.Fatalf("newer failed version should be current: %+v", status.LastResult)
+	}
+	if len(status.History) != 2 {
+		t.Fatalf("history should keep every entry: %+v", status.History)
+	}
+
+	// When the running version passes every failed entry, history still keeps
+	// them but no failure is presented as current.
+	env.srv.version = "1.4.0"
+	status = decode[updateStatusView](t, admin.must("GET", "/api/admin/updates", nil, http.StatusOK))
+	if status.LastResult != nil {
+		t.Fatalf("all failures are older than current: %+v", status.LastResult)
+	}
+	if len(status.History) != 2 {
+		t.Fatalf("history should be unchanged: %+v", status.History)
+	}
+}
+
+func TestUpdatesCheckClearsFailurePresentation(t *testing.T) {
+	env, stub := newUpdatesEnv(t, nil)
+	admin := env.client()
+	admin.signup("alice@example.com", "Alice Admin")
+
+	env.srv.recordUpdateResult(updater.HistoryEntry{
+		Version: "1.2.0",
+		At:      "2026-12-17T09:00:00Z",
+		Status:  "failed",
+		Message: "Update failed, Kando is still on 1.1.0: the update download failed with HTTP 404",
+	})
+	before := decode[updateStatusView](t, admin.must("GET", "/api/admin/updates", nil, http.StatusOK))
+	if before.LastResult == nil || before.LastResult.Status != "failed" {
+		t.Fatalf("failure should show before the check: %+v", before.LastResult)
+	}
+
+	checked := decode[updateStatusView](t, admin.must("POST", "/api/admin/updates/check", nil, http.StatusOK))
+	if checked.LastResult != nil {
+		t.Fatalf("successful check should clear the current failure: %+v", checked.LastResult)
+	}
+	if checked.Latest == nil || checked.Latest.Version != "1.2.0" || !checked.Available {
+		t.Fatalf("fresh release should show cleanly: %+v", checked)
+	}
+	if len(checked.History) != 1 || checked.History[0].Status != "failed" {
+		t.Fatalf("history should keep the past failure: %+v", checked.History)
+	}
+
+	// The cleared presentation is saved and survives another status read.
+	again := decode[updateStatusView](t, admin.must("GET", "/api/admin/updates", nil, http.StatusOK))
+	if again.LastResult != nil {
+		t.Fatalf("cleared failure came back: %+v", again.LastResult)
+	}
+
+	// A new failure is shown again, even for the same version and clock.
+	env.srv.recordUpdateResult(updater.HistoryEntry{
+		Version: "1.2.0",
+		At:      "2026-12-17T09:00:00Z",
+		Status:  "failed",
+		Message: "Update failed, Kando is still on 1.1.0: the download was interrupted",
+	})
+	newFailure := decode[updateStatusView](t, admin.must("GET", "/api/admin/updates", nil, http.StatusOK))
+	if newFailure.LastResult == nil || newFailure.LastResult.Status != "failed" {
+		t.Fatalf("a new failure should show again: %+v", newFailure.LastResult)
+	}
+	if len(newFailure.History) != 2 {
+		t.Fatalf("history should have both failures: %+v", newFailure.History)
+	}
+
+	// A newer release also clears the failure presentation.
+	env.clock.Advance(time.Hour)
+	stub.set(serverTestFeed(t, "1.3.0", "", "", 0), http.StatusOK)
+	newer := decode[updateStatusView](t, admin.must("POST", "/api/admin/updates/check", nil, http.StatusOK))
+	if newer.LastResult != nil || newer.Latest == nil || newer.Latest.Version != "1.3.0" {
+		t.Fatalf("newer check should clear the failure: %+v", newer)
+	}
+	if len(newer.History) != 2 {
+		t.Fatalf("history should still keep past failures: %+v", newer.History)
+	}
+}
+
+func serverUpdateArchive(t *testing.T, version string) []byte {
+	t.Helper()
+	script := "#!/bin/sh\n" +
+		"if [ \"$1\" = \"version\" ]; then\n" +
+		"  echo \"Kando team server " + version + "\"\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"exit 1\n"
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	entry := "kando-" + version + "-linux-amd64/kando"
+	if err := tw.WriteHeader(&tar.Header{Name: entry, Mode: 0o755, Size: int64(len(script))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte(script)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestUpdatesApplyRefreshesMovedDownloadAndRetries(t *testing.T) {
+	for _, movedStatus := range []int{http.StatusNotFound, http.StatusGone} {
+		t.Run(http.StatusText(movedStatus), func(t *testing.T) {
+			archive := serverUpdateArchive(t, "1.2.0")
+			sum := sha256.Sum256(archive)
+			sha := hex.EncodeToString(sum[:])
+			freshURL := ""
+			oldHits, freshHits := 0, 0
+			var hitsMu sync.Mutex
+			downloadSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hitsMu.Lock()
+				defer hitsMu.Unlock()
+				if r.URL.Path == "/fresh/kando-1.2.0-linux-amd64.tar.gz" {
+					freshHits++
+					_, _ = w.Write(archive)
+					return
+				}
+				oldHits++
+				w.WriteHeader(movedStatus)
+			}))
+			defer downloadSrv.Close()
+			freshURL = downloadSrv.URL + "/fresh/kando-1.2.0-linux-amd64.tar.gz"
+			oldURL := downloadSrv.URL + "/old/kando-1.2.0-linux-amd64.tar.gz"
+
+			binDir := t.TempDir()
+			binaryPath := filepath.Join(binDir, "kando")
+			if err := os.WriteFile(binaryPath, []byte("old binary"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			restartCalls := 0
+			var restartMu sync.Mutex
+			env, stub := newUpdatesEnv(t, func(cfg *Config) {
+				cfg.UpdateBinaryPath = binaryPath
+				cfg.UpdateBackup = func(ctx context.Context) (string, error) {
+					return filepath.Join(binDir, "backup.json"), nil
+				}
+				cfg.UpdateRestart = func(plan updater.Plan) {
+					restartMu.Lock()
+					restartCalls++
+					restartMu.Unlock()
+				}
+			})
+			admin := env.client()
+			admin.signup("alice@example.com", "Alice Admin")
+
+			// The stored release points at the old URL and a dummy checksum.
+			stub.set(serverTestFeed(t, "1.2.0", oldURL, strings.Repeat("0", 64), 0), http.StatusOK)
+			admin.must("POST", "/api/admin/updates/check", nil, http.StatusOK)
+			// The fresh feed now lists the same version with a moved archive.
+			stub.set(serverTestFeed(t, "1.2.0", freshURL, sha, len(archive)), http.StatusOK)
+			feedBefore := stub.hitCount()
+			admin.must("POST", "/api/admin/updates/apply", map[string]string{"version": "1.2.0"}, http.StatusAccepted)
+
+			deadline := time.Now().Add(5 * time.Second)
+			gotRestarts := 0
+			for time.Now().Before(deadline) {
+				restartMu.Lock()
+				gotRestarts = restartCalls
+				restartMu.Unlock()
+				if gotRestarts > 0 {
+					break
+				}
+				time.Sleep(15 * time.Millisecond)
+			}
+			final := decode[updateStatusView](t, admin.must("GET", "/api/admin/updates", nil, http.StatusOK))
+			hitsMu.Lock()
+			gotOld, gotFresh := oldHits, freshHits
+			hitsMu.Unlock()
+			if gotOld != 1 || gotFresh != 1 {
+				t.Fatalf("download attempts old=%d fresh=%d, want 1 and 1", gotOld, gotFresh)
+			}
+			if gotRestarts != 1 {
+				t.Fatalf("restart calls = %d, want 1 after retry; last result = %+v", gotRestarts, final.LastResult)
+			}
+			if final.LastResult != nil {
+				t.Fatalf("unexpected failure after successful retry: %+v", final.LastResult)
+			}
+			if feedDelta := stub.hitCount() - feedBefore; feedDelta < 1 {
+				t.Fatalf("feed was not refetched during apply (delta %d)", feedDelta)
+			}
+			fresh := env.srv.loadLatestRelease(context.Background())
+			if fresh == nil || fresh.Downloads["linux-amd64"].URL != freshURL {
+				t.Fatalf("fresh release data was not saved: %+v", fresh)
+			}
+			planData, err := os.ReadFile(updater.PlanPath(binaryPath))
+			if err != nil || !strings.Contains(string(planData), "\"version\": \"1.2.0\"") {
+				t.Fatalf("restart plan missing after retry: %v %s", err, planData)
+			}
+		})
+	}
+}
+
+func TestUpdatesApplyMovedDownloadRetryFailureIsRecorded(t *testing.T) {
+	archive := serverUpdateArchive(t, "1.2.0")
+	sum := sha256.Sum256(archive)
+	sha := hex.EncodeToString(sum[:])
+	oldHits, freshHits := 0, 0
+	var hitsMu sync.Mutex
+	downloadSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hitsMu.Lock()
+		defer hitsMu.Unlock()
+		if strings.Contains(r.URL.Path, "/fresh/") {
+			freshHits++
+		} else {
+			oldHits++
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer downloadSrv.Close()
+	oldURL := downloadSrv.URL + "/old/kando-1.2.0-linux-amd64.tar.gz"
+	freshURL := downloadSrv.URL + "/fresh/kando-1.2.0-linux-amd64.tar.gz"
+	binDir := t.TempDir()
+	binaryPath := filepath.Join(binDir, "kando")
+	if err := os.WriteFile(binaryPath, []byte("old binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	restartCalls := 0
+	env, stub := newUpdatesEnv(t, func(cfg *Config) {
+		cfg.UpdateBinaryPath = binaryPath
+		cfg.UpdateBackup = func(ctx context.Context) (string, error) {
+			return filepath.Join(binDir, "backup.json"), nil
+		}
+		cfg.UpdateRestart = func(plan updater.Plan) { restartCalls++ }
+	})
+	admin := env.client()
+	admin.signup("alice@example.com", "Alice Admin")
+
+	stub.set(serverTestFeed(t, "1.2.0", oldURL, strings.Repeat("0", 64), 0), http.StatusOK)
+	admin.must("POST", "/api/admin/updates/check", nil, http.StatusOK)
+	stub.set(serverTestFeed(t, "1.2.0", freshURL, sha, len(archive)), http.StatusOK)
+	feedBefore := stub.hitCount()
+	admin.must("POST", "/api/admin/updates/apply", map[string]string{"version": "1.2.0"}, http.StatusAccepted)
+
+	deadline := time.Now().Add(5 * time.Second)
+	var final updateStatusView
+	for time.Now().Before(deadline) {
+		final = decode[updateStatusView](t, admin.must("GET", "/api/admin/updates", nil, http.StatusOK))
+		if !final.Applying {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if final.Applying {
+		t.Fatalf("update did not finish: %+v", final)
+	}
+	hitsMu.Lock()
+	gotOld, gotFresh := oldHits, freshHits
+	hitsMu.Unlock()
+	if gotOld != 1 || gotFresh != 1 {
+		t.Fatalf("download attempts old=%d fresh=%d, want 1 and 1", gotOld, gotFresh)
+	}
+	if feedDelta := stub.hitCount() - feedBefore; feedDelta < 1 {
+		t.Fatalf("feed was not refetched during apply (delta %d)", feedDelta)
+	}
+	if restartCalls != 0 {
+		t.Fatalf("restart calls = %d, want 0", restartCalls)
+	}
+	if final.LastResult == nil || final.LastResult.Status != "failed" || !strings.Contains(final.LastResult.Message, "HTTP 404") {
+		t.Fatalf("failure after retry was not recorded: %+v", final.LastResult)
+	}
+	if len(final.History) != 1 {
+		t.Fatalf("history = %+v", final.History)
 	}
 }
 

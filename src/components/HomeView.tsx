@@ -35,6 +35,7 @@ import {
   toggleBoardStar,
 } from '../lib/boardState';
 import { toISODate } from '../lib/date';
+import { APP_VERSION } from '../lib/appVersion';
 import { setBoardCollection } from '../lib/pro';
 import { getActiveWorkspace, getWorkspaceBoards } from '../lib/roles';
 import { getArchivedCards, getArchivedLists } from '../lib/views';
@@ -51,7 +52,9 @@ interface HomeViewProps {
   onUpdate: (updater: (state: KandoState) => KandoState, label?: string) => void;
   onChangeCover: (board: Board) => void;
   onRequestDeleteBoard: (board: Board) => void;
-  onRequestReset: () => void;
+  onRequestReset?: () => void;
+  appVersion?: string;
+  showDemoReset?: boolean;
   onOpenArchive: () => void;
   onExportCsv: (board: Board) => void;
   onOpenWorkspaceSettings: () => void;
@@ -322,6 +325,8 @@ export function HomeView({
   onChangeCover,
   onRequestDeleteBoard,
   onRequestReset,
+  appVersion = APP_VERSION,
+  showDemoReset = false,
   onOpenArchive,
   onExportCsv,
   onOpenWorkspaceSettings,
@@ -677,7 +682,7 @@ export function HomeView({
             </h3>
             <p className="mx-auto mt-2 max-w-[440px] text-sm leading-relaxed text-ink-soft">
               Create your first board and shape it around the way you work. Or start from a ready
-              template, or bring back the sample boards.
+              template.
             </p>
             <div className="mt-6 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
               <button
@@ -704,14 +709,16 @@ export function HomeView({
                 <Import size={16} aria-hidden="true" />
                 Import from Trello
               </button>
-              <button
-                type="button"
-                onClick={onRequestReset}
-                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border border-line-strong bg-surface px-6 text-sm font-semibold text-ink transition hover:bg-canvas sm:w-auto"
-              >
-                <RotateCcw size={16} aria-hidden="true" />
-                Restore sample boards
-              </button>
+              {showDemoReset && onRequestReset ? (
+                <button
+                  type="button"
+                  onClick={onRequestReset}
+                  className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full border border-line-strong bg-surface px-6 text-sm font-semibold text-ink transition hover:bg-canvas sm:w-auto"
+                >
+                  <RotateCcw size={16} aria-hidden="true" />
+                  Restore sample boards
+                </button>
+              ) : null}
             </div>
           </div>
         ) : visibleBoards.length === 0 ? (
@@ -792,21 +799,25 @@ export function HomeView({
 
       {/* Footer */}
       <footer className="px-4 pb-7 sm:px-6 lg:px-8">
-                  <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-3 border-t border-ink/10 pt-6 pb-4 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
+        <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-3 border-t border-ink/10 pb-4 pt-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
           <p className="inline-flex items-center gap-2">
             <Lock size={14} aria-hidden="true" />
             Local-first. Your boards stay in this browser.
           </p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <button
-              type="button"
-              onClick={onRequestReset}
-              className="inline-flex items-center gap-1.5 font-semibold text-ink-soft underline-offset-4 transition hover:text-ink hover:underline"
-            >
-              <RotateCcw size={13} aria-hidden="true" />
-              Reset sample data
-            </button>
-            <span className="font-semibold text-muted">Kando · v3.0</span>
+            {showDemoReset && onRequestReset ? (
+              <button
+                type="button"
+                onClick={onRequestReset}
+                className="inline-flex items-center gap-1.5 font-semibold text-ink-soft underline-offset-4 transition hover:text-ink hover:underline"
+              >
+                <RotateCcw size={13} aria-hidden="true" />
+                Reset sample data
+              </button>
+            ) : null}
+            <span data-testid="home-version" className="font-semibold text-muted">
+              Kando · v{appVersion}
+            </span>
           </div>
         </div>
       </footer>

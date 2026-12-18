@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { Columns3, Inbox as InboxIcon, CalendarDays } from 'lucide-react';
 import {
+  PANE_CLOSE_SNAP,
   PANE_DIVIDER_WIDTH,
   PANE_MAX_WIDTH,
   PANE_MIN_WIDTH,
@@ -17,6 +18,12 @@ import {
   type PaneId,
   type PaneLayout,
 } from '../lib/paneLayout';
+
+const PANE_LABEL: Record<PaneId, string> = {
+  inbox: 'Inbox',
+  planner: 'Planner',
+  board: 'Board',
+};
 
 type DividerId = 'inbox-planner' | 'planner-board' | 'inbox-board';
 
@@ -36,11 +43,12 @@ interface PaneSlotProps {
   pane: PaneId;
   open: boolean;
   active: boolean;
+  closeArmed?: boolean;
   onActivate: () => void;
   children: ReactNode;
 }
 
-function PaneSlot({ pane, open, active, onActivate, children }: PaneSlotProps) {
+function PaneSlot({ pane, open, active, closeArmed = false, onActivate, children }: PaneSlotProps) {
   const [mounted, setMounted] = useState(open);
   const [shown, setShown] = useState(open);
   const exitTimerRef = useRef<number | null>(null);
@@ -96,6 +104,7 @@ function PaneSlot({ pane, open, active, onActivate, children }: PaneSlotProps) {
       data-pane={pane}
       data-open={open ? 'true' : 'false'}
       data-active={open && active ? 'true' : 'false'}
+      data-close-armed={closeArmed ? 'true' : undefined}
       aria-hidden={!open}
       onPointerDown={open ? onActivate : undefined}
       onFocusCapture={open ? onActivate : undefined}
@@ -118,6 +127,17 @@ function PaneSlot({ pane, open, active, onActivate, children }: PaneSlotProps) {
           >
             {children}
           </div>
+          {closeArmed ? (
+            <div
+              aria-hidden="true"
+              data-testid={`pane-close-overlay-${pane}`}
+              className="pointer-events-none absolute inset-0 z-20 flex items-end justify-center bg-[#FBEDE7]/70 pb-4 ring-2 ring-inset ring-[#C46A46]"
+            >
+              <span className="rounded-full bg-[#8A3A20] px-3 py-1.5 text-[11.5px] font-bold text-white shadow-card">
+                Release to close {PANE_LABEL[pane]}
+              </span>
+            </div>
+          ) : null}
         </>
       ) : null}
     </div>
@@ -161,7 +181,7 @@ function PaneDivider({
         tabIndex={0}
         data-testid={testId}
         data-pane-divider={id}
-        title="Drag to resize · Double-click to reset"
+        title="Drag to resize · Drag far into a pane to close it · Double-click to reset"
         onPointerDown={onPointerDown}
         onKeyDown={onKeyDown}
         onDoubleClick={onDoubleClick}
@@ -208,7 +228,11 @@ export function WorkspacePanes({
     startPlanner: number;
     available: number;
     open: Record<PaneId, boolean>;
+    closeTarget: PaneId | null;
   } | null>(null);
+  const [closeTarget, setCloseTarget] = useState<PaneId | null>(null);
+  const [closedNotice, setClosedNotice] = useState<PaneId | null>(null);
+  const closedNoticeTimerRef = useRef<number | null>(null);
 
   useLayoutEffect(() => {
     const node = containerRef.current;
@@ -231,9 +255,16 @@ export function WorkspacePanes({
   useEffect(
     () => () => {
       document.documentElement.classList.remove('pane-resizing');
+      if (closedNoticeTimerRef.current !== null) {
+        window.clearTimeout(closedNoticeTimerRef.current);
+      }
     },
     [],
   );
+
+  useEffect(() => {
+    if (closedNotice && layout.open[closedNotice]) setClosedNotice(null);
+  }, [closedNotice, layout.open]);
 
   const open = layout.open;
   const openCount = PANE_ORDER.filter((pane) => open[pane]).length;
@@ -335,8 +366,10 @@ export function WorkspacePanes({
       startPlanner: plannerW,
       available,
       open: { ...open },
+      closeTarget: null as PaneId | null,
     };
     dragRef.current = drag;
+    setCloseTarget(null);
     setResizing(true);
     document.documentElement.classList.add('pane-resizing');
 
@@ -344,6 +377,7 @@ export function WorkspacePanes({
       const current = dragRef.current;
       if (!current) return;
       const delta = moveEvent.clientX - current.startX;
+      let nextCloseTarget: PaneId | null = null;
       if (current.divider === 'inbox-planner') {
         const limit = current.open.board
           ? current.available - current.startPlanner - PANE_MIN_WIDTH.board
@@ -355,6 +389,15 @@ export function WorkspacePanes({
         onSetWidths({
           inboxWidth: clampPaneWidth(current.startInbox + delta, PANE_MIN_WIDTH.inbox, max),
         });
+        if (delta > 0) {
+          const limitDelta = Math.max(0, max - current.startInbox);
+          if (current.open.planner && delta >= limitDelta + PANE_CLOSE_SNAP) {
+            nextCloseTarget = 'planner';
+          }
+        } else if (delta < 0) {
+          const limitDelta = Math.max(0, current.startInbox - PANE_MIN_WIDTH.inbox);
+          if (-delta >= limitDelta + PANE_CLOSE_SNAP) nextCloseTarget = 'inbox';
+        }
       } else if (current.divider === 'planner-board') {
         const inboxNow = current.open.inbox ? current.startInbox : 0;
         const max = Math.max(
@@ -371,6 +414,13 @@ export function WorkspacePanes({
             max,
           ),
         });
+        if (delta > 0) {
+          const limitDelta = Math.max(0, max - current.startPlanner);
+          if (delta >= limitDelta + PANE_CLOSE_SNAP) nextCloseTarget = 'board';
+        } else if (delta < 0) {
+          const limitDelta = Math.max(0, current.startPlanner - PANE_MIN_WIDTH.planner);
+          if (-delta >= limitDelta + PANE_CLOSE_SNAP) nextCloseTarget = 'planner';
+        }
       } else {
         const max = Math.max(
           PANE_MIN_WIDTH.inbox,
@@ -379,22 +429,66 @@ export function WorkspacePanes({
         onSetWidths({
           inboxWidth: clampPaneWidth(current.startInbox + delta, PANE_MIN_WIDTH.inbox, max),
         });
+        if (delta > 0) {
+          const limitDelta = Math.max(0, max - current.startInbox);
+          if (delta >= limitDelta + PANE_CLOSE_SNAP) nextCloseTarget = 'board';
+        } else if (delta < 0) {
+          const limitDelta = Math.max(0, current.startInbox - PANE_MIN_WIDTH.inbox);
+          if (-delta >= limitDelta + PANE_CLOSE_SNAP) nextCloseTarget = 'inbox';
+        }
+      }
+      if (current.closeTarget !== nextCloseTarget) {
+        current.closeTarget = nextCloseTarget;
+        setCloseTarget(nextCloseTarget);
       }
     };
 
-    const finish = () => {
+    const finish = (cancelled: boolean) => {
+      const current = dragRef.current;
       dragRef.current = null;
       setResizing(false);
+      setCloseTarget(null);
       document.documentElement.classList.remove('pane-resizing');
       window.removeEventListener('pointermove', handleMove);
-      window.removeEventListener('pointerup', finish);
-      window.removeEventListener('pointercancel', finish);
+      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointercancel', handleCancel);
+      if (!current) {
+        onPersistLayout();
+        return;
+      }
+      if (!cancelled && current.closeTarget) {
+        // Restore the sane starting widths before closing, so reopening the
+        // pane later comes back at a sensible width and saved widths stay sane.
+        onSetWidths({
+          inboxWidth: current.startInbox,
+          plannerWidth: current.startPlanner,
+        });
+        onTogglePane(current.closeTarget);
+        onPersistLayout();
+        setClosedNotice(current.closeTarget);
+        if (closedNoticeTimerRef.current !== null) {
+          window.clearTimeout(closedNoticeTimerRef.current);
+        }
+        closedNoticeTimerRef.current = window.setTimeout(() => {
+          closedNoticeTimerRef.current = null;
+          setClosedNotice(null);
+        }, 5000);
+        return;
+      }
+      if (cancelled) {
+        onSetWidths({
+          inboxWidth: current.startInbox,
+          plannerWidth: current.startPlanner,
+        });
+      }
       onPersistLayout();
     };
+    const handleUp = () => finish(false);
+    const handleCancel = () => finish(true);
 
     window.addEventListener('pointermove', handleMove);
-    window.addEventListener('pointerup', finish);
-    window.addEventListener('pointercancel', finish);
+    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointercancel', handleCancel);
   };
 
   const nudgeDivider = (divider: DividerId, direction: -1 | 1, large: boolean) => {
@@ -469,6 +563,7 @@ export function WorkspacePanes({
         pane="inbox"
         open={open.inbox}
         active={layout.active === 'inbox'}
+        closeArmed={closeTarget === 'inbox'}
         onActivate={() => onSetActivePane('inbox')}
       >
         {inbox}
@@ -495,6 +590,7 @@ export function WorkspacePanes({
         pane="planner"
         open={open.planner}
         active={layout.active === 'planner'}
+        closeArmed={closeTarget === 'planner'}
         onActivate={() => onSetActivePane('planner')}
       >
         {planner}
@@ -525,10 +621,31 @@ export function WorkspacePanes({
         pane="board"
         open={open.board}
         active={layout.active === 'board'}
+        closeArmed={closeTarget === 'board'}
         onActivate={() => onSetActivePane('board')}
       >
         {board}
       </PaneSlot>
+
+      {closeTarget ? (
+        <div
+          data-testid="pane-close-hint"
+          role="status"
+          className="pointer-events-none absolute bottom-3 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#8A3A20] px-3.5 py-1.5 text-xs font-bold text-white shadow-lift"
+        >
+          Release to close {PANE_LABEL[closeTarget]}
+        </div>
+      ) : null}
+
+      {closedNotice && !open[closedNotice] ? (
+        <div
+          data-testid="pane-closed-notice"
+          role="status"
+          className="pointer-events-none absolute left-1/2 top-3 z-50 -translate-x-1/2 rounded-full border border-ink/10 bg-surface px-3.5 py-2 text-xs font-bold text-ink shadow-lift"
+        >
+          {PANE_LABEL[closedNotice]} pane closed. Reopen it from the pane buttons.
+        </div>
+      ) : null}
 
       {openCount === 0 ? (
         <div

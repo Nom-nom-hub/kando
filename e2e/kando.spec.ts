@@ -821,10 +821,15 @@ test('workspace home: star, rename, cover, delete confirm, search jump, undo, se
   await page.keyboard.press('Escape');
   await expect(cardDialog).toBeHidden();
 
-  // Reset sample data restores the original three boards.
+  // Reset sample data lives in Settings (not the footer) and restores the original three boards.
   await page.getByRole('button', { name: 'All boards' }).click();
   await expect(page.locator('article')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Reset sample data' }).click();
+  await expect(page.getByTestId('home-version')).toHaveText('Kando · v1.2.1');
+  await expect(page.getByTestId('home-view').getByRole('button', { name: 'Reset sample data' })).toHaveCount(0);
+  await expect(page.locator('footer').getByRole('button', { name: 'Reset sample data' })).toHaveCount(0);
+  await page.getByRole('button', { name: /Open settings/ }).first().click();
+  const settingsDialog = page.getByRole('dialog');
+  await settingsDialog.getByRole('button', { name: 'Reset sample data' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Reset sample data' }).click();
   await expect(page.locator('article')).toHaveCount(3);
   await expect(page.getByRole('button', { name: 'Open board: Studio ops' })).toBeVisible();
