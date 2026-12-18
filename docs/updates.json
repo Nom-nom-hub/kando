@@ -186,27 +186,27 @@
       ],
       "downloads": {
         "windows-amd64": {
-          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.0/kando-1.2.0-windows-amd64.zip",
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.0/kando-1.2.0-windows-amd64.zip",
           "sha256": "e318bf5bebaba1d85705bb090a4c30e968aea2317a4c51062d2057f0024dadfd",
           "size": 6779820
         },
         "linux-amd64": {
-          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.0/kando-1.2.0-linux-amd64.tar.gz",
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.0/kando-1.2.0-linux-amd64.tar.gz",
           "sha256": "876676689696c8dc4e0d57e76621d15862635ddec5387f0dfa3a20a422dbad75",
           "size": 6662523
         },
         "linux-arm64": {
-          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.0/kando-1.2.0-linux-arm64.tar.gz",
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.0/kando-1.2.0-linux-arm64.tar.gz",
           "sha256": "8d646b94061a99d0316a74f0828ddf7058c92a3cb77f7e5e96879bed1e0f11fc",
           "size": 6225193
         },
         "darwin-arm64": {
-          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.0/kando-1.2.0-macos-arm64.tar.gz",
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.0/kando-1.2.0-macos-arm64.tar.gz",
           "sha256": "6c365726db545ee46ba27369829de887328d357726b36533d6703e6b1cedbab6",
           "size": 6428723
         },
         "darwin-amd64": {
-          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.0/kando-1.2.0-macos-amd64.tar.gz",
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.0/kando-1.2.0-macos-amd64.tar.gz",
           "sha256": "380b86d9eec7874edb22e25fa0806325f338537b1e475ecaa0e28c9fcd9ad0d2",
           "size": 6750100
         }
