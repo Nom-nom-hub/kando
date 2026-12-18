@@ -44,7 +44,7 @@ Useful options (pass them to the script, or set them as environment variables):
 ```powershell
 # A specific version
 $script = irm https://raw.githubusercontent.com/Nom-nom-hub/kando/main/scripts/install.ps1
-& ([scriptblock]::Create($script)) -Version v1.2.1
+& ([scriptblock]::Create($script)) -Version v1.2.2
 
 # Another port or data folder
 & ([scriptblock]::Create($script)) -Port 8081 -DataDir "D:\Kando\data"
@@ -63,7 +63,7 @@ curl -fsSL https://raw.githubusercontent.com/Nom-nom-hub/kando/main/scripts/inst
 
 The script installs `kando` into `~/.local/share/kando/kando`, keeps data in
 `~/.local/share/kando/data`, and starts the server. Press `Ctrl+C` to stop it. Use
-`KANDO_VERSION=v1.2.1`, `PORT=8081`, `KANDO_DATA_DIR=/srv/kando/data`,
+`KANDO_VERSION=v1.2.2`, `PORT=8081`, `KANDO_DATA_DIR=/srv/kando/data`,
 `KANDO_INSTALL_DIR=~/.local/bin` or `KANDO_NO_START=1` to change the defaults.
 
 ### macOS
@@ -111,7 +111,7 @@ also holds `start-kando.cmd`.
 The server prints its addresses at start:
 
 ```
-Kando team server 1.2.1 (selfhosted mode)
+Kando team server 1.2.2 (selfhosted mode)
   Local:   http://localhost:8080
   Network: http://192.168.1.20:8080
   Data:    /path/to/kando-data
@@ -431,13 +431,13 @@ Self-hosted Kando can tell the workspace Admin when a new version is available a
 
 ### The update feed
 
-Kando reads a small public JSON feed. The default is `https://nom-nom-hub.github.io/kando-landing/updates.json`; set `KANDO_UPDATE_FEED` to use a mirror or your own feed. The document has a top-level `schemaVersion` (`1`) and `releases` newest first. Each release has `version` (semver), `date` (ISO date), `title`, `summary`, `changes` (plain sentences or grouped `{ "heading", "items" }` sections), optional `migrations`, and `downloads` for `windows-amd64`, `linux-amd64`, `darwin-arm64` and `darwin-amd64`, each with `url`, `sha256` and `size`. See the sample [`docs/updates.json`](docs/updates.json) for 1.2.1; replace its placeholder checksums and download URLs with the public links when the feed is published.
+Kando reads a small public JSON feed. The default is `https://nom-nom-hub.github.io/kando-landing/updates.json`; set `KANDO_UPDATE_FEED` to use a mirror or your own feed. The document has a top-level `schemaVersion` (`1`) and `releases` newest first. Each release has `version` (semver), `date` (ISO date), `title`, `summary`, `changes` (plain sentences or grouped `{ "heading", "items" }` sections), optional `migrations`, and `downloads` for `windows-amd64`, `linux-amd64`, `darwin-arm64` and `darwin-amd64`, each with `url`, `sha256` and `size`. See the sample [`docs/updates.json`](docs/updates.json) for 1.2.2; replace its placeholder checksums and download URLs with the public links when the feed is published.
 
 Kando checks the feed shortly after start and every 6 hours, plus when an Admin presses **Check for updates** in **Admin → Updates**. Each check is a plain `GET` of the feed URL only: no account, email, installation ID, usage or telemetry is sent. A failed background check is silent. If a manual check fails, the Updates panel says **Could not check right now.** and nothing else changes.
 
 ### What the Admin sees
 
-- A small banner at the top of the app says **Kando 1.2.1 is available** (the version comes from the feed). **What's new** opens a panel with the version, date, title, summary and the full change list. **Later** hides the notice for that version for that Admin until a newer version appears. Nothing is installed until the Admin clicks **Update now** and confirms.
+- A small banner at the top of the app says **Kando 1.2.2 is available** (the version comes from the feed). **What's new** opens a panel with the version, date, title, summary and the full change list. **Later** hides the notice for that version for that Admin until a newer version appears. Nothing is installed until the Admin clicks **Update now** and confirms.
 - **Admin → Updates** shows the current version, last checked time, **Check for updates**, the feed URL for transparency, the available release, and a history of applied updates with times and results.
 
 ### What Update now does
@@ -482,7 +482,7 @@ You can still update by hand or use the install script; the in-app updater is op
    needs it.
 
 Releases are built by the `.github/workflows/release.yml` workflow when a version tag such as
-`v1.2.1` is pushed. The workflow runs the typecheck and tests, builds Windows, Linux and macOS
+`v1.2.2` is pushed. The workflow runs the typecheck and tests, builds Windows, Linux and macOS
 files, writes `SHA256SUMS.txt`, and publishes a GitHub Release with the notes from
 `RELEASE_NOTES.md`.
 
@@ -533,7 +533,7 @@ $env:KANDO_OWNER_PRO = "1"
 & "$env:LOCALAPPDATA\Kando\kando.exe" serve --port 8080 --data-dir "$env:LOCALAPPDATA\Kando\data"
 ```
 
-From an unzipped release folder (for example `kando-1.2.1-windows-amd64`):
+From an unzipped release folder (for example `kando-1.2.2-windows-amd64`):
 
 ```powershell
 $env:KANDO_OWNER_PRO = "1"
