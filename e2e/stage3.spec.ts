@@ -242,7 +242,8 @@ test('board feel: inline add, add another list, collapse, list menu, move/copy a
   await copyDialog.getByRole('button', { name: 'Copy card', exact: true }).click();
   await expect(copyDialog).toBeHidden();
   await expect(cardByTitle(page, 'Refresh the pricing page v2')).toBeVisible();
-  await page.getByRole('button', { name: 'Sidebar board: Studio ops' }).click();
+  await page.getByRole('button', { name: 'Workspace menu' }).click();
+  await page.getByRole('menuitem', { name: 'Open board: Studio ops', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Edit board title' })).toHaveText('Studio ops');
   await expect(cardByTitle(page, 'Refresh the pricing page v2')).toBeVisible();
 
@@ -375,9 +376,10 @@ test('filters, quick search, shortcuts, inbox and planner', async ({ page }) => 
   await page.keyboard.press('Escape');
   await expect(shortcuts).toBeHidden();
 
-  // Sidebar Inbox opens the real inbox, lists assigned cards and captures a card.
-  const sidebar = page.getByRole('complementary', { name: 'Primary navigation' });
-  await sidebar.getByRole('button', { name: /^Inbox/ }).click();
+  // Workspace menu Inbox opens the real inbox, lists assigned cards and captures a card.
+  const workspaceMenu = page.locator('header').getByRole('button', { name: 'Workspace menu' });
+  await workspaceMenu.click();
+  await page.getByRole('menuitem', { name: 'Inbox', exact: true }).click();
   await expect(page).toHaveURL(/#\/inbox/);
   await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Assigned to you' })).toBeVisible();
@@ -392,11 +394,13 @@ test('filters, quick search, shortcuts, inbox and planner', async ({ page }) => 
   await capture.getByRole('combobox', { name: 'Inbox list' }).selectOption({ label: 'Backlog' });
   await capture.getByRole('button', { name: 'Add to board' }).click();
   await expect(capture.getByRole('status')).toContainText('Inbox captured card');
-  await page.getByRole('button', { name: 'Sidebar board: Product launch' }).click();
+  await workspaceMenu.click();
+  await page.getByRole('menuitem', { name: 'Open board: Product launch', exact: true }).click();
   await expect(cardByTitle(page, 'Inbox captured card')).toBeVisible();
 
   // Planner opens a week view across boards and has an empty state for a quiet week.
-  await sidebar.getByRole('button', { name: 'Planner', exact: true }).click();
+  await workspaceMenu.click();
+  await page.getByRole('menuitem', { name: 'Planner', exact: true }).click();
   await expect(page).toHaveURL(/#\/planner/);
   await expect(page.getByRole('heading', { name: 'Planner', exact: true })).toBeVisible();
   const plannerCard = page.getByRole('button', {

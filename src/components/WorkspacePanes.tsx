@@ -183,8 +183,7 @@ function PaneDivider({
 
 function estimateContainerWidth(): number {
   if (typeof window === 'undefined') return 1200;
-  const sidebar = window.innerWidth >= 1280 ? 232 : 0;
-  return Math.max(0, window.innerWidth - sidebar);
+  return Math.max(0, window.innerWidth);
 }
 
 export function WorkspacePanes({

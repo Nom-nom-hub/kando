@@ -1,5 +1,5 @@
 import { CalendarDays, Columns3, Inbox, LayoutGrid } from 'lucide-react';
-import type { AppView } from './AppSidebar';
+import type { AppView } from '../types';
 
 interface MobileNavProps {
   activeView: AppView;

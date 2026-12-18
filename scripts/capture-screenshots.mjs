@@ -797,15 +797,17 @@ async function openBoard(page, boardId = 'board-product-launch') {
   await settle(page, 400);
   await shot(page, 'board-covers-colors-1440.png');
 
-  // Real Inbox page from the sidebar.
-  const sidebar = page.getByRole('complementary', { name: 'Primary navigation' });
-  await sidebar.getByRole('button', { name: /^Inbox/ }).click();
+  // Real Inbox page from the top-bar workspace menu.
+  const workspaceMenu = page.locator('header').getByRole('button', { name: 'Workspace menu' });
+  await workspaceMenu.click();
+  await page.getByRole('menuitem', { name: 'Inbox', exact: true }).click();
   await page.getByRole('heading', { name: 'Inbox', exact: true }).waitFor();
   await settle(page, 450);
   await shot(page, 'inbox-page-1440.png');
 
   // Planner week view.
-  await sidebar.getByRole('button', { name: 'Planner', exact: true }).click();
+  await workspaceMenu.click();
+  await page.getByRole('menuitem', { name: 'Planner', exact: true }).click();
   await page.getByRole('heading', { name: 'Planner', exact: true }).waitFor();
   await settle(page, 450);
   await shot(page, 'planner-1440.png');

@@ -27,6 +27,7 @@ interface ActionMenuProps {
   actions: MenuAction[];
   align?: 'start' | 'end';
   buttonClassName?: string;
+  menuClassName?: string;
   children?: ReactNode;
 }
 
@@ -40,6 +41,7 @@ export function ActionMenu({
   actions,
   align = 'end',
   buttonClassName = '',
+  menuClassName = 'w-56',
   children,
 }: ActionMenuProps) {
   const [open, setOpen] = useState(false);
@@ -187,7 +189,7 @@ export function ActionMenu({
               onClick={(event) => event.stopPropagation()}
               onDoubleClick={(event) => event.stopPropagation()}
               onKeyDown={handleMenuKeyDown}
-              className="anim-pop kando-scroll fixed z-[80] max-h-[calc(100dvh-1rem)] w-56 overflow-y-auto overscroll-contain rounded-2xl border border-ink/10 bg-surface p-1.5 shadow-[var(--shadow-lift)]"
+              className={`anim-pop kando-scroll fixed z-[80] max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain rounded-2xl border border-ink/10 bg-surface p-1.5 shadow-[var(--shadow-lift)] ${menuClassName}`}
               style={{
                 top: position?.top ?? 0,
                 left: position?.left ?? 0,
@@ -200,6 +202,7 @@ export function ActionMenu({
                   <button
                     type="button"
                     role="menuitem"
+                    title={action.label}
                     disabled={action.disabled}
                     onClick={() => {
                       if (action.disabled) return;

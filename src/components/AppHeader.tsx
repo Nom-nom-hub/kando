@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react';
 import {
   Activity,
+  Archive,
+  CalendarDays,
   Check,
   ChevronDown,
   ChevronLeft,
+  Columns3,
   Command,
   FileBarChart,
   FolderKanban,
@@ -11,6 +14,7 @@ import {
   Inbox,
   Keyboard,
   LayoutGrid,
+  Menu,
   Plus,
   Redo2,
   Server,
@@ -110,6 +114,8 @@ function HeaderIconButton({
 interface AppHeaderProps {
   workspace: KandoState;
   board: Board | null;
+  boards: Board[];
+  currentBoardId: string | null;
   activeView: 'home' | 'board' | 'inbox' | 'planner' | 'my-cards' | 'reports' | 'activity';
   readOnly: boolean;
   canUndo: boolean;
@@ -126,6 +132,10 @@ interface AppHeaderProps {
   onRedo: () => void;
   onOpenQuickCapture: () => void;
   onOpenInbox: () => void;
+  onOpenInboxPage: () => void;
+  onOpenPlanner: () => void;
+  onOpenArchive: () => void;
+  onOpenBoard: (boardId: string) => void;
   onOpenCommandPalette: () => void;
   onOpenShortcuts: () => void;
   onSwitchWorkspace: (workspaceId: string) => void;
@@ -144,6 +154,8 @@ interface AppHeaderProps {
 export function AppHeader({
   workspace,
   board,
+  boards,
+  currentBoardId,
   activeView,
   readOnly,
   canUndo,
@@ -160,6 +172,10 @@ export function AppHeader({
   onRedo,
   onOpenQuickCapture,
   onOpenInbox,
+  onOpenInboxPage,
+  onOpenPlanner,
+  onOpenArchive,
+  onOpenBoard,
   onOpenCommandPalette,
   onOpenShortcuts,
   onSwitchWorkspace,
@@ -243,6 +259,91 @@ export function AppHeader({
     </ActionMenu>
   );
 
+  const orderedBoards = [...boards].sort(
+    (a, b) => Number(b.starred) - Number(a.starred) || a.title.localeCompare(b.title),
+  );
+  const workspaceMenuActions: MenuAction[] = [
+    {
+      label: 'Boards',
+      icon: activeView === 'home' ? <Check size={15} strokeWidth={3} /> : <LayoutGrid size={15} />,
+      onSelect: onGoHome,
+    },
+    {
+      label: 'Inbox',
+      icon: activeView === 'inbox' ? <Check size={15} strokeWidth={3} /> : <Inbox size={15} />,
+      onSelect: onOpenInboxPage,
+    },
+    {
+      label: 'Planner',
+      icon: activeView === 'planner' ? <Check size={15} strokeWidth={3} /> : <CalendarDays size={15} />,
+      onSelect: onOpenPlanner,
+    },
+    {
+      label: 'My cards',
+      icon: activeView === 'my-cards' ? <Check size={15} strokeWidth={3} /> : <Columns3 size={15} />,
+      onSelect: onOpenMyCards,
+    },
+    {
+      label: 'Reports',
+      icon: activeView === 'reports' ? <Check size={15} strokeWidth={3} /> : <FileBarChart size={15} />,
+      onSelect: onOpenReports,
+    },
+    {
+      label: 'Activity',
+      icon: activeView === 'activity' ? <Check size={15} strokeWidth={3} /> : <Activity size={15} />,
+      onSelect: onOpenActivity,
+    },
+    {
+      label: 'Archive',
+      icon: <Archive size={15} />,
+      onSelect: onOpenArchive,
+    },
+    {
+      label: 'Workspace settings',
+      icon: <Settings2 size={15} />,
+      onSelect: onOpenWorkspaceSettings,
+    },
+    ...orderedBoards.map((item, index) => ({
+      label: `Open board: ${item.title}`,
+      icon:
+        currentBoardId === item.id ? (
+          <Check size={15} strokeWidth={3} />
+        ) : (
+          <span
+            className={`block h-2 w-2 rounded-full ${
+              item.starred ? 'bg-ember-strong' : 'bg-muted/50'
+            }`}
+          />
+        ),
+      separatorBefore: index === 0,
+      onSelect: () => onOpenBoard(item.id),
+    })),
+    ...workspaceOptions.map((item, index) => ({
+      label: `Switch workspace: ${item.name}`,
+      icon:
+        item.id === activeWorkspace.id ? (
+          <Check size={15} strokeWidth={3} />
+        ) : (
+          <FolderKanban size={15} />
+        ),
+      separatorBefore: index === 0,
+      onSelect: () => onSwitchWorkspace(item.id),
+    })),
+  ];
+
+  const workspaceMenuButton = (className: string) => (
+    <ActionMenu
+      label="Workspace menu"
+      title="Workspace menu"
+      actions={workspaceMenuActions}
+      align="end"
+      menuClassName="w-72"
+      buttonClassName={`relative h-10 w-10 shrink-0 place-items-center rounded-full border border-line bg-surface text-ink-soft transition hover:bg-canvas hover:text-ink xl:h-9 xl:w-9 ${className}`}
+    >
+      <Menu size={18} aria-hidden="true" />
+    </ActionMenu>
+  );
+
   const myCardsButton = (
     <button
       type="button"
@@ -282,6 +383,7 @@ export function AppHeader({
       label={`Open inbox and digest${digestCount > 0 ? ` (${digestCount} need attention)` : ''}`}
       onClick={onOpenInbox}
       badge={digestCount}
+      active={activeView === 'inbox'}
     >
       <Inbox size={17} aria-hidden="true" />
     </HeaderIconButton>
@@ -322,6 +424,7 @@ export function AppHeader({
               <button
                 type="button"
                 onClick={onGoHome}
+                title="All boards"
                 className="ml-1 hidden h-9 items-center gap-1 rounded-full px-3 text-[13px] font-bold text-ink-soft transition hover:bg-ink/[0.06] hover:text-ink xl:inline-flex"
               >
                 <ChevronLeft size={16} aria-hidden="true" />
@@ -332,6 +435,7 @@ export function AppHeader({
                 type="button"
                 onClick={onGoHome}
                 aria-label="Back to workspace"
+                title="Back to workspace"
                 className="ml-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full text-ink-soft transition hover:bg-ink/[0.06] hover:text-ink xl:hidden"
               >
                 <ChevronLeft size={19} aria-hidden="true" />
@@ -379,6 +483,7 @@ export function AppHeader({
                 </button>
               </>
             ) : null}
+            {workspaceMenuButton('hidden md:grid xl:hidden')}
             <ProfileButton displayName={workspace.settings.displayName} onClick={onOpenSettings} compact />
           </div>
         </div>
@@ -412,6 +517,14 @@ export function AppHeader({
 
         <div className="hidden shrink-0 items-center gap-1 xl:flex xl:gap-0.5">
           {board ? workspaceSwitcher : null}
+          {workspaceMenuButton('hidden xl:grid')}
+          <HeaderIconButton
+            label="Open planner"
+            onClick={onOpenPlanner}
+            active={activeView === 'planner'}
+          >
+            <CalendarDays size={17} aria-hidden="true" />
+          </HeaderIconButton>
           <HeaderIconButton
             label="Open reports"
             onClick={onOpenReports}

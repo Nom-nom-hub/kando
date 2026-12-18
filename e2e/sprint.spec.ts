@@ -291,19 +291,16 @@ async function expectReadable(page: Page, label: string) {
 async function shellMetrics(page: Page) {
   return page.evaluate(() => {
     const header = document.querySelector('header');
-    const aside = document.querySelector('aside[aria-label="Primary navigation"]');
-    const active = aside?.querySelector('[aria-current="page"]');
+    const active = header?.querySelector('[aria-current="page"], [aria-pressed="true"]');
     const hs = header ? getComputedStyle(header) : null;
-    const as = aside ? getComputedStyle(aside) : null;
     const ac = active ? getComputedStyle(active) : null;
     return {
       headerHeight: header ? Math.round(header.getBoundingClientRect().height) : null,
       headerBg: hs?.backgroundColor ?? null,
-      asideWidth: aside ? Math.round(aside.getBoundingClientRect().width) : null,
-      asideBg: as?.backgroundColor ?? null,
+      asideCount: document.querySelectorAll('aside[aria-label="Primary navigation"]').length,
       activeBg: ac?.backgroundColor ?? null,
       activeColor: ac?.color ?? null,
-      activeText: active?.textContent?.trim() ?? null,
+      activeText: active?.getAttribute('aria-label') ?? active?.textContent?.trim() ?? null,
       bodyBg: getComputedStyle(document.body).backgroundColor,
     };
   });
@@ -561,10 +558,8 @@ test('sprint inbox fits about eight rows, has tabs, collapse, show more and one-
   const errors = collectErrors(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  await page
-    .getByRole('complementary', { name: 'Primary navigation' })
-    .getByRole('button', { name: /^Inbox/ })
-    .click();
+  await page.getByRole('button', { name: 'Workspace menu' }).click();
+  await page.getByRole('menuitem', { name: 'Inbox', exact: true }).click();
   await page.getByTestId('inbox-view').waitFor();
   await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
 
@@ -677,11 +672,12 @@ test('sprint shell, type scale, dashboard layout and contrast hold in light and 
   const bodySize = await page.evaluate(() => getComputedStyle(document.body).fontSize);
   expect(Number.parseFloat(bodySize)).toBeGreaterThanOrEqual(15);
   const homeShell = await shellMetrics(page);
-  expect(homeShell.asideWidth).toBe(232);
-  expect(homeShell.asideBg).toBe('rgb(246, 241, 231)');
+  expect(homeShell.asideCount).toBe(0);
   expect(homeShell.headerHeight).toBeGreaterThanOrEqual(68);
   expect(homeShell.headerHeight).toBeLessThanOrEqual(70);
-  expect(homeShell.activeBg).not.toBe('rgba(0, 0, 0, 0)');
+  const homeBox = await rectOf(page.getByTestId('home-view'));
+  expect(homeBox.x).toBeLessThanOrEqual(1);
+  expect(homeBox.width).toBeGreaterThanOrEqual(1439);
   await expectReadable(page, 'home light');
 
   // Board title and board tools live in the same shell; the toolbar is neutral, above the cover.
@@ -692,9 +688,11 @@ test('sprint shell, type scale, dashboard layout and contrast hold in light and 
   const boardShell = await shellMetrics(page);
   expect(boardShell.headerHeight).toBe(homeShell.headerHeight);
   expect(boardShell.headerBg).toBe(homeShell.headerBg);
-  expect(boardShell.asideWidth).toBe(homeShell.asideWidth);
-  expect(boardShell.asideBg).toBe(homeShell.asideBg);
-  expect(boardShell.activeBg).toBe(homeShell.activeBg);
+  expect(boardShell.asideCount).toBe(0);
+  const panesBox = await rectOf(page.getByTestId('workspace-panes'));
+  expect(panesBox.x).toBeLessThanOrEqual(1);
+  expect(panesBox.width).toBeGreaterThanOrEqual(1439);
+  expect((await rectOf(page.locator('[data-pane="board"]'))).width).toBeGreaterThanOrEqual(900);
   const boardToolbar = page.locator('[aria-label="Board views"]');
   await expect(boardToolbar).toBeVisible();
   const toolbarInHeader = await boardToolbar.evaluate((el) => Boolean(el.closest('header')));
@@ -709,11 +707,12 @@ test('sprint shell, type scale, dashboard layout and contrast hold in light and 
     .first()
     .evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
   expect(listHeaderSize).toBeGreaterThanOrEqual(18);
-  const navSize = await page
-    .locator('aside[aria-label="Primary navigation"] nav button')
-    .first()
+  await page.getByRole('button', { name: 'Workspace menu' }).click();
+  const menuSize = await page
+    .getByRole('menuitem', { name: 'Boards', exact: true })
     .evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
-  expect(navSize).toBeGreaterThanOrEqual(14);
+  expect(menuSize).toBeGreaterThanOrEqual(13);
+  await page.keyboard.press('Escape');
   await expectReadable(page, 'board light');
 
   // Card detail modal type and contrast.
@@ -725,27 +724,25 @@ test('sprint shell, type scale, dashboard layout and contrast hold in light and 
   await expectReadable(page, 'card modal light');
   await page.keyboard.press('Escape');
 
-  const sidebar = page.getByRole('complementary', { name: 'Primary navigation' });
-  for (const [label, name] of [
-    ['Inbox', /^Inbox/],
-    ['Planner', /^Planner/],
-    ['My cards', /^My cards$/],
-    ['Reports', /^Reports$/],
-  ] as const) {
-    await sidebar.getByRole('button', { name }).click();
+  let lightInboxActiveBg: string | null = null;
+  for (const label of ['Inbox', 'Planner', 'My cards', 'Reports'] as const) {
+    await page.getByRole('button', { name: 'Workspace menu' }).click();
+    await page.getByRole('menuitem', { name: label, exact: true }).click();
     await page.getByRole('heading', { name: label, exact: true }).waitFor();
     await page.waitForTimeout(300);
     const metrics = await shellMetrics(page);
     expect(metrics.headerHeight, `${label} header`).toBe(homeShell.headerHeight);
     expect(metrics.headerBg, `${label} header bg`).toBe(homeShell.headerBg);
-    expect(metrics.asideWidth, `${label} sidebar width`).toBe(homeShell.asideWidth);
-    expect(metrics.asideBg, `${label} sidebar bg`).toBe(homeShell.asideBg);
-    expect(metrics.activeBg, `${label} active nav`).toBe(homeShell.activeBg);
+    expect(metrics.asideCount, `${label} sidebar`).toBe(0);
+    expect(metrics.activeBg, `${label} active top bar icon`).not.toBe('rgba(0, 0, 0, 0)');
+    expect(metrics.activeBg, `${label} active top bar icon set`).not.toBeNull();
+    if (label === 'Inbox') lightInboxActiveBg = metrics.activeBg;
     await expectReadable(page, `${label.toLowerCase()} light`);
   }
 
   // Dashboard "Cards per list" stays in normal flow and never overlaps other panels.
-  await sidebar.getByRole('button', { name: 'Sidebar board: Product launch' }).click();
+  await page.getByRole('button', { name: 'Workspace menu' }).click();
+  await page.getByRole('menuitem', { name: 'Open board: Product launch', exact: true }).click();
   await page.locator('[data-list-id]').first().waitFor();
   await page.waitForTimeout(250);
   await page.getByRole('tab', { name: 'Dashboard' }).click();
@@ -803,10 +800,9 @@ test('sprint shell, type scale, dashboard layout and contrast hold in light and 
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
   const darkHome = await shellMetrics(page);
-  expect(darkHome.asideWidth).toBe(232);
-  expect(darkHome.asideBg).toBe('rgb(21, 28, 24)');
+  expect(darkHome.asideCount).toBe(0);
+  expect(darkHome.headerBg).not.toBe(homeShell.headerBg);
   expect(darkHome.bodyBg).toBe('rgb(17, 22, 19)');
-  expect(darkHome.activeBg).not.toBe(homeShell.activeBg);
   await expectReadable(page, 'home dark');
 
   await page.getByRole('button', { name: 'Open board: Product launch' }).first().click();
@@ -817,28 +813,29 @@ test('sprint shell, type scale, dashboard layout and contrast hold in light and 
   const darkBoard = await shellMetrics(page);
   expect(darkBoard.headerHeight).toBe(darkHome.headerHeight);
   expect(darkBoard.headerBg).toBe(darkHome.headerBg);
-  expect(darkBoard.asideWidth).toBe(darkHome.asideWidth);
-  expect(darkBoard.asideBg).toBe(darkHome.asideBg);
-  expect(darkBoard.activeBg).toBe(darkHome.activeBg);
+  expect(darkBoard.asideCount).toBe(0);
   await expectReadable(page, 'board dark');
 
-  await sidebar.getByRole('button', { name: /^Inbox/ }).click();
+  await page.getByRole('button', { name: 'Workspace menu' }).click();
+  await page.getByRole('menuitem', { name: 'Inbox', exact: true }).click();
   await page.getByTestId('inbox-view').waitFor();
   await page.waitForTimeout(300);
   const darkInbox = await shellMetrics(page);
   expect(darkInbox.headerHeight).toBe(darkHome.headerHeight);
   expect(darkInbox.headerBg).toBe(darkHome.headerBg);
-  expect(darkInbox.asideBg).toBe(darkHome.asideBg);
-  expect(darkInbox.activeBg).toBe(darkHome.activeBg);
+  expect(darkInbox.asideCount).toBe(0);
+  expect(darkInbox.activeBg).not.toBe('rgba(0, 0, 0, 0)');
+  expect(darkInbox.activeBg).not.toBe(lightInboxActiveBg);
   await expectReadable(page, 'inbox dark');
 
-  await sidebar.getByRole('button', { name: /^Planner/ }).click();
+  await page.getByRole('button', { name: 'Workspace menu' }).click();
+  await page.getByRole('menuitem', { name: 'Planner', exact: true }).click();
   await page.getByTestId('planner-view').waitFor();
   await page.waitForTimeout(300);
   const darkPlanner = await shellMetrics(page);
   expect(darkPlanner.headerHeight).toBe(darkHome.headerHeight);
-  expect(darkPlanner.asideBg).toBe(darkHome.asideBg);
-  expect(darkPlanner.activeBg).toBe(darkHome.activeBg);
+  expect(darkPlanner.asideCount).toBe(0);
+  expect(darkPlanner.activeBg).toBe(darkInbox.activeBg);
   await expectReadable(page, 'planner dark');
 
   await page.getByRole('button', { name: 'Open settings. Local profile: You' }).click();
@@ -920,8 +917,10 @@ test('sprint inline status chip never overlaps, fades, and errors show as an inl
   await expect(banner).toHaveAttribute('role', 'alert');
   await expect(banner).toContainText('Create a board first to open this view.');
   const bannerBox = await rectOf(banner);
-  const sidebarBox = await rectOf(page.locator('aside[aria-label="Primary navigation"]'));
-  expect(bannerBox.x).toBeGreaterThanOrEqual(sidebarBox.x + sidebarBox.width - 1);
+  const homeBox = await rectOf(page.getByTestId('home-view'));
+  expect(bannerBox.x).toBeGreaterThanOrEqual(homeBox.x - 1);
+  expect(bannerBox.x + bannerBox.width).toBeLessThanOrEqual(homeBox.x + homeBox.width + 1);
+  expect(await page.locator('aside[aria-label="Primary navigation"]').count()).toBe(0);
   await expect(page.getByRole('status', { name: 'Notification' })).toHaveCount(0);
   await banner.getByRole('button', { name: 'Dismiss message' }).click();
   await expect(banner).toHaveCount(0);

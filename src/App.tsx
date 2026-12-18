@@ -26,6 +26,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type {
+  AppView,
   BackgroundId,
   Board,
   BoardFilters,
@@ -113,7 +114,6 @@ import {
   type TrelloImportOptions,
 } from './lib/trelloImport';
 import { AppHeader } from './components/AppHeader';
-import { AppSidebar, type AppView } from './components/AppSidebar';
 import { ArchiveDialog } from './components/ArchiveDialog';
 import { BoardSettingsDialog } from './components/BoardSettingsDialog';
 import { BoardView } from './components/BoardView';
@@ -281,7 +281,7 @@ export default function App() {
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   const [storageError, setStorageError] = useState(false);
   const [now, setNow] = useState(() => new Date());
-  const widePanes = useMediaQuery('(min-width: 1100px)');
+  const widePanes = useMediaQuery('(min-width: 1024px)');
   const tabletUp = useMediaQuery('(min-width: 768px)');
   const paneLayout = usePaneLayout();
   const [filtersByBoard, setFiltersByBoard] = useState<Record<string, BoardFilters>>({});
@@ -1344,7 +1344,7 @@ export default function App() {
         ].map((item) => `${item.boardId}:${item.cardId}`),
       ).size
     : 0;
-  const sidebarBoards = workspace
+  const workspaceBoards = workspace
     ? getWorkspaceBoards(workspace, activeWorkspace?.id ?? '').filter((board) => !board.archived)
     : [];
   const activeView: AppView = currentBoard
@@ -1757,9 +1757,9 @@ export default function App() {
   const openMobileBoard = () => {
     if (currentBoard) return;
     const recent = workspace.recentBoardIds.find((id) =>
-      sidebarBoards.some((board) => board.id === id),
+      workspaceBoards.some((board) => board.id === id),
     );
-    const target = recent ?? sidebarBoards[0]?.id;
+    const target = recent ?? workspaceBoards[0]?.id;
     if (target) navigateBoard(target);
     else showBanner('Create a board first.');
   };
@@ -1815,6 +1815,8 @@ export default function App() {
       <AppHeader
         workspace={workspace}
         board={currentBoard}
+        boards={workspaceBoards}
+        currentBoardId={currentBoardId}
         activeView={activeView}
         readOnly={readOnly}
         canUndo={canUndo}
@@ -1831,6 +1833,10 @@ export default function App() {
         onRedo={redo}
         onOpenQuickCapture={openQuickCapture}
         onOpenInbox={() => setInboxOpen(true)}
+        onOpenInboxPage={navigateInbox}
+        onOpenPlanner={navigatePlanner}
+        onOpenArchive={() => setArchiveDialogOpen(true)}
+        onOpenBoard={handleOpenBoard}
         onOpenCommandPalette={() => setCommandOpen(true)}
         onOpenShortcuts={() => setShortcutsOpen(true)}
         onSwitchWorkspace={handleSwitchWorkspace}
@@ -1911,23 +1917,7 @@ export default function App() {
         </div>
       ) : null}
 
-      <div className="flex min-h-0 flex-1">
-        <AppSidebar
-          workspace={workspace}
-          boards={sidebarBoards}
-          activeView={activeView}
-          currentBoardId={currentBoardId}
-          inboxCount={inboxCount}
-          teamServed={teamServed}
-          onGoHome={goHome}
-          onOpenInbox={navigateInbox}
-          onOpenPlanner={navigatePlanner}
-          onOpenMyCards={navigateMyCards}
-          onOpenReports={navigateReports}
-          onOpenActivity={navigateActivity}
-          onOpenBoard={handleOpenBoard}
-        />
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {showWorkspaceBar ? (
             <WorkspaceBar
               wide={widePanes}
@@ -2066,7 +2056,6 @@ export default function App() {
               canExportCsv={featureOn('advanced-export')}
             />
           )}
-        </div>
       </div>
 
       <MobileNav

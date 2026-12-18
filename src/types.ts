@@ -19,6 +19,15 @@ export type LabelId = string;
 
 export type BoardViewMode = 'board' | 'list' | 'calendar' | 'dashboard' | 'timeline' | 'archive';
 
+export type AppView =
+  | 'home'
+  | 'board'
+  | 'inbox'
+  | 'planner'
+  | 'my-cards'
+  | 'reports'
+  | 'activity';
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export type Density = 'comfortable' | 'compact';

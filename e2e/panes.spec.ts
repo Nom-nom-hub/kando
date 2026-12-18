@@ -118,7 +118,7 @@ test('desktop workspace shows resizable Inbox, Planner and Board panes with bar,
     };
   });
   expect(boxes.header).not.toBeNull();
-  expect(boxes.aside).not.toBeNull();
+  expect(boxes.aside).toBeNull();
   expect(boxes.bar).not.toBeNull();
   expect(boxes.inbox).not.toBeNull();
   expect(boxes.planner).not.toBeNull();
@@ -129,8 +129,13 @@ test('desktop workspace shows resizable Inbox, Planner and Board panes with bar,
   expect(boxes.planner!.width).toBeGreaterThanOrEqual(230);
   expect(boxes.board!.width).toBeGreaterThanOrEqual(320);
   expect(Math.abs(boxes.inbox!.y - boxes.board!.y)).toBeLessThanOrEqual(2);
+  // No sidebar: panes and bar span the full viewport width.
+  expect(boxes.inbox!.x).toBeLessThanOrEqual(1);
+  expect(Math.abs(boxes.board!.x + boxes.board!.width - 1440)).toBeLessThanOrEqual(1);
+  expect(boxes.board!.width).toBeGreaterThanOrEqual(900);
   expect(boxes.bar!.y).toBeGreaterThanOrEqual(boxes.header!.y + boxes.header!.height - 1);
-  expect(boxes.bar!.x).toBeGreaterThanOrEqual(boxes.aside!.x + boxes.aside!.width - 1);
+  expect(boxes.bar!.x).toBe(0);
+  expect(boxes.bar!.width).toBe(1440);
   const barInHeader = await page
     .getByTestId('workspace-bar')
     .evaluate((element) => Boolean(element.closest('header')));
@@ -447,7 +452,7 @@ test('dividers drag, clamp to min and max, double-click resets, and layout survi
   expect(errors).toEqual([]);
 });
 
-test('under 1100px panes become full views via tabs and phones keep the bottom bar', async ({
+test('at 1024px the three panes stay visible; below that panes become full views via tabs and phones keep the bottom bar', async ({
   page,
   browser,
 }) => {
@@ -456,6 +461,32 @@ test('under 1100px panes become full views via tabs and phones keep the bottom b
   await page.setViewportSize({ width: 1024, height: 800 });
   await openBoard(page);
 
+  // 1024px is a wide workspace: no sidebar, Inbox, Planner and Board edge to edge.
+  await expect(page.getByTestId('workspace-panes')).toBeVisible();
+  await expect(page.getByTestId('inbox-pane')).toBeVisible();
+  await expect(page.getByTestId('planner-pane')).toBeVisible();
+  await expect(page.locator('[data-pane="board"] [data-board-canvas]')).toBeVisible();
+  await expect(page.locator('aside[aria-label="Primary navigation"]')).toHaveCount(0);
+  await expect(page.getByTestId('pane-toggle-board')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('pane-toggle-inbox')).toHaveAttribute('aria-pressed', 'true');
+  const wideBox = await page.evaluate(() => {
+    const box = (selector: string) => {
+      const element = document.querySelector(selector);
+      if (!element) return null;
+      const rect = element.getBoundingClientRect();
+      return { x: Math.round(rect.x), width: Math.round(rect.width) };
+    };
+    return { panes: box('[data-testid="workspace-panes"]'), board: box('[data-pane="board"]') };
+  });
+  expect(wideBox.panes).toEqual({ x: 0, width: 1024 });
+  expect(wideBox.board!.width).toBeGreaterThanOrEqual(480);
+  expect(await paneWidth(page, 'inbox')).toBeGreaterThanOrEqual(220);
+  expect(await paneWidth(page, 'planner')).toBeGreaterThanOrEqual(230);
+  await expectNoOverflow(page);
+
+  // Below 1024px the panes become full views via the secondary bar tabs.
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.waitForTimeout(350);
   await expect(page.getByTestId('workspace-panes')).toHaveCount(0);
   await expect(page.getByTestId('inbox-pane')).toHaveCount(0);
   await expect(page.getByTestId('planner-pane')).toHaveCount(0);
@@ -465,7 +496,7 @@ test('under 1100px panes become full views via tabs and phones keep the bottom b
   await expect(page.getByTestId('pane-toggle-board')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('pane-toggle-inbox')).toHaveAttribute('aria-pressed', 'false');
   const boardWidth = await page.locator('[data-board-canvas]').evaluate((element) => Math.round(element.getBoundingClientRect().width));
-  expect(boardWidth).toBeGreaterThanOrEqual(900);
+  expect(boardWidth).toBeGreaterThanOrEqual(880);
   await expectNoOverflow(page);
 
   await page.getByTestId('pane-toggle-inbox').click();
@@ -488,11 +519,11 @@ test('under 1100px panes become full views via tabs and phones keep the bottom b
   await expect(page.getByTestId('pane-toggle-board')).toHaveAttribute('aria-pressed', 'true');
   await expectNoOverflow(page);
 
-  // The breakpoint sits at 1100px.
-  await page.setViewportSize({ width: 1099, height: 800 });
+  // The wide-pane breakpoint sits at 1024px.
+  await page.setViewportSize({ width: 1023, height: 800 });
   await page.waitForTimeout(250);
   await expect(page.getByTestId('workspace-panes')).toHaveCount(0);
-  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.setViewportSize({ width: 1024, height: 800 });
   await page.waitForTimeout(350);
   await expect(page.getByTestId('workspace-panes')).toBeVisible();
   await expect(page.getByTestId('inbox-pane')).toBeVisible();
@@ -500,7 +531,7 @@ test('under 1100px panes become full views via tabs and phones keep the bottom b
   await expect(page.locator('[data-pane="board"] [data-board-canvas]')).toBeVisible();
   expect(await paneWidth(page, 'inbox')).toBeGreaterThanOrEqual(220);
   expect(await paneWidth(page, 'planner')).toBeGreaterThanOrEqual(230);
-  expect(await paneWidth(page, 'board')).toBeGreaterThanOrEqual(320);
+  expect(await paneWidth(page, 'board')).toBeGreaterThanOrEqual(480);
   await expectNoOverflow(page);
 
   // Phone: the existing bottom bar stays the switcher.
@@ -531,6 +562,159 @@ test('under 1100px panes become full views via tabs and phones keep the bottom b
   expect(mobileErrors).toEqual([]);
   await context.close();
 
+  expect(errors).toEqual([]);
+});
+
+test('no desktop sidebar: panes use the full width and top bar reaches every destination at 1440, 1280 and 1024', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const errors = collectErrors(page);
+  const menuButton = () => page.locator('header').getByRole('button', { name: 'Workspace menu' });
+  const pickMenu = async (name: string) => {
+    await menuButton().click();
+    const menu = page.getByRole('menu', { name: 'Workspace menu' });
+    await expect(menu).toBeVisible();
+    await menu.getByRole('menuitem', { name, exact: true }).click();
+    await expect(menu).toHaveCount(0);
+  };
+  const openBoardAgain = async () => {
+    await pickMenu('Open board: Product launch');
+    await page.locator('[data-list-id]').first().waitFor();
+    await page.waitForTimeout(350);
+  };
+  const minBoardWidth: Record<number, number> = { 1440: 900, 1280: 740, 1024: 480 };
+
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 1280, height: 800 },
+    { width: 1024, height: 768 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/#/board/board-product-launch');
+    await page.locator('[data-list-id]').first().waitFor();
+    await page.waitForTimeout(450);
+
+    await expect(page.locator('aside[aria-label="Primary navigation"]')).toHaveCount(0);
+    const geometry = await page.evaluate(() => {
+      const box = (selector: string) => {
+        const element = document.querySelector(selector);
+        if (!element) return null;
+        const rect = element.getBoundingClientRect();
+        return { x: Math.round(rect.x), width: Math.round(rect.width) };
+      };
+      return {
+        panes: box('[data-testid="workspace-panes"]'),
+        bar: box('[data-testid="workspace-bar"]'),
+        inbox: box('[data-pane="inbox"]'),
+        planner: box('[data-pane="planner"]'),
+        board: box('[data-pane="board"]'),
+        scrollWidth: document.documentElement.scrollWidth,
+      };
+    });
+    expect(geometry.panes, `${viewport.width} panes`).not.toBeNull();
+    expect(geometry.panes!.x, `${viewport.width} panes left`).toBeLessThanOrEqual(1);
+    expect(Math.abs(geometry.panes!.width - viewport.width), `${viewport.width} panes width`).toBeLessThanOrEqual(1);
+    expect(geometry.bar!.x, `${viewport.width} bar left`).toBeLessThanOrEqual(1);
+    expect(Math.abs(geometry.bar!.width - viewport.width), `${viewport.width} bar width`).toBeLessThanOrEqual(1);
+    expect(geometry.inbox!.x, `${viewport.width} inbox left`).toBeLessThanOrEqual(1);
+    expect(geometry.inbox!.width, `${viewport.width} inbox width`).toBeGreaterThanOrEqual(220);
+    expect(geometry.planner!.width, `${viewport.width} planner width`).toBeGreaterThanOrEqual(230);
+    expect(geometry.board!.width, `${viewport.width} board width`).toBeGreaterThanOrEqual(minBoardWidth[viewport.width]);
+    expect(geometry.scrollWidth, `${viewport.width} overflow`).toBeLessThanOrEqual(viewport.width + 1);
+
+    if (viewport.width >= 1280) {
+      for (const name of ['Open planner', 'Open reports', 'Open workspace activity', 'My cards']) {
+        await expect(page.locator('header').getByRole('button', { name }), `${viewport.width} ${name}`).toBeVisible();
+      }
+    }
+
+    // The workspace menu holds every former sidebar destination, tooltips included.
+    await menuButton().click();
+    const menu = page.getByRole('menu', { name: 'Workspace menu' });
+    await expect(menu).toBeVisible();
+    for (const name of [
+      'Boards',
+      'Inbox',
+      'Planner',
+      'My cards',
+      'Reports',
+      'Activity',
+      'Archive',
+      'Workspace settings',
+      'Open board: Product launch',
+    ]) {
+      await expect(menu.getByRole('menuitem', { name, exact: true }), `${viewport.width} menu ${name}`).toBeVisible();
+    }
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+
+    // Click through every destination from the top bar.
+    await pickMenu('Inbox');
+    await expect(page).toHaveURL(/#\/inbox/);
+    await expect(page.getByTestId('inbox-view')).toBeVisible();
+    await openBoardAgain();
+    await pickMenu('Planner');
+    await expect(page).toHaveURL(/#\/planner/);
+    await expect(page.getByTestId('planner-view')).toBeVisible();
+    await openBoardAgain();
+    await pickMenu('My cards');
+    await expect(page.getByRole('heading', { name: 'My cards', exact: true })).toBeVisible();
+    await openBoardAgain();
+    await pickMenu('Reports');
+    await expect(page.getByRole('heading', { name: 'Reports', exact: true })).toBeVisible();
+    await pickMenu('Boards');
+    await expect(page.getByTestId('home-view')).toBeVisible();
+    const homeGeometry = await page.getByTestId('home-view').evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return { x: Math.round(rect.x), width: Math.round(rect.width) };
+    });
+    expect(homeGeometry.x, `${viewport.width} home left`).toBeLessThanOrEqual(1);
+    expect(Math.abs(homeGeometry.width - viewport.width), `${viewport.width} home width`).toBeLessThanOrEqual(1);
+    await page.getByRole('button', { name: 'Open board: Product launch' }).first().click();
+    await page.locator('[data-list-id]').first().waitFor();
+    await page.waitForTimeout(350);
+    await pickMenu('Activity');
+    await expect(page.getByRole('heading', { name: 'Activity', exact: true })).toBeVisible();
+    await openBoardAgain();
+    await pickMenu('Archive');
+    const archiveDialog = page.getByRole('dialog', { name: 'Archived boards & items' });
+    await expect(archiveDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(archiveDialog).toBeHidden();
+    await pickMenu('Workspace settings');
+    const settingsDialog = page.getByRole('dialog', { name: 'Workspace settings' });
+    await expect(settingsDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(settingsDialog).toBeHidden();
+
+    // Dividers still resize by keyboard and drag, and widths survive a reload.
+    const inboxBefore = await paneWidth(page, 'inbox');
+    await page.getByTestId('pane-divider-1').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(120);
+    expect(await paneWidth(page, 'inbox'), `${viewport.width} keyboard resize`).toBe(inboxBefore + 16);
+    await page.getByTestId('pane-divider-1').dblclick();
+    await page.waitForTimeout(300);
+    expect(Math.abs((await paneWidth(page, 'inbox')) - inboxBefore), `${viewport.width} reset`).toBeLessThanOrEqual(2);
+
+    const plannerBefore = await paneWidth(page, 'planner');
+    const boardBefore = await paneWidth(page, 'board');
+    await dragDivider(page, 'pane-divider-2', -30);
+    const plannerAfter = await paneWidth(page, 'planner');
+    const boardAfter = await paneWidth(page, 'board');
+    expect(plannerAfter, `${viewport.width} planner drag`).toBeLessThan(plannerBefore - 20);
+    expect(boardAfter, `${viewport.width} board drag`).toBeGreaterThan(boardBefore + 20);
+    await page.reload();
+    await page.locator('[data-list-id]').first().waitFor();
+    await page.waitForTimeout(450);
+    expect(Math.abs((await paneWidth(page, 'planner')) - plannerAfter), `${viewport.width} saved width`).toBeLessThanOrEqual(2);
+    await page.getByTestId('pane-divider-2').dblclick();
+    await page.waitForTimeout(300);
+    expect(Math.abs((await paneWidth(page, 'planner')) - plannerBefore), `${viewport.width} reset drag`).toBeLessThanOrEqual(2);
+
+    await expectNoOverflow(page);
+  }
   expect(errors).toEqual([]);
 });
 

@@ -608,7 +608,7 @@ describe('migration and sync helpers', () => {
   });
 
   it('picks the newer state for cross-tab sync and computes due badges', () => {
-    const older = fixture();
+    const older = { ...fixture(), updatedAt: '2026-12-17T00:00:00.000Z' };
     const newer = { ...older, updatedAt: '2026-12-18T00:00:00.000Z' };
     expect(pickNewerState(older, newer)).toBe(newer);
     expect(pickNewerState(newer, older)).toBe(newer);
