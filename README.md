@@ -7,7 +7,7 @@
 <p align="center"><em>The project management platform you own, not rent.</em></p>
 
 <p align="center">
-  <a href="#quick-start"><img src="https://img.shields.io/badge/start-local%20in%20one%20minute-D4522D?style=for-the-badge&labelColor=1C231F" alt="Quick start" /></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/start-in%20one%20command-D4522D?style=for-the-badge&labelColor=1C231F" alt="Quick start" /></a>
   <a href="SELF-HOSTING.md"><img src="https://img.shields.io/badge/self--host-guide-1C231F?style=for-the-badge" alt="Self-hosting guide" /></a>
   <img src="https://img.shields.io/badge/license-AGPL--3.0-D4522D?style=for-the-badge&labelColor=1C231F" alt="License: AGPL-3.0" />
 </p>
@@ -34,7 +34,7 @@ One Go binary embeds the whole app and its SQLite database. Every view, card too
 | | |
 | --- | --- |
 | **You own the data** | Local mode lives in your browser. Team mode is a single SQLite file on your server, with plain JSON backups and CSV exports. Leaving is as easy as arriving. |
-| **One flat price** | Team is **$30 a month for the whole workspace**, unlimited people, every feature. Pro is **$39 a year** for one person. Local use is free. Small self-hosted teams are free. |
+| **One flat price** | Team is **$30 a month for the whole workspace**, unlimited people, every feature. Pro is **$39 a year** for one person. Local use and self-hosting are free, with no user limit. |
 | **All of it is included** | Six views, automation, custom fields, templates, recurring cards, dependencies, time tracking, reports, history, themes. Nothing is parked behind a higher tier. |
 | **Your AI tools can work in it** | `kando mcp` is a built-in MCP server for Claude Code, Codex, Cursor and Freebuff. Twelve tools, scoped workspace tokens, server-enforced permissions. |
 | **Switch in minutes** | One-click Trello import from a board export JSON file: lists, cards, labels, members, checklists, comments, links, covers and due dates. |
@@ -135,10 +135,28 @@ More real captures live in [`screenshots/`](screenshots), and `npm run screensho
 | Mode | Best for | Where data lives | Needs a server |
 | --- | --- | --- | --- |
 | **Local** | One person, on one device | Your browser, IndexedDB | No |
-| **Self-hosted team** | Teams of 5 to 15 on their own hardware or VPS | Your server, one SQLite file | Yes, any small box |
+| **Self-hosted team** | Any team on its own hardware or VPS, free with no user limit | Your server, one SQLite file | Yes, any small box |
 | **Hosted cloud** *(launching soon)* | Teams that want zero setup | Our managed servers | No |
 
 ### Quick start
+
+Run Kando on your own server with one command. No build tools, no account, no cloud.
+
+```powershell
+# Windows PowerShell (no Administrator rights needed)
+irm https://raw.githubusercontent.com/Nom-nom-hub/kando/main/scripts/install.ps1 | iex
+```
+
+```bash
+# Linux and macOS
+curl -fsSL https://raw.githubusercontent.com/Nom-nom-hub/kando/main/scripts/install.sh | bash
+```
+
+The first-run wizard creates the Admin account, names the server, picks open or invite-only sign-up, and shows the address to share, including a QR code for phones on your Wi-Fi. The installer downloads the right release for your OS, checks its SHA-256 checksum, installs Kando and starts it on port 8080.
+
+Prefer a file? Download the zip or tar.gz for Windows, Linux (x64 or ARM) or macOS (Intel or Apple silicon) from the Releases page and follow the steps in **[SELF-HOSTING.md](SELF-HOSTING.md)**. It covers LAN and remote access, HTTPS with Caddy or nginx, backups and troubleshooting.
+
+### Build from source (developers)
 
 ```bash
 npm install
@@ -156,23 +174,7 @@ npm run preview
 
 Open http://localhost:4173 and install it as an app from the browser.
 
-### Self-host in one command
-
-The team server needs no build tools. Grab a release binary for Windows, Linux or macOS, or use the installer:
-
-```powershell
-# Windows PowerShell (no Administrator rights needed)
-irm https://raw.githubusercontent.com/Nom-nom-hub/kando/main/scripts/install.ps1 | iex
-```
-
-```bash
-# Linux and macOS
-curl -fsSL https://raw.githubusercontent.com/Nom-nom-hub/kando/main/scripts/install.sh | bash
-```
-
-The first-run wizard creates the Admin account, names the server, picks open or invite-only sign-up, and shows the address to share, including a QR code for phones on your Wi-Fi.
-
-Build from source:
+Build the server binary from source:
 
 ```bash
 npm install
@@ -182,8 +184,6 @@ cd server && go build -o kando .
 ./kando serve
 ```
 
-Full walkthrough, LAN and remote access, HTTPS with Caddy or nginx, backups and troubleshooting: **[SELF-HOSTING.md](SELF-HOSTING.md)**.
-
 ---
 
 ## Plans
@@ -191,10 +191,10 @@ Full walkthrough, LAN and remote access, HTTPS with Caddy or nginx, backups and 
 | | Free | Pro | Team |
 | --- | --- | --- | --- |
 | **Price** | $0 | **$39 / year**, one person | **$30 / month**, whole workspace |
-| **Who it covers** | Local use with no limits. Hosted up to 3 active users. Self-hosted up to 10 active users. | One person, everywhere they work | Unlimited active users, hosted or self-hosted |
+| **Who it covers** | Local use with no limits. Self-hosted with no user limit. Hosted up to 3 active users. | One person, everywhere they work | Unlimited active users, hosted or self-hosted |
 | **Features** | All views, basic automation, custom fields, Trello import, guests read-only for free | Everything in Free plus advanced automation, time tracking, dependencies, workload, portfolios, saved filters, advanced export and custom themes | Everything in Pro for every member |
 
-Guests are free and read-only. Downgrades and expiry never lock or delete data: boards stay readable and exportable. Prices and limits are set in one place, `internal/licensing`.
+Free self-hosting has no user limit. Guests are free and read-only. Downgrades and expiry never lock or delete data: boards stay readable and exportable.
 
 ---
 
