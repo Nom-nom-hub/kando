@@ -9,7 +9,7 @@
 <p align="center">
   <a href="#quick-start"><img src="https://img.shields.io/badge/start-in%20one%20command-D4522D?style=for-the-badge&labelColor=1C231F" alt="Quick start" /></a>
   <a href="SELF-HOSTING.md"><img src="https://img.shields.io/badge/self--host-guide-1C231F?style=for-the-badge" alt="Self-hosting guide" /></a>
-  <img src="https://img.shields.io/badge/license-AGPL--3.0-D4522D?style=for-the-badge&labelColor=1C231F" alt="License: AGPL-3.0" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-D4522D?style=for-the-badge&labelColor=1C231F" alt="License: AGPL-3.0" /></a>
 </p>
 
 <p align="center">
@@ -294,6 +294,6 @@ cd server && go test ./...   # Go server tests
 
 ## License
 
-Kando is licensed under the GNU Affero General Public License v3.0. The full license text lands in `LICENSE` with the public release. You can use it, self-host it and change it freely. If you host a modified Kando for others, you share your changes under the same license.
+Kando is licensed under the [GNU Affero General Public License v3.0](LICENSE). You can use it, self-host it and change it freely. If you host a modified Kando for others, you share your changes under the same license.
 
-<p align="center"><sub>Own your work. Made with care for teams who would rather build than rent.</sub></p>
+<p align="center"><sub>Own your work. Made with care for teams that would rather build than rent.</sub></p>
