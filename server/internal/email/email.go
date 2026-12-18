@@ -86,7 +86,16 @@ func (s SMTPSender) Send(ctx context.Context, msg Message) error {
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
-	conn, err := net.DialTimeout("tcp", addr, time.Until(deadline))
+	tlsConfig := &tls.Config{ServerName: s.Host, MinVersion: tls.VersionTLS12}
+	var conn net.Conn
+	var err error
+	if port == 465 {
+		// Implicit TLS (SMTPS) is the common setup on port 465.
+		dialer := &net.Dialer{Timeout: time.Until(deadline)}
+		conn, err = tls.DialWithDialer(dialer, "tcp", addr, tlsConfig)
+	} else {
+		conn, err = net.DialTimeout("tcp", addr, time.Until(deadline))
+	}
 	if err != nil {
 		return fmt.Errorf("connect SMTP: %w", err)
 	}
@@ -97,9 +106,11 @@ func (s SMTPSender) Send(ctx context.Context, msg Message) error {
 		return fmt.Errorf("SMTP handshake: %w", err)
 	}
 	defer c.Close()
-	if ok, _ := c.Extension("STARTTLS"); ok {
-		if err := c.StartTLS(&tls.Config{ServerName: s.Host, MinVersion: tls.VersionTLS12}); err != nil {
-			return fmt.Errorf("SMTP STARTTLS: %w", err)
+	if port != 465 {
+		if ok, _ := c.Extension("STARTTLS"); ok {
+			if err := c.StartTLS(tlsConfig); err != nil {
+				return fmt.Errorf("SMTP STARTTLS: %w", err)
+			}
 		}
 	}
 	if s.User != "" {
@@ -312,11 +323,11 @@ Create your workspace here: {{.Link}}
 		Subject: "Reset your Kando password",
 		Body: `Hi {{.Name}},
 
-A password reset was requested for your Kando account. This flow is not switched on yet; if it were, this link would let you set a new password:
+A password reset was requested for your Kando account. Open this link to set a new password:
 
 {{.Link}}
 
-If you did not ask for this, ignore this email.
+This link works once and expires in 60 minutes. If you did not ask for this, ignore this email and your password stays the same.
 
 — Kando
 `,

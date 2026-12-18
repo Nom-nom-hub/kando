@@ -6,11 +6,17 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -180,8 +186,20 @@ type EmailVerification struct {
 	UsedAt    string `json:"usedAt"`
 }
 
-// PasswordReset is a one-time password reset token (hashed). The reset flow is
-// a hook for later; tokens are stored hashed.
+// AttachmentRecord is metadata for one uploaded file stored on disk under
+// DATA_DIR/attachments. The file bytes never live in the board JSON.
+type AttachmentRecord struct {
+	ID          string `json:"id"`
+	WorkspaceID string `json:"workspaceId"`
+	BoardID     string `json:"boardId"`
+	CardID      string `json:"cardId"`
+	Name        string `json:"name"`
+	Mime        string `json:"mime"`
+	Size        int64  `json:"size"`
+	CreatedAt   string `json:"createdAt"`
+}
+
+// PasswordReset is a one-time password reset token (hashed).
 type PasswordReset struct {
 	TokenHash string `json:"tokenHash"`
 	UserID    string `json:"userId"`
@@ -325,6 +343,12 @@ CREATE TABLE IF NOT EXISTS boards (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_boards_workspace ON boards(workspace_id);
+CREATE TABLE IF NOT EXISTS board_revisions (
+  board_id TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  data TEXT NOT NULL,
+  PRIMARY KEY (board_id, revision)
+);
 CREATE TABLE IF NOT EXISTS invitations (
   token TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,
@@ -369,6 +393,18 @@ CREATE TABLE IF NOT EXISTS password_resets (
   expires_at TEXT NOT NULL,
   used_at TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS attachments (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  board_id TEXT NOT NULL,
+  card_id TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_workspace ON attachments(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_attachments_board ON attachments(board_id);
 CREATE TABLE IF NOT EXISTS email_outbox (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL DEFAULT '',
@@ -444,7 +480,7 @@ func Open(dataDir string) (*Store, error) {
 	if err := os.MkdirAll(abs, 0o755); err != nil {
 		return nil, fmt.Errorf("create data folder: %w", err)
 	}
-	for _, sub := range []string{"backups", "uploads"} {
+	for _, sub := range []string{"backups", "uploads", "attachments"} {
 		if err := os.MkdirAll(filepath.Join(abs, sub), 0o755); err != nil {
 			return nil, fmt.Errorf("create %s folder: %w", sub, err)
 		}
@@ -465,7 +501,17 @@ func Open(dataDir string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("migrate users: %w", err)
 	}
-	return &Store{db: db, DataDir: abs, DBPath: dbPath}, nil
+	if _, err := db.Exec(`INSERT OR IGNORE INTO board_revisions(board_id, revision, data) SELECT id, revision, data FROM boards`); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("backfill board revisions: %w", err)
+	}
+	st := &Store{db: db, DataDir: abs, DBPath: dbPath}
+	// Move any legacy inline base64 attachments from board JSON onto disk.
+	if _, err := st.MigrateInlineAttachments(context.Background()); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate attachments: %w", err)
+	}
+	return st, nil
 }
 
 func ensureColumn(db *sql.DB, table, column, definition string) error {
@@ -1011,18 +1057,30 @@ func (s *Store) GetBoard(ctx context.Context, id string) (*BoardRecord, error) {
 	return &b, nil
 }
 
-// InsertBoard creates a board at revision 1.
+// InsertBoard creates a board at revision 1 and records that revision snapshot.
 func (s *Store) InsertBoard(ctx context.Context, b *BoardRecord) error {
 	if b.Revision == 0 {
 		b.Revision = 1
 	}
-	_, err := s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO boards(id, workspace_id, data, revision, updated_by, updated_at) VALUES(?,?,?,?,?,?)`,
-		b.ID, b.WorkspaceID, b.Data, b.Revision, b.UpdatedBy, b.UpdatedAt)
-	return err
+		b.ID, b.WorkspaceID, b.Data, b.Revision, b.UpdatedBy, b.UpdatedAt); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT OR REPLACE INTO board_revisions(board_id, revision, data) VALUES(?,?,?)`,
+		b.ID, b.Revision, b.Data); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-// UpdateBoard stores new board data and bumps the revision.
+// UpdateBoard stores new board data, bumps the revision and keeps the snapshot.
 func (s *Store) UpdateBoard(ctx context.Context, id, workspaceID, data, updatedBy, updatedAt string) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -1041,16 +1099,45 @@ func (s *Store) UpdateBoard(ctx context.Context, id, workspaceID, data, updatedB
 		data, rev, updatedBy, updatedAt, id, workspaceID); err != nil {
 		return 0, err
 	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT OR REPLACE INTO board_revisions(board_id, revision, data) VALUES(?,?,?)`,
+		id, rev, data); err != nil {
+		return 0, err
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
 	return rev, nil
 }
 
-// DeleteBoard removes a board in one workspace.
+// GetBoardRevision returns the stored board JSON at one earlier revision.
+func (s *Store) GetBoardRevision(ctx context.Context, id string, revision int) (string, error) {
+	var data string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT data FROM board_revisions WHERE board_id = ? AND revision = ?`, id, revision).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return data, nil
+}
+
+// DeleteBoard removes a board and its revision snapshots in one workspace.
 func (s *Store) DeleteBoard(ctx context.Context, id, workspaceID string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM boards WHERE id = ? AND workspace_id = ?`, id, workspaceID)
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM boards WHERE id = ? AND workspace_id = ?`, id, workspaceID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM board_revisions WHERE board_id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ---------- invitations ----------
@@ -1268,10 +1355,360 @@ func (s *Store) GetPasswordReset(ctx context.Context, tokenHash string) (*Passwo
 	return &p, nil
 }
 
+// ---------- attachments (files on disk) ----------
+
+// AttachmentsDir returns the folder where attachment files are stored.
+func (s *Store) AttachmentsDir() string {
+	return filepath.Join(s.DataDir, "attachments")
+}
+
+func validAttachmentID(id string) bool {
+	if len(id) == 0 || len(id) > 120 {
+		return false
+	}
+	for _, r := range id {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func newAttachmentID() (string, error) {
+	buf := make([]byte, 12)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return "att_" + hex.EncodeToString(buf), nil
+}
+
+// AttachmentFilePath returns the safe on-disk path for one attachment.
+func (s *Store) AttachmentFilePath(id string) (string, error) {
+	if !validAttachmentID(id) {
+		return "", fmt.Errorf("invalid attachment id")
+	}
+	return filepath.Join(s.AttachmentsDir(), id), nil
+}
+
+func (s *Store) uniqueAttachmentID(ctx context.Context, preferred string) (string, error) {
+	if validAttachmentID(preferred) {
+		if _, err := s.GetAttachment(ctx, preferred); errors.Is(err, ErrNotFound) {
+			if _, statErr := os.Stat(filepath.Join(s.AttachmentsDir(), preferred)); os.IsNotExist(statErr) {
+				return preferred, nil
+			}
+		}
+	}
+	for i := 0; i < 20; i++ {
+		id, err := newAttachmentID()
+		if err != nil {
+			return "", err
+		}
+		if _, err := s.GetAttachment(ctx, id); errors.Is(err, ErrNotFound) {
+			if _, statErr := os.Stat(filepath.Join(s.AttachmentsDir(), id)); os.IsNotExist(statErr) {
+				return id, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("could not allocate attachment id")
+}
+
+// SaveAttachment writes the file bytes under DATA_DIR/attachments and upserts
+// the attachment metadata row.
+func (s *Store) SaveAttachment(ctx context.Context, rec *AttachmentRecord, data []byte) error {
+	if rec == nil {
+		return fmt.Errorf("attachment is missing")
+	}
+	if !validAttachmentID(rec.ID) {
+		return fmt.Errorf("invalid attachment id")
+	}
+	dir := s.AttachmentsDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, rec.ID)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT OR REPLACE INTO attachments(id, workspace_id, board_id, card_id, name, mime, size, created_at) VALUES(?,?,?,?,?,?,?,?)`,
+		rec.ID, rec.WorkspaceID, rec.BoardID, rec.CardID, rec.Name, rec.Mime, rec.Size, rec.CreatedAt); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// GetAttachment loads one attachment metadata row.
+func (s *Store) GetAttachment(ctx context.Context, id string) (*AttachmentRecord, error) {
+	var a AttachmentRecord
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, workspace_id, board_id, card_id, name, mime, size, created_at FROM attachments WHERE id = ?`, id).
+		Scan(&a.ID, &a.WorkspaceID, &a.BoardID, &a.CardID, &a.Name, &a.Mime, &a.Size, &a.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+// ListAttachmentsByWorkspace returns attachment metadata, optionally for one workspace.
+func (s *Store) ListAttachmentsByWorkspace(ctx context.Context, workspaceID string) ([]AttachmentRecord, error) {
+	query := `SELECT id, workspace_id, board_id, card_id, name, mime, size, created_at FROM attachments`
+	args := []any{}
+	if workspaceID != "" {
+		query += ` WHERE workspace_id = ?`
+		args = append(args, workspaceID)
+	}
+	query += ` ORDER BY created_at, id`
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []AttachmentRecord{}
+	for rows.Next() {
+		var a AttachmentRecord
+		if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.BoardID, &a.CardID, &a.Name, &a.Mime, &a.Size, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		list = append(list, a)
+	}
+	return list, rows.Err()
+}
+
+func parseAttachmentDataURL(raw string) (mime string, data []byte, ok bool) {
+	if !strings.HasPrefix(raw, "data:") {
+		return "", nil, false
+	}
+	comma := strings.Index(raw, ",")
+	if comma < 0 {
+		return "", nil, false
+	}
+	meta := raw[5:comma]
+	payload := raw[comma+1:]
+	isBase64 := false
+	lower := strings.ToLower(meta)
+	if strings.HasSuffix(lower, ";base64") {
+		isBase64 = true
+		meta = meta[:len(meta)-len(";base64")]
+	}
+	if semi := strings.Index(meta, ";"); semi >= 0 {
+		meta = meta[:semi]
+	}
+	mime = strings.TrimSpace(meta)
+	if isBase64 {
+		decoded, err := base64.StdEncoding.DecodeString(payload)
+		if err != nil {
+			decoded, err = base64.RawStdEncoding.DecodeString(payload)
+		}
+		if err != nil {
+			return "", nil, false
+		}
+		data = decoded
+	} else {
+		decoded, err := url.QueryUnescape(payload)
+		if err != nil {
+			return "", nil, false
+		}
+		data = []byte(decoded)
+	}
+	if mime == "" {
+		mime = "application/octet-stream"
+	}
+	return mime, data, true
+}
+
+// ExtractInlineAttachments moves legacy data-URL attachments from one board map
+// onto disk and replaces their dataUrl with the authenticated attachment URL.
+func (s *Store) ExtractInlineAttachments(ctx context.Context, workspaceID, boardID string, board map[string]any) (int, error) {
+	lists, _ := board["lists"].([]any)
+	moved := 0
+	for _, rawList := range lists {
+		list, ok := rawList.(map[string]any)
+		if !ok {
+			continue
+		}
+		cards, _ := list["cards"].([]any)
+		for _, rawCard := range cards {
+			card, ok := rawCard.(map[string]any)
+			if !ok {
+				continue
+			}
+			cardID, _ := card["id"].(string)
+			atts, ok := card["attachments"].([]any)
+			if !ok {
+				continue
+			}
+			for _, rawAtt := range atts {
+				att, ok := rawAtt.(map[string]any)
+				if !ok {
+					continue
+				}
+				if link, _ := att["url"].(string); strings.HasPrefix(link, "http://") || strings.HasPrefix(link, "https://") {
+					continue
+				}
+				rawURL, _ := att["dataUrl"].(string)
+				if !strings.HasPrefix(rawURL, "data:") {
+					continue
+				}
+				decodedMime, data, ok := parseAttachmentDataURL(rawURL)
+				if !ok {
+					continue
+				}
+				mime, _ := att["mime"].(string)
+				if strings.TrimSpace(mime) == "" {
+					mime = decodedMime
+				}
+				name, _ := att["name"].(string)
+				name = strings.TrimSpace(name)
+				if name == "" {
+					name = "attachment"
+				}
+				createdAt, _ := att["createdAt"].(string)
+				if createdAt == "" {
+					createdAt = FormatTime(time.Now())
+				}
+				preferred, _ := att["id"].(string)
+				id, err := s.uniqueAttachmentID(ctx, preferred)
+				if err != nil {
+					return moved, err
+				}
+				rec := &AttachmentRecord{
+					ID:          id,
+					WorkspaceID: workspaceID,
+					BoardID:     boardID,
+					CardID:      cardID,
+					Name:        name,
+					Mime:        mime,
+					Size:        int64(len(data)),
+					CreatedAt:   createdAt,
+				}
+				if err := s.SaveAttachment(ctx, rec, data); err != nil {
+					return moved, err
+				}
+				att["id"] = id
+				att["mime"] = mime
+				att["size"] = int64(len(data))
+				att["dataUrl"] = "/api/attachments/" + id
+				if _, ok := att["createdAt"]; !ok {
+					att["createdAt"] = createdAt
+				}
+				moved++
+			}
+		}
+	}
+	return moved, nil
+}
+
+// MigrateInlineAttachments scans all boards once and moves legacy inline
+// base64 attachment data to disk. Board revisions and update times stay as-is.
+func (s *Store) MigrateInlineAttachments(ctx context.Context) (int, error) {
+	type boardRow struct{ id, workspaceID, data string }
+	rows, err := s.db.QueryContext(ctx, `SELECT id, workspace_id, data FROM boards ORDER BY id`)
+	if err != nil {
+		return 0, err
+	}
+	var boards []boardRow
+	for rows.Next() {
+		var b boardRow
+		if err := rows.Scan(&b.id, &b.workspaceID, &b.data); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		boards = append(boards, b)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
+	rows.Close()
+	total := 0
+	for _, b := range boards {
+		var board map[string]any
+		if err := json.Unmarshal([]byte(b.data), &board); err != nil || board == nil {
+			continue
+		}
+		n, err := s.ExtractInlineAttachments(ctx, b.workspaceID, b.id, board)
+		if err != nil {
+			return total, err
+		}
+		if n == 0 {
+			continue
+		}
+		encoded, err := json.Marshal(board)
+		if err != nil {
+			return total, err
+		}
+		if _, err := s.db.ExecContext(ctx, `UPDATE boards SET data = ? WHERE id = ? AND workspace_id = ?`, string(encoded), b.id, b.workspaceID); err != nil {
+			return total, err
+		}
+		total += n
+	}
+	return total, nil
+}
+
 // MarkPasswordResetUsed marks a password reset token as used.
 func (s *Store) MarkPasswordResetUsed(ctx context.Context, tokenHash, at string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at = ''`, at, tokenHash)
 	return err
+}
+
+// Errors returned when a password reset token cannot be used.
+var (
+	ErrPasswordResetUsed    = errors.New("password reset already used")
+	ErrPasswordResetExpired = errors.New("password reset expired")
+)
+
+// InvalidatePasswordResets marks every unused reset token for a user as used.
+func (s *Store) InvalidatePasswordResets(ctx context.Context, userID, at string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at = ''`, at, userID)
+	return err
+}
+
+// UsePasswordReset consumes a single-use reset token, sets the new password
+// hash and revokes every session for that user in one transaction.
+func (s *Store) UsePasswordReset(ctx context.Context, tokenHash, passwordHash, now string) (string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	var userID, expiresAt, usedAt string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT user_id, expires_at, used_at FROM password_resets WHERE token_hash = ?`, tokenHash).
+		Scan(&userID, &expiresAt, &usedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", ErrNotFound
+		}
+		return "", err
+	}
+	if usedAt != "" {
+		return "", ErrPasswordResetUsed
+	}
+	if expiresAt <= now {
+		return "", ErrPasswordResetExpired
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at = ''`, now, tokenHash); err != nil {
+		return "", err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ?`, passwordHash, userID); err != nil {
+		return "", err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return userID, nil
 }
 
 // ---------- email outbox ----------

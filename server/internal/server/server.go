@@ -91,6 +91,10 @@ type Config struct {
 	// (defaults: 120 requests per minute). Tests use small values.
 	MCPRateLimit  int
 	MCPRateWindow time.Duration
+	// PasswordResetRateLimit and PasswordResetRateWindow override the password
+	// reset request limit (defaults: 5 requests per 15 minutes).
+	PasswordResetRateLimit  int
+	PasswordResetRateWindow time.Duration
 }
 
 // Server is the HTTP server and its dependencies.
@@ -103,6 +107,7 @@ type Server struct {
 	version string
 	now     func() time.Time
 	wsMu    sync.Mutex
+	boardMu sync.Mutex
 
 	mode           string
 	production     bool
@@ -135,6 +140,11 @@ type Server struct {
 	mcpRateWindow time.Duration
 	mcpLimitsMu   sync.Mutex
 	mcpLimits     map[string]mcpRateLimitState
+
+	passwordResetLimit  int
+	passwordResetWindow time.Duration
+	passwordResetMu     sync.Mutex
+	passwordResetLimits map[string]mcpRateLimitState
 }
 
 func envTrue(key string) bool {
@@ -326,6 +336,15 @@ func New(cfg Config) (*Server, error) {
 		s.mcpRateWindow = defaultMCPRateWindow
 	}
 	s.mcpLimits = map[string]mcpRateLimitState{}
+	s.passwordResetLimit = cfg.PasswordResetRateLimit
+	if s.passwordResetLimit <= 0 {
+		s.passwordResetLimit = defaultPasswordResetRateLimit
+	}
+	s.passwordResetWindow = cfg.PasswordResetRateWindow
+	if s.passwordResetWindow <= 0 {
+		s.passwordResetWindow = defaultPasswordResetRateWindow
+	}
+	s.passwordResetLimits = map[string]mcpRateLimitState{}
 	return s, nil
 }
 
@@ -368,7 +387,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
 	mux.HandleFunc("POST /api/auth/password", s.handleChangePassword)
-	mux.HandleFunc("POST /api/auth/password-reset", s.handlePasswordResetHook)
+	mux.HandleFunc("POST /api/auth/password-reset", s.handlePasswordResetRequest)
+	mux.HandleFunc("POST /api/auth/password-reset/confirm", s.handlePasswordResetConfirm)
 	mux.HandleFunc("PATCH /api/auth/me", s.handleUpdateMe)
 	mux.HandleFunc("POST /api/auth/verify", s.handleVerifyEmail)
 	mux.HandleFunc("POST /api/auth/verify/resend", s.handleResendVerification)
@@ -395,8 +415,10 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/sync", s.handleSync)
 	mux.HandleFunc("POST /api/boards", s.handleCreateBoard)
+	mux.HandleFunc("POST /api/boards/{id}/attachments", s.handleUploadAttachment)
 	mux.HandleFunc("GET /api/boards/{id}", s.handleGetBoard)
 	mux.HandleFunc("PUT /api/boards/{id}", s.handleUpdateBoard)
+	mux.HandleFunc("GET /api/attachments/{id}", s.handleGetAttachment)
 	mux.HandleFunc("DELETE /api/boards/{id}", s.handleDeleteBoard)
 	mux.HandleFunc("PUT /api/workspace", s.handleUpdateWorkspace)
 	mux.HandleFunc("POST /api/presence", s.handlePresence)

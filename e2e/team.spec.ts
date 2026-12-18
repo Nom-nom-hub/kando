@@ -504,3 +504,140 @@ test('team mode: list reorder syncs live to teammates and survives reload with c
   await adminContext.close();
   await memberContext.close();
 });
+
+test('team mode: concurrent card edits merge, and an offline same-card edit reloads with a clear message', async ({
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const adminContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const memberContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const adminPage = await adminContext.newPage();
+  const memberPage = await memberContext.newPage();
+  const adminErrors = collectErrors(adminPage);
+  const memberErrors = collectErrors(memberPage);
+
+  for (const [page, email, password] of [
+    [adminPage, 'ada@example.com', 'password-ada-1'],
+    [memberPage, 'bob@example.com', 'password-bob-1'],
+  ] as const) {
+    await page.goto(`${SERVER}/`);
+    await expect(page.getByTestId('team-auth-title')).toContainText('Sign in to');
+    await page.locator('#auth-email').fill(email);
+    await page.locator('#auth-password').fill(password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByTestId('team-bar')).toBeVisible();
+  }
+
+  // Create a fresh board with two cards from the Admin UI.
+  await adminPage.getByRole('button', { name: 'New board' }).first().click();
+  const createDialog = adminPage.getByRole('dialog');
+  await createDialog.getByRole('textbox', { name: 'Board title' }).fill('Sync Board E2E');
+  await createDialog.getByRole('button', { name: 'Create board' }).click();
+  await expect(adminPage).toHaveURL(/#\/board\//);
+  await adminPage.getByRole('textbox', { name: 'First list title' }).fill('Sync list');
+  await adminPage.getByRole('button', { name: 'Add first list' }).click();
+  await expect(listByTitle(adminPage, 'Sync list')).toBeVisible();
+  await addCardToList(adminPage, 'Sync list', 'Sync card A');
+  await addCardToList(adminPage, 'Sync list', 'Sync card B');
+  await expect(adminPage.getByTestId('team-status')).toContainText('Online');
+
+  await memberPage.goto(adminPage.url());
+  for (const page of [adminPage, memberPage]) {
+    await expect(page.getByRole('button', { name: 'Edit board title' })).toHaveText('Sync Board E2E');
+    await expect(cardByTitle(page, 'Sync card A')).toBeVisible({ timeout: 12_000 });
+    await expect(cardByTitle(page, 'Sync card B')).toBeVisible();
+  }
+
+  // Both clients edit a different card from the same base at the same time.
+  await adminPage.getByRole('button', { name: 'Open card: Sync card A' }).click();
+  await memberPage.getByRole('button', { name: 'Open card: Sync card B' }).click();
+  const adminDialog = adminPage.getByRole('dialog', { name: 'Card: Sync card A' });
+  const memberDialog = memberPage.getByRole('dialog', { name: 'Card: Sync card B' });
+  await adminDialog.getByRole('textbox', { name: 'Card title' }).fill('Sync card A edited');
+  await memberDialog.getByRole('textbox', { name: 'Card title' }).fill('Sync card B edited');
+  await adminDialog.getByRole('textbox', { name: 'Card title' }).press('Enter');
+  await memberDialog.getByRole('textbox', { name: 'Card title' }).press('Enter');
+  await adminPage.keyboard.press('Escape');
+  await memberPage.keyboard.press('Escape');
+
+  await expect(cardByTitle(adminPage, 'Sync card A edited')).toBeVisible();
+  await expect(cardByTitle(memberPage, 'Sync card B edited')).toBeVisible();
+  await expect(cardByTitle(memberPage, 'Sync card A edited')).toBeVisible({ timeout: 12_000 });
+  await expect(cardByTitle(adminPage, 'Sync card B edited')).toBeVisible({ timeout: 12_000 });
+
+  // Member goes offline, edits card A, while Admin edits the same card online.
+  await memberContext.setOffline(true);
+  await memberPage.getByRole('button', { name: 'Open card: Sync card A edited' }).click();
+  const offlineDialog = memberPage.getByRole('dialog', { name: 'Card: Sync card A edited' });
+  await offlineDialog.getByRole('textbox', { name: 'Card title' }).fill('Member offline edit');
+  await offlineDialog.getByRole('textbox', { name: 'Card title' }).press('Enter');
+  await memberPage.keyboard.press('Escape');
+  await expect(cardByTitle(memberPage, 'Member offline edit')).toBeVisible();
+
+  await adminPage.getByRole('button', { name: 'Open card: Sync card A edited' }).click();
+  const onlineDialog = adminPage.getByRole('dialog', { name: 'Card: Sync card A edited' });
+  await onlineDialog.getByRole('textbox', { name: 'Card title' }).fill('Admin online edit');
+  await onlineDialog.getByRole('textbox', { name: 'Card title' }).press('Enter');
+  await adminPage.keyboard.press('Escape');
+  await expect(cardByTitle(adminPage, 'Admin online edit')).toBeVisible();
+  const boardId = decodeURIComponent(adminPage.url().split('#/board/')[1]?.split('?')[0] ?? '');
+  await expect
+    .poll(
+      async () =>
+        adminPage.evaluate(async (id) => {
+          const response = await fetch(`/api/boards/${encodeURIComponent(id)}`);
+          if (!response.ok) return [];
+          const data = (await response.json()) as {
+            board?: { lists?: Array<{ cards?: Array<{ title: string }> }> };
+          };
+          return (data.board?.lists ?? []).flatMap((list) => (list.cards ?? []).map((card) => card.title));
+        }, boardId),
+      { timeout: 8_000 },
+    )
+    .toContain('Admin online edit');
+
+  // On reconnect the offline queue pushes, hits the same-card conflict, shows the
+  // clear message, and reloads that card to Admin's latest version.
+  await memberContext.setOffline(false);
+  await expect(memberPage.getByText(/was changed by someone else/)).toBeVisible({ timeout: 15_000 });
+  await expect(cardByTitle(memberPage, 'Admin online edit')).toBeVisible({ timeout: 12_000 });
+  await expect(cardByTitle(memberPage, 'Member offline edit')).toHaveCount(0);
+  await expect(cardByTitle(memberPage, 'Sync card B edited')).toBeVisible();
+
+  expect(adminErrors).toEqual([]);
+  expect(memberErrors.filter((error) => !error.includes('ERR_INTERNET_DISCONNECTED'))).toEqual([]);
+  await adminContext.close();
+  await memberContext.close();
+});
+
+test('password reset: forgot password explains the disabled-but-logged path without SMTP and reset page validates tokens', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const errors = collectErrors(page);
+
+  await page.goto(`${SERVER}/`);
+  await expect(page.getByTestId('team-auth-title')).toContainText('Sign in to');
+  await page.getByRole('button', { name: /Forgot password\?/ }).click();
+  await expect(page.getByTestId('team-auth-title')).toContainText('Reset your password');
+  await page.locator('#auth-email').fill('nobody@example.com');
+  await page.getByRole('button', { name: 'Send reset link' }).click();
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('Email sending is not set up');
+  await expect(alert).toContainText('server console');
+
+  await page.goto(`${SERVER}/reset-password?token=not-a-real-token`);
+  await expect(page.getByTestId('reset-password-page')).toBeVisible();
+  await page.locator('#reset-password').fill('newpassword456');
+  await page.locator('#reset-password-confirm').fill('newpassword456');
+  await page.getByRole('button', { name: 'Set new password' }).click();
+  await expect(page.getByRole('alert')).toContainText('not valid');
+
+  expect(
+    errors.filter(
+      (error) => !error.includes('501 (Not Implemented)') && !error.includes('400 (Bad Request)'),
+    ),
+  ).toEqual([]);
+  await context.close();
+});

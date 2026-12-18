@@ -90,6 +90,7 @@ import {
   validateAttachmentFile,
 } from '../lib/attachments';
 import { CARD_COVER_PRESETS } from '../lib/backgrounds';
+import { TeamApiError, isTeamServed, teamApi } from '../lib/team';
 import {
   collectCardVideoLinks,
   fetchVideoPreview,
@@ -487,6 +488,7 @@ function AttachmentsSection({
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
+  const teamMode = isTeamServed();
 
   const stopStream = () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -580,6 +582,27 @@ function AttachmentsSection({
           const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
           const name = `Voice note ${stamp}.webm`;
           const file = new File([blob], name, { type: blob.type || 'audio/webm' });
+          if (teamMode) {
+            const uploaded = await teamApi.uploadAttachment(board.id, card.id, file);
+            onChange(
+              (state) =>
+                addAttachment(
+                  state,
+                  board.id,
+                  card.id,
+                  {
+                    id: uploaded.id,
+                    name: uploaded.name,
+                    mime: uploaded.mime,
+                    size: uploaded.size,
+                    dataUrl: uploaded.dataUrl,
+                  },
+                  displayName,
+                ),
+              'Add voice note',
+            );
+            return;
+          }
           const dataUrl = await readFileAsDataUrl(file);
           onChange(
             (state) =>
@@ -592,8 +615,12 @@ function AttachmentsSection({
               ),
             'Add voice note',
           );
-        } catch {
-          setError('Could not save that voice note. Try again or add an audio file.');
+        } catch (err) {
+          setError(
+            err instanceof TeamApiError
+              ? err.message
+              : 'Could not save that voice note. Try again or add an audio file.',
+          );
         }
       };
       recorder.start();
@@ -631,6 +658,27 @@ function AttachmentsSection({
         continue;
       }
       try {
+        if (teamMode) {
+          const uploaded = await teamApi.uploadAttachment(board.id, card.id, file);
+          onChange(
+            (state) =>
+              addAttachment(
+                state,
+                board.id,
+                card.id,
+                {
+                  id: uploaded.id,
+                  name: uploaded.name,
+                  mime: uploaded.mime,
+                  size: uploaded.size,
+                  dataUrl: uploaded.dataUrl,
+                },
+                displayName,
+              ),
+            `Attach ${file.name}`,
+          );
+          continue;
+        }
         const dataUrl = await readFileAsDataUrl(file);
         onChange(
           (state) =>
@@ -643,8 +691,12 @@ function AttachmentsSection({
             ),
           `Attach ${file.name}`,
         );
-      } catch {
-        errors.push(`Could not read “${file.name}”. Try another file.`);
+      } catch (err) {
+        errors.push(
+          err instanceof TeamApiError
+            ? err.message
+            : `Could not read “${file.name}”. Try another file.`,
+        );
       }
     }
     if (errors.length > 0) setError(errors.join(' '));
@@ -673,7 +725,7 @@ function AttachmentsSection({
           className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-4 text-[12.5px] font-bold text-ink transition hover:bg-canvas disabled:opacity-50"
         >
           <Paperclip size={14} aria-hidden="true" />
-          {busy ? 'Reading files…' : 'Add attachment'}
+          {busy ? (teamMode ? 'Uploading…' : 'Reading files…') : 'Add attachment'}
         </button>
         <button
           type="button"
@@ -696,7 +748,8 @@ function AttachmentsSection({
           {recording ? `Stop recording (${recordSeconds}s)` : 'Record voice note'}
         </button>
         <span className="text-[11.5px] font-semibold text-muted">
-          Up to {formatSize(MAX_FILE_BYTES)} per file. Stored only in this browser.
+          Up to {formatSize(MAX_FILE_BYTES)} per file.{' '}
+          {teamMode ? 'Stored on your team server.' : 'Stored only in this browser.'}
         </span>
       </div>
       <form onSubmit={submitLink} className="mt-2.5 flex flex-wrap items-center gap-1.5">

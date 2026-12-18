@@ -267,6 +267,8 @@ func (s *Server) mcpLoadWritableBoard(ctx context.Context, a *mcpAuth, boardID s
 // normalization, realtime broadcast and mention notifications as a normal
 // board save. The mutation function returns response fields to merge.
 func (s *Server) mcpMutateBoard(r *http.Request, a *mcpAuth, boardID string, mutate func(board map[string]any, now time.Time, nowStr string) (map[string]any, *mcpAPIError)) (map[string]any, *mcpAPIError) {
+	s.boardMu.Lock()
+	defer s.boardMu.Unlock()
 	ctx := r.Context()
 	rec, board, _, apiErr := s.mcpLoadWritableBoard(ctx, a, boardID)
 	if apiErr != nil {
@@ -281,6 +283,9 @@ func (s *Server) mcpMutateBoard(r *http.Request, a *mcpAuth, boardID string, mut
 	prevRaw := []byte(rec.Data)
 	if !s.canUseAutomation(ctx, a.Membership.WorkspaceID, a.User.ID, prevRaw, board) {
 		return nil, mcpErr(http.StatusForbidden, "Advanced automation needs Pro or Team. Upgrade in Plan & billing to add this rule.")
+	}
+	if _, err := s.store.ExtractInlineAttachments(ctx, a.Membership.WorkspaceID, boardID, board); err != nil {
+		return nil, mcpErr(http.StatusInternalServerError, "Could not save the attachments.")
 	}
 	normalized, newMeta, mentions, err := normalizeBoardWrite(prevRaw, board, a.User.DisplayName, nowStr)
 	if err != nil {

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -17,6 +18,19 @@ const BackupFormat = "kando-server-backup"
 
 // BackupVersion is the current backup file shape.
 const BackupVersion = 1
+
+// BackupAttachment is one attachment file embedded in a backup as base64.
+type BackupAttachment struct {
+	ID          string `json:"id"`
+	WorkspaceID string `json:"workspaceId"`
+	BoardID     string `json:"boardId"`
+	CardID      string `json:"cardId,omitempty"`
+	Name        string `json:"name"`
+	Mime        string `json:"mime"`
+	Size        int64  `json:"size"`
+	CreatedAt   string `json:"createdAt"`
+	DataBase64  string `json:"dataBase64"`
+}
 
 // Backup is a complete, human-readable export of server data. For a hosted
 // workspace backup, WorkspaceID is set and every row belongs to that workspace.
@@ -42,6 +56,7 @@ type Backup struct {
 	Invoices           []InvoiceRecord     `json:"invoices,omitempty"`
 	LicenseKeys        []LicenseKey        `json:"licenseKeys,omitempty"`
 	BillingEvents      []BillingEvent      `json:"billingEvents,omitempty"`
+	Attachments        []BackupAttachment  `json:"attachments,omitempty"`
 }
 
 // ExportBackup reads every table into a Backup value.
@@ -176,7 +191,34 @@ func (s *Store) ExportBackup(ctx context.Context, now time.Time) (*Backup, error
 	if list, err := s.listBillingEvents(ctx); err == nil {
 		b.BillingEvents = list
 	}
+	if list, err := s.exportBackupAttachments(ctx, ""); err == nil {
+		b.Attachments = list
+	}
 	return b, nil
+}
+
+func (s *Store) exportBackupAttachments(ctx context.Context, workspaceID string) ([]BackupAttachment, error) {
+	recs, err := s.ListAttachmentsByWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	var out []BackupAttachment
+	for _, rec := range recs {
+		path, err := s.AttachmentFilePath(rec.ID)
+		if err != nil {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		out = append(out, BackupAttachment{
+			ID: rec.ID, WorkspaceID: rec.WorkspaceID, BoardID: rec.BoardID, CardID: rec.CardID,
+			Name: rec.Name, Mime: rec.Mime, Size: rec.Size, CreatedAt: rec.CreatedAt,
+			DataBase64: base64.StdEncoding.EncodeToString(data),
+		})
+	}
+	return out, nil
 }
 
 // ExportWorkspaceBackup reads only one workspace's rows. Hosted admin backups
@@ -243,6 +285,9 @@ func (s *Store) ExportWorkspaceBackup(ctx context.Context, workspaceID string, n
 	if plan, err := s.GetWorkspacePlan(ctx, workspaceID); err == nil {
 		b.Plan = plan
 	}
+	if list, err := s.exportBackupAttachments(ctx, workspaceID); err == nil {
+		b.Attachments = list
+	}
 	return b, nil
 }
 
@@ -266,10 +311,69 @@ func ValidateBackup(b *Backup) error {
 	return nil
 }
 
+type preparedBackupAttachment struct {
+	rec  AttachmentRecord
+	data []byte
+}
+
+func (s *Store) prepareBackupAttachments(list []BackupAttachment, workspaceID string) ([]preparedBackupAttachment, error) {
+	var out []preparedBackupAttachment
+	for _, a := range list {
+		if workspaceID != "" && a.WorkspaceID != "" && a.WorkspaceID != workspaceID {
+			continue
+		}
+		if !validAttachmentID(a.ID) {
+			return nil, fmt.Errorf("attachment %q has an invalid id", a.ID)
+		}
+		data, err := base64.StdEncoding.DecodeString(a.DataBase64)
+		if err != nil {
+			return nil, fmt.Errorf("attachment %s is not valid base64", a.ID)
+		}
+		ws := a.WorkspaceID
+		if workspaceID != "" {
+			ws = workspaceID
+		}
+		out = append(out, preparedBackupAttachment{
+			rec: AttachmentRecord{
+				ID: a.ID, WorkspaceID: ws, BoardID: a.BoardID, CardID: a.CardID,
+				Name: a.Name, Mime: a.Mime, Size: int64(len(data)), CreatedAt: a.CreatedAt,
+			},
+			data: data,
+		})
+	}
+	return out, nil
+}
+
+func (s *Store) writePreparedAttachments(prepared []preparedBackupAttachment) error {
+	dir := s.AttachmentsDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for _, a := range prepared {
+		path := filepath.Join(dir, a.rec.ID)
+		tmp := path + ".restore.tmp"
+		if err := os.WriteFile(tmp, a.data, 0o600); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			_ = os.Remove(tmp)
+			return err
+		}
+	}
+	return nil
+}
+
 // RestoreBackup replaces all server data with a backup, in one transaction.
 // Sessions are cleared; the caller signs the current admin in again.
 func (s *Store) RestoreBackup(ctx context.Context, b *Backup) error {
 	if err := ValidateBackup(b); err != nil {
+		return err
+	}
+	prepared, err := s.prepareBackupAttachments(b.Attachments, "")
+	if err != nil {
+		return err
+	}
+	if err := s.writePreparedAttachments(prepared); err != nil {
 		return err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -278,7 +382,7 @@ func (s *Store) RestoreBackup(ctx context.Context, b *Backup) error {
 	}
 	defer tx.Rollback()
 	for _, table := range []string{
-		"api_tokens", "sessions", "notifications", "invitations", "boards", "memberships", "workspaces",
+		"api_tokens", "sessions", "notifications", "invitations", "attachments", "boards", "memberships", "workspaces",
 		"workspace_plans", "user_plans", "email_verifications", "password_resets", "email_outbox",
 		"signup_requests", "billing_events", "invoices", "license_keys", "users", "settings",
 	} {
@@ -392,7 +496,31 @@ func (s *Store) RestoreBackup(ctx context.Context, b *Backup) error {
 			return fmt.Errorf("restore billing event: %w", err)
 		}
 	}
-	return tx.Commit()
+	for _, a := range prepared {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO attachments(id, workspace_id, board_id, card_id, name, mime, size, created_at) VALUES(?,?,?,?,?,?,?,?)`,
+			a.rec.ID, a.rec.WorkspaceID, a.rec.BoardID, a.rec.CardID, a.rec.Name, a.rec.Mime, a.rec.Size, a.rec.CreatedAt); err != nil {
+			return fmt.Errorf("restore attachment: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	// Remove files that are not part of the restored backup.
+	keep := map[string]bool{}
+	for _, a := range prepared {
+		keep[a.rec.ID] = true
+	}
+	if entries, err := os.ReadDir(s.AttachmentsDir()); err == nil {
+		for _, entry := range entries {
+			if entry.IsDir() || keep[entry.Name()] {
+				continue
+			}
+			_ = os.Remove(filepath.Join(s.AttachmentsDir(), entry.Name()))
+		}
+	}
+	_, _ = s.MigrateInlineAttachments(ctx)
+	return nil
 }
 
 // RestoreWorkspaceBackup replaces one workspace's data with a workspace backup
@@ -412,6 +540,27 @@ func (s *Store) RestoreWorkspaceBackup(ctx context.Context, workspaceID string, 
 	if !found {
 		return fmt.Errorf("This backup belongs to another workspace.")
 	}
+	prepared, err := s.prepareBackupAttachments(b.Attachments, workspaceID)
+	if err != nil {
+		return err
+	}
+	if err := s.writePreparedAttachments(prepared); err != nil {
+		return err
+	}
+	oldRows, err := s.db.QueryContext(ctx, `SELECT id FROM attachments WHERE workspace_id = ?`, workspaceID)
+	if err != nil {
+		return err
+	}
+	var oldAttachmentIDs []string
+	for oldRows.Next() {
+		var id string
+		if err := oldRows.Scan(&id); err != nil {
+			oldRows.Close()
+			return err
+		}
+		oldAttachmentIDs = append(oldAttachmentIDs, id)
+	}
+	oldRows.Close()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -450,6 +599,7 @@ func (s *Store) RestoreWorkspaceBackup(ctx context.Context, workspaceID string, 
 	for _, stmt := range []string{
 		`DELETE FROM notifications WHERE workspace_id = ?`,
 		`DELETE FROM invitations WHERE workspace_id = ?`,
+		`DELETE FROM attachments WHERE workspace_id = ?`,
 		`DELETE FROM boards WHERE workspace_id = ?`,
 		`DELETE FROM api_tokens WHERE workspace_id = ?`,
 		`DELETE FROM memberships WHERE workspace_id = ?`,
@@ -517,7 +667,33 @@ func (s *Store) RestoreWorkspaceBackup(ctx context.Context, workspaceID string, 
 			return fmt.Errorf("restore notification: %w", err)
 		}
 	}
-	return tx.Commit()
+	for _, a := range prepared {
+		if a.rec.WorkspaceID != workspaceID {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO attachments(id, workspace_id, board_id, card_id, name, mime, size, created_at) VALUES(?,?,?,?,?,?,?,?)`,
+			a.rec.ID, a.rec.WorkspaceID, a.rec.BoardID, a.rec.CardID, a.rec.Name, a.rec.Mime, a.rec.Size, a.rec.CreatedAt); err != nil {
+			return fmt.Errorf("restore attachment: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	keep := map[string]bool{}
+	for _, a := range prepared {
+		keep[a.rec.ID] = true
+	}
+	for _, id := range oldAttachmentIDs {
+		if keep[id] {
+			continue
+		}
+		if path, err := s.AttachmentFilePath(id); err == nil {
+			_ = os.Remove(path)
+		}
+	}
+	_, _ = s.MigrateInlineAttachments(ctx)
+	return nil
 }
 
 func usersOfWorkspace(ctx context.Context, tx *sql.Tx, workspaceID string) ([]string, error) {

@@ -1,7 +1,44 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 
 const SERVER = 'http://127.0.0.1:8080';
 const FEED = 'http://127.0.0.1:18888/updates.json';
+
+interface FeedRelease {
+  version: string;
+  date: string;
+  title: string;
+  summary: string;
+  changes: Array<{ heading?: string; items: string[] }>;
+}
+
+async function currentRelease(request: APIRequestContext): Promise<FeedRelease> {
+  const response = await request.get(FEED);
+  expect(response.ok()).toBeTruthy();
+  const feed = (await response.json()) as { releases: FeedRelease[] };
+  expect(feed.releases.length).toBeGreaterThan(0);
+  return feed.releases[0];
+}
+
+async function runningVersion(request: APIRequestContext): Promise<string> {
+  const response = await request.get(`${SERVER}/api/health`);
+  expect(response.ok()).toBeTruthy();
+  const health = (await response.json()) as { version?: string };
+  expect(health.version).toBeTruthy();
+  return health.version as string;
+}
+
+function releaseDateLabel(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -23,7 +60,9 @@ async function signIn(page: Page, email: string, password: string) {
 
 test('updates: admin sees the banner, reads What\'s new, Later hides it, and a member sees no banner', async ({
   browser,
+  request,
 }) => {
+  const release = await currentRelease(request);
   const adminContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const adminPage = await adminContext.newPage();
   const adminErrors = collectErrors(adminPage);
@@ -31,24 +70,22 @@ test('updates: admin sees the banner, reads What\'s new, Later hides it, and a m
   await signIn(adminPage, 'ada@example.com', 'password-ada-1');
   const banner = adminPage.getByTestId('update-banner');
   await expect(banner).toBeVisible({ timeout: 15_000 });
-  await expect(banner).toContainText('Kando 1.2.0 is available');
-  await expect(banner).toContainText('In-app updates for your team server');
+  await expect(banner).toContainText(`Kando ${release.version} is available`);
+  await expect(banner).toContainText(release.title);
 
   // What's new lists version, date, title, summary and the change list.
   await banner.getByRole('button', { name: "What's new" }).click();
-  const whatsNew = adminPage.getByRole('dialog', { name: "What's new in Kando 1.2.0" });
+  const whatsNew = adminPage.getByRole('dialog', { name: `What's new in Kando ${release.version}` });
   await expect(whatsNew).toBeVisible();
-  await expect(whatsNew).toContainText('Kando 1.2.0');
-  await expect(whatsNew).toContainText('Released December 17, 2026');
-  await expect(whatsNew).toContainText('In-app updates for your team server');
-  await expect(whatsNew).toContainText(
-    'Kando can now tell Admins about new versions and install them safely from inside the app.',
-  );
+  await expect(whatsNew).toContainText(`Kando ${release.version}`);
+  await expect(whatsNew).toContainText(`Released ${releaseDateLabel(release.date)}`);
+  await expect(whatsNew).toContainText(release.title);
+  await expect(whatsNew).toContainText(release.summary);
   const changes = whatsNew.getByTestId('whats-new-changes');
-  await expect(changes).toContainText('Updates');
-  await expect(changes).toContainText('Admins see a friendly update notice inside Kando');
-  await expect(changes).toContainText('Update now takes a fresh safety backup');
-  await expect(changes).toContainText('If an update fails, Kando rolls back to the previous version');
+  for (const section of release.changes) {
+    if (section.heading) await expect(changes).toContainText(section.heading);
+    for (const item of section.items) await expect(changes).toContainText(item.slice(0, 48));
+  }
   await expect(whatsNew.getByRole('button', { name: 'Update now' })).toBeVisible();
   await expect(whatsNew.getByRole('button', { name: 'Later' })).toBeVisible();
   await whatsNew.getByRole('button', { name: "Close what's new" }).click();
@@ -80,7 +117,10 @@ test('updates: admin sees the banner, reads What\'s new, Later hides it, and a m
 
 test('updates: Admin Updates section shows current version, feed URL, Check for updates and history', async ({
   browser,
+  request,
 }) => {
+  const release = await currentRelease(request);
+  const current = await runningVersion(request);
   const adminContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const adminPage = await adminContext.newPage();
   const errors = collectErrors(adminPage);
@@ -92,11 +132,11 @@ test('updates: Admin Updates section shows current version, feed URL, Check for 
   await adminDialog.getByRole('tab', { name: 'Updates', exact: true }).click();
   const panel = adminDialog.getByTestId('updates-panel');
   await expect(panel).toBeVisible();
-  await expect(panel.getByTestId('updates-current-version')).toHaveText('Kando 1.1.0');
+  await expect(panel.getByTestId('updates-current-version')).toHaveText(`Kando ${current}`);
   await expect(panel.getByTestId('updates-feed-url')).toHaveValue(FEED);
   await expect(panel.getByTestId('updates-last-checked')).not.toHaveText('Not checked yet');
   await expect(panel.getByTestId('updates-available')).toContainText(
-    'Kando 1.2.0 is available',
+    `Kando ${release.version} is available`,
   );
   await expect(panel.getByTestId('updates-history-empty')).toHaveText('No updates applied yet.');
 
@@ -106,7 +146,7 @@ test('updates: Admin Updates section shows current version, feed URL, Check for 
   await expect(panel.getByTestId('updates-check-message')).toHaveCount(0);
   await expect(checkButton).toHaveText('Check for updates');
   await expect(panel.getByTestId('updates-last-checked')).not.toHaveText('Not checked yet');
-  await expect(panel.getByTestId('updates-current-version')).toHaveText('Kando 1.1.0');
+  await expect(panel.getByTestId('updates-current-version')).toHaveText(`Kando ${current}`);
 
   expect(errors).toEqual([]);
   await adminContext.close();
@@ -114,8 +154,10 @@ test('updates: Admin Updates section shows current version, feed URL, Check for 
 
 test('updates: failed apply shows failure and Try again opens the confirm box with a clean state', async ({
   browser,
+  request,
 }) => {
   test.setTimeout(90_000);
+  const release = await currentRelease(request);
   const adminContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const adminPage = await adminContext.newPage();
   const errors = collectErrors(adminPage);
@@ -127,13 +169,15 @@ test('updates: failed apply shows failure and Try again opens the confirm box wi
   await adminDialog.getByRole('tab', { name: 'Updates', exact: true }).click();
   const panel = adminDialog.getByTestId('updates-panel');
   await expect(panel).toBeVisible();
-  await panel.getByRole('button', { name: /What's new in 1\.2\.0/ }).click();
-  const whatsNew = adminPage.getByRole('dialog', { name: "What's new in Kando 1.2.0" });
+  await panel
+    .getByRole('button', { name: new RegExp(`What's new in ${escapeRegExp(release.version)}`) })
+    .click();
+  const whatsNew = adminPage.getByRole('dialog', { name: `What's new in Kando ${release.version}` });
   await expect(whatsNew).toBeVisible();
   await whatsNew.getByRole('button', { name: 'Update now' }).click();
   const confirm = whatsNew.getByRole('group', { name: 'Confirm update' });
   await expect(confirm).toBeVisible();
-  await expect(confirm).toContainText('Update to Kando 1.2.0?');
+  await expect(confirm).toContainText(`Update to Kando ${release.version}?`);
   await confirm.getByRole('button', { name: 'Update now' }).click();
 
   // The local test feed's archive URLs return 404. The server retries once after

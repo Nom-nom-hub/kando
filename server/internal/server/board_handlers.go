@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -175,6 +176,10 @@ func (s *Server) handleCreateBoard(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "Advanced automation needs Pro or Team. Upgrade in Plan & billing to add this rule.")
 		return
 	}
+	if _, err := s.store.ExtractInlineAttachments(ctx, wsID, id, board); err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not save the attachments.")
+		return
+	}
 	if _, err := s.store.GetBoard(ctx, id); err == nil {
 		writeErr(w, http.StatusConflict, "A board with this id already exists.")
 		return
@@ -192,8 +197,7 @@ func (s *Server) handleCreateBoard(w http.ResponseWriter, r *http.Request) {
 			roles[user.ID] = "admin"
 		}
 	}
-	board["updatedAt"] = nowStr
-	normalized, err := json.Marshal(board)
+	normalized, meta, _, err := normalizeBoardWrite(nil, board, user.DisplayName, nowStr)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "The board data is not valid.")
 		return
@@ -210,7 +214,6 @@ func (s *Server) handleCreateBoard(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "A board with this id already exists.")
 		return
 	}
-	meta, _ := parseBoardMeta(normalized)
 	s.broadcastBoard(ctx, wsID, meta, Event{Type: "board", Data: map[string]any{
 		"board":     json.RawMessage(normalized),
 		"revision":  1,
@@ -227,6 +230,7 @@ func (s *Server) handleCreateBoard(w http.ResponseWriter, r *http.Request) {
 
 type updateBoardRequest struct {
 	Board        json.RawMessage `json:"board"`
+	Changes      json.RawMessage `json:"changes"`
 	BaseRevision int             `json:"baseRevision"`
 }
 
@@ -242,6 +246,8 @@ func (s *Server) handleUpdateBoard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	wsID := m.WorkspaceID
 	boardID := r.PathValue("id")
+	s.boardMu.Lock()
+	defer s.boardMu.Unlock()
 	existing, err := s.store.GetBoard(ctx, boardID)
 	if err != nil || existing.WorkspaceID != wsID {
 		writeErr(w, http.StatusNotFound, "Board not found.")
@@ -264,81 +270,193 @@ func (s *Server) handleUpdateBoard(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	var incoming map[string]any
-	if err := json.Unmarshal(req.Board, &incoming); err != nil || incoming == nil {
-		writeErr(w, http.StatusBadRequest, "The board data is not valid.")
+	var existingMap map[string]any
+	if err := json.Unmarshal([]byte(existing.Data), &existingMap); err != nil || existingMap == nil {
+		writeErr(w, http.StatusInternalServerError, "Board data is damaged.")
 		return
 	}
-	if id, _ := incoming["id"].(string); id != "" && id != boardID {
-		writeErr(w, http.StatusBadRequest, "The board id does not match the address.")
-		return
-	}
-	incoming["id"] = boardID
-	incoming["workspaceId"] = wsID
-	// Only a workspace Admin or a board Admin may change sharing (visibility and
-	// role overrides). Other writers keep the stored sharing settings, so a
-	// plain board member cannot widen access or promote themselves.
+	now := s.now()
+	nowStr := store.FormatTime(now)
 	effRole, _ := effectiveBoardRole(m.Role, oldMeta, user.ID)
-	if m.Role != "Admin" && effRole != "admin" {
-		var oldMap map[string]any
-		if err := json.Unmarshal([]byte(existing.Data), &oldMap); err == nil {
-			if v, ok := oldMap["visibility"]; ok {
+	allowSharing := m.Role == "Admin" || effRole == "admin"
+
+	rawChanges := bytes.TrimSpace(req.Changes)
+	hasIncremental := len(rawChanges) > 0 && string(rawChanges) != "null"
+	var candidate map[string]any
+	var changes *boardChanges
+	var conflicts []boardConflict
+	changed := false
+	stale := false
+	previousUpdatedBy := ""
+
+	if hasIncremental {
+		changes = &boardChanges{}
+		if err := json.Unmarshal(rawChanges, changes); err != nil {
+			writeErr(w, http.StatusBadRequest, "The board changes are not valid.")
+			return
+		}
+		candidate = deepCopyMap(existingMap)
+		if candidate == nil {
+			writeErr(w, http.StatusInternalServerError, "Board data is damaged.")
+			return
+		}
+		if !allowSharing && changes.Board != nil {
+			delete(changes.Board, "visibility")
+			delete(changes.Board, "permissions")
+		}
+		changed, conflicts = applyBoardChanges(candidate, changes, nowStr)
+		candidate["id"] = boardID
+		candidate["workspaceId"] = wsID
+		if !allowSharing {
+			for _, key := range []string{"visibility", "permissions"} {
+				if v, ok := existingMap[key]; ok {
+					candidate[key] = v
+				} else {
+					delete(candidate, key)
+				}
+			}
+		}
+		if n, err := s.store.ExtractInlineAttachments(ctx, wsID, boardID, candidate); err != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not save the attachments.")
+			return
+		} else if n > 0 {
+			changed = true
+		}
+		stale = len(conflicts) > 0
+		if req.BaseRevision != existing.Revision {
+			previousUpdatedBy = existing.UpdatedBy
+		}
+	} else {
+		var incoming map[string]any
+		if err := json.Unmarshal(req.Board, &incoming); err != nil || incoming == nil {
+			writeErr(w, http.StatusBadRequest, "The board data is not valid.")
+			return
+		}
+		if id, _ := incoming["id"].(string); id != "" && id != boardID {
+			writeErr(w, http.StatusBadRequest, "The board id does not match the address.")
+			return
+		}
+		incoming["id"] = boardID
+		incoming["workspaceId"] = wsID
+		// Only a workspace Admin or a board Admin may change sharing. Keep the
+		// stored sharing settings for other writers.
+		if !allowSharing {
+			if v, ok := existingMap["visibility"]; ok {
 				incoming["visibility"] = v
 			} else {
 				delete(incoming, "visibility")
 			}
-			if p, ok := oldMap["permissions"]; ok {
+			if p, ok := existingMap["permissions"]; ok {
 				incoming["permissions"] = p
 			} else {
 				delete(incoming, "permissions")
 			}
 		}
+		if req.BaseRevision > 0 && req.BaseRevision < existing.Revision {
+			if snapshot, snapErr := s.store.GetBoardRevision(ctx, boardID, req.BaseRevision); snapErr == nil {
+				var baseBoard map[string]any
+				if json.Unmarshal([]byte(snapshot), &baseBoard) == nil && baseBoard != nil {
+					changes = computeBoardChanges(baseBoard, incoming)
+					candidate = deepCopyMap(existingMap)
+					if candidate != nil {
+						changed, conflicts = applyBoardChanges(candidate, changes, nowStr)
+						candidate["id"] = boardID
+						candidate["workspaceId"] = wsID
+						if !allowSharing {
+							for _, key := range []string{"visibility", "permissions"} {
+								if v, ok := existingMap[key]; ok {
+									candidate[key] = v
+								} else {
+									delete(candidate, key)
+								}
+							}
+						}
+						if n, err := s.store.ExtractInlineAttachments(ctx, wsID, boardID, candidate); err != nil {
+							writeErr(w, http.StatusInternalServerError, "Could not save the attachments.")
+							return
+						} else if n > 0 {
+							changed = true
+						}
+						stale = len(conflicts) > 0
+						previousUpdatedBy = existing.UpdatedBy
+					}
+				}
+			}
+		}
+		if candidate == nil {
+			candidate = incoming
+			if _, err := s.store.ExtractInlineAttachments(ctx, wsID, boardID, candidate); err != nil {
+				writeErr(w, http.StatusInternalServerError, "Could not save the attachments.")
+				return
+			}
+			changed = true
+			stale = req.BaseRevision != existing.Revision
+			if stale {
+				previousUpdatedBy = existing.UpdatedBy
+			}
+		}
 	}
-	if !s.canUseAutomation(ctx, wsID, user.ID, []byte(existing.Data), incoming) {
+
+	if !s.canUseAutomation(ctx, wsID, user.ID, []byte(existing.Data), candidate) {
 		writeErr(w, http.StatusForbidden, "Advanced automation needs Pro or Team. Upgrade in Plan & billing to add this rule.")
 		return
 	}
-	now := s.now()
-	nowStr := store.FormatTime(now)
-	normalized, newMeta, mentions, err := normalizeBoardWrite([]byte(existing.Data), incoming, user.DisplayName, nowStr)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "The board data is not valid.")
-		return
-	}
-	revision, err := s.store.UpdateBoard(ctx, boardID, wsID, string(normalized), user.DisplayName, nowStr)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			writeErr(w, http.StatusNotFound, "Board not found.")
+
+	var normalized []byte
+	var newMeta boardMeta
+	var mentions []commentMention
+	revision := existing.Revision
+	responseUpdatedBy := existing.UpdatedBy
+	responseUpdatedAt := existing.UpdatedAt
+	if changed {
+		var normErr error
+		normalized, newMeta, mentions, normErr = normalizeBoardWrite([]byte(existing.Data), candidate, user.DisplayName, nowStr)
+		if normErr != nil {
+			writeErr(w, http.StatusBadRequest, "The board data is not valid.")
 			return
 		}
-		writeErr(w, http.StatusInternalServerError, "Could not save the board.")
-		return
+		revision, err = s.store.UpdateBoard(ctx, boardID, wsID, string(normalized), user.DisplayName, nowStr)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				writeErr(w, http.StatusNotFound, "Board not found.")
+				return
+			}
+			writeErr(w, http.StatusInternalServerError, "Could not save the board.")
+			return
+		}
+		responseUpdatedBy = user.DisplayName
+		responseUpdatedAt = nowStr
+		s.broadcastBoard(ctx, wsID, newMeta, Event{Type: "board", Data: map[string]any{
+			"board":     json.RawMessage(normalized),
+			"revision":  revision,
+			"updatedBy": user.DisplayName,
+			"userId":    user.ID,
+			"updatedAt": nowStr,
+		}}, nil)
+		if sharingChanged(oldMeta, newMeta) {
+			s.reloadWorkspace(wsID, "sharing-changed")
+		}
+		if len(mentions) > 0 {
+			s.notifyMentions(ctx, wsID, boardID, mentions, user, nowStr)
+		}
+	} else {
+		normalized = []byte(existing.Data)
+		newMeta = oldMeta
 	}
-	stale := req.BaseRevision != existing.Revision
+	if conflicts == nil {
+		conflicts = []boardConflict{}
+	}
 	response := map[string]any{
-		"board":     json.RawMessage(normalized),
-		"revision":  revision,
-		"updatedBy": user.DisplayName,
-		"updatedAt": nowStr,
-		"stale":     stale,
+		"board":       json.RawMessage(normalized),
+		"revision":    revision,
+		"updatedBy":   responseUpdatedBy,
+		"updatedAt":   responseUpdatedAt,
+		"stale":       stale,
+		"conflicts":   conflicts,
+		"baseChanged": req.BaseRevision != existing.Revision,
 	}
-	if stale {
-		response["previousUpdatedBy"] = existing.UpdatedBy
-	}
-	s.broadcastBoard(ctx, wsID, newMeta, Event{Type: "board", Data: map[string]any{
-		"board":     json.RawMessage(normalized),
-		"revision":  revision,
-		"updatedBy": user.DisplayName,
-		"userId":    user.ID,
-		"updatedAt": nowStr,
-	}}, nil)
-	if sharingChanged(oldMeta, newMeta) {
-		// Sharing changed: tell every client to reload its workspace so newly
-		// removed users drop the board and newly added users see it at once.
-		s.reloadWorkspace(wsID, "sharing-changed")
-	}
-	if len(mentions) > 0 {
-		s.notifyMentions(ctx, wsID, boardID, mentions, user, nowStr)
+	if previousUpdatedBy != "" {
+		response["previousUpdatedBy"] = previousUpdatedBy
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -764,6 +882,93 @@ func normalizeBoardWrite(prevRaw []byte, next map[string]any, authorName, nowStr
 			if id != "" && !prevActivity[id] {
 				entry["author"] = authorName
 				entry["createdAt"] = nowStr
+			}
+		}
+	}
+	// Stamp per-card and per-list versions when their content or position
+	// changed, so stale full-board writes can be diffed and conflicts caught.
+	prevCards := map[string]map[string]any{}
+	prevLists := map[string]map[string]any{}
+	prevListIndex := map[string]int{}
+	if prevListsRaw, ok := prev["lists"].([]any); ok {
+		for i, rawL := range prevListsRaw {
+			lm, ok := rawL.(map[string]any)
+			if !ok {
+				continue
+			}
+			listID, _ := lm["id"].(string)
+			if listID != "" {
+				prevLists[listID] = lm
+				prevListIndex[listID] = i
+			}
+			if cards, ok := lm["cards"].([]any); ok {
+				for _, rawC := range cards {
+					cm, ok := rawC.(map[string]any)
+					if !ok {
+						continue
+					}
+					if id, _ := cm["id"].(string); id != "" {
+						prevCards[id] = cm
+					}
+				}
+			}
+		}
+	}
+	if nextLists, ok := next["lists"].([]any); ok {
+		for li, rawL := range nextLists {
+			lm, ok := rawL.(map[string]any)
+			if !ok {
+				continue
+			}
+			listID, _ := lm["id"].(string)
+			var nextCardIDs []string
+			if cards, ok := lm["cards"].([]any); ok {
+				for _, rawC := range cards {
+					cm, ok := rawC.(map[string]any)
+					if !ok {
+						continue
+					}
+					cardID, _ := cm["id"].(string)
+					if cardID != "" {
+						nextCardIDs = append(nextCardIDs, cardID)
+					}
+					prevCard, existed := prevCards[cardID]
+					if !existed || !jsonEqual(cm, prevCard) || cardUpdatedAt(cm) == "" {
+						oldVersion := ""
+						if existed {
+							oldVersion = cardUpdatedAt(prevCard)
+						}
+						cm["updatedAt"] = nextBoardVersion(oldVersion, nowStr)
+					} else if cardUpdatedAt(cm) != cardUpdatedAt(prevCard) && cardUpdatedAt(prevCard) != "" {
+						cm["updatedAt"] = cardUpdatedAt(prevCard)
+					}
+				}
+			}
+			if listID == "" {
+				continue
+			}
+			prevList, existed := prevLists[listID]
+			var prevCardIDs []string
+			if existed {
+				if cards, ok := prevList["cards"].([]any); ok {
+					for _, rawC := range cards {
+						if cm, ok := rawC.(map[string]any); ok {
+							if id, _ := cm["id"].(string); id != "" {
+								prevCardIDs = append(prevCardIDs, id)
+							}
+						}
+					}
+				}
+			}
+			changed := !existed || !listShellEqual(lm, prevList) || !sameStringSlice(prevCardIDs, nextCardIDs) || prevListIndex[listID] != li
+			if changed || listUpdatedAt(lm) == "" {
+				oldVersion := ""
+				if existed {
+					oldVersion = listUpdatedAt(prevList)
+				}
+				lm["updatedAt"] = nextBoardVersion(oldVersion, nowStr)
+			} else if listUpdatedAt(lm) != listUpdatedAt(prevList) {
+				lm["updatedAt"] = listUpdatedAt(prevList)
 			}
 		}
 	}

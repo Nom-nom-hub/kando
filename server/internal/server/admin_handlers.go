@@ -659,7 +659,7 @@ func (s *Server) handleAdminRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var backup store.Backup
-	if !readJSONLimit(w, r, &backup, 128<<20) {
+	if !readJSONLimit(w, r, &backup, 256<<20) {
 		return
 	}
 	if err := store.ValidateBackup(&backup); err != nil {

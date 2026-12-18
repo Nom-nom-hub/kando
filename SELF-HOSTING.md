@@ -150,7 +150,8 @@ same-Wi-Fi and remote access (see the next sections).
   choice to save it. Invite links work in both modes.
 - **One-time invite links:** pick a role (Member, Admin, Observer or Guest) and choose **Create
   invite link**, then **Copy link**. Send the link to one person. It works once and expires after
-  7 days. You can copy or revoke pending links at any time. This server sends no email.
+  7 days. You can copy or revoke pending links at any time. Invites are not emailed; password
+  reset links can be sent when SMTP is configured (see [Password reset by email](#password-reset-by-email)).
 - **Free plan note:** shows how many of the 10 active users are in use, how to add a Team license
   key at the same flat $30 per month for unlimited active users, and that expiry never locks or
   deletes data.
@@ -160,7 +161,7 @@ same-Wi-Fi and remote access (see the next sections).
 Everything stays in one data folder:
 
 - `kando.db`: accounts, sessions, boards, invites, settings and license key.
-- `uploads/`: uploaded files.
+- `attachments/`: uploaded attachment files, stored as individual files next to the database. Boards store only the authenticated attachment URL (`/api/attachments/<id>`), not the file bytes. Older inline attachments are moved here automatically at startup or when a board is read or saved.
 - `backups/`: automatic daily backups, newest 7.
 
 Default data folder:
@@ -169,11 +170,17 @@ Default data folder:
 - Install script on Linux/macOS: `~/.local/share/kando/data`
 - Running a release binary by hand: `./kando-data` in the folder where you start it
 
-Set `DATA_DIR` or pass `--data-dir <folder>` to choose another folder:
+Set `KANDO_DATA_DIR`, `DATA_DIR`, or pass `--data-dir <folder>` to choose another folder.
+`KANDO_DATA_DIR` takes precedence over `DATA_DIR` when both are set:
 
 ```bash
+KANDO_DATA_DIR=/var/lib/kando ./kando serve --port 8080
+# or
 ./kando serve --port 8080 --data-dir /var/lib/kando
 ```
+
+Attachment files use the same folder (`KANDO_DATA_DIR/attachments/` or `<data-dir>/attachments/`).
+Keep this folder on persistent storage with enough room for attachments.
 
 ## Run Kando on your local network (LAN)
 
@@ -397,6 +404,35 @@ otherwise they use the address the Admin is using.
 - After setup, open `https://kando.example.com/api/health` and then sign in over HTTPS from a phone
   on mobile data. Check that live updates work.
 
+## Password reset by email
+
+Teammates reset a forgotten password from the sign-in screen with **Forgot password?**. They enter
+their email and receive a single-use link that expires after 60 minutes. The **Set new password**
+page sets the new password and signs out every other session; the person signs in again with the
+new password. The request answer is the same for existing and unknown emails, so the form never
+reveals whether an account exists. Reset requests are rate limited (5 requests per 15 minutes per
+email and per network address) and reset tokens are stored only as hashes.
+
+Email is sent through SMTP when these environment variables are set:
+
+```ini
+Environment=KANDO_SMTP_HOST=smtp.example.com
+Environment=KANDO_SMTP_PORT=587
+Environment=KANDO_SMTP_USER=mailer@example.com
+Environment=KANDO_SMTP_PASS=your-app-password
+Environment=KANDO_SMTP_FROM=Kando <kando@example.com>
+```
+
+Port `465` uses implicit TLS; other ports use STARTTLS when the SMTP server offers it. Set
+`KANDO_BASE_URL` (for example `https://kando.example.com`) so links in email use your public
+address; otherwise Kando uses the address of the request.
+
+**No SMTP?** Self-hosters without email still have a working reset path. Leave `KANDO_SMTP_HOST`
+unset. The server logs the reset link in the server console (the terminal or systemd journal where
+Kando runs) and the app shows a clear **Email sending is not set up** message pointing to that
+console link. Only the console shows the link, and only for an existing active account. Copy the
+link from the server window and open it in a browser.
+
 ## Backups and restore
 
 The server writes a full JSON backup every day at start and every 6 hours into
@@ -404,8 +440,9 @@ The server writes a full JSON backup every day at start and every 6 hours into
 already exists.
 
 - **In the app:** **Admin → Backups** → **Download backup**, **Run today's backup**, and
-  **Restore from a backup file**. A backup includes accounts and password hashes, so keep it
-  private.
+  **Restore from a backup file**. A backup includes accounts and password hashes plus every
+  attachment file (embedded as base64 in the backup JSON), so keep it private. Restoring a backup
+  writes the attachment files back into the attachments folder and keeps them readable.
 - **From the command line** (safest with the server stopped):
 
   ```bash
@@ -459,7 +496,7 @@ The updater never deletes or rewrites the data folder beyond what the new versio
 ### Permissions Kando needs
 
 - **Write access to its own folder:** the server process must be able to create `.kando-update-<version>` next to the `kando`/`kando.exe` binary, rename the binary to `kando.rollback`, and move the staged binary into place. If the install folder is read-only, the update fails safely with a plain message and Kando keeps running the old version.
-- **Write access to the data folder:** for the database, uploads, and the safety backup in `DATA_DIR/backups/`.
+- **Write access to the data folder:** for the database, attachments, and the safety backup in `DATA_DIR/backups/`.
 - **Start a child process and listen on the same port:** `kando serve` runs a small supervisor process that starts a worker, and after an update stops the worker and starts the new binary on the same port. Keep running `kando serve` under your service manager (for example systemd); the supervisor stays alive and brings Kando back on failure. If a reverse proxy sits in front, it keeps pointing at the same port.
 - **Windows:** install where the account running Kando can write (for example `%LOCALAPPDATA%\Kando`), and allow `kando.exe` in antivirus if it blocks replacing a running executable. Run the server from a normal console or a service account with write access to the install folder, not from a read-only Program Files folder.
 
@@ -477,8 +514,8 @@ You can still update by hand or use the install script; the in-app updater is op
    - By hand: replace `kando` / `kando.exe` with the new file from the release archive. Leave the
      data folder where it is.
    - On a server: copy the new binary to `/opt/kando/kando` and run `sudo systemctl start kando`.
-4. Start the server and check `kando version` and the web app. Your accounts, boards, uploads and
-   backups stay in the data folder. The database updates itself at start when a newer release
+4. Start the server and check `kando version` and the web app. Your accounts, boards, attachments
+   and backups stay in the data folder. The database updates itself at start when a newer release
    needs it.
 
 Releases are built by the `.github/workflows/release.yml` workflow when a version tag such as
@@ -565,7 +602,13 @@ KANDO_OWNER_PRO=1 ./kando serve --port 8080 --data-dir ./kando-data
 | --- | --- | --- |
 | `PORT` | `8080` | Port for the app, API and live updates |
 | `KANDO_BIND` | unset (all network interfaces) | Address to listen on. Set `127.0.0.1` to allow only this computer; set `0.0.0.0` to allow local network devices. Override with `--bind` |
-| `DATA_DIR` | `./kando-data` | Folder for the database, uploads and backups |
+| `KANDO_DATA_DIR` | unset | Data folder for the database, attachments and backups. Takes precedence over `DATA_DIR`; `--data-dir` takes precedence over both |
+| `DATA_DIR` | `./kando-data` | Data folder used when `KANDO_DATA_DIR` and `--data-dir` are not set |
+| `KANDO_SMTP_HOST` | unset | SMTP server host for password reset email. Leave unset to log reset links to the server console instead |
+| `KANDO_SMTP_PORT` | `587` | SMTP port (`465` uses implicit TLS; other ports use STARTTLS when the server offers it) |
+| `KANDO_SMTP_USER` | unset | SMTP sign-in user |
+| `KANDO_SMTP_PASS` | unset | SMTP password |
+| `KANDO_SMTP_FROM` | `no-reply@kando.local` | From address on Kando email |
 | `KANDO_BASE_URL` | unset | Public address used in links, for example `https://kando.example.com` |
 | `KANDO_SECURE_COOKIES` | unset | Set to `1` to force Secure cookies behind a TLS proxy |
 | `KANDO_UPDATE_FEED` | `https://nom-nom-hub.github.io/kando-landing/updates.json` | Public JSON update feed used by Admin → Updates; plain GET only |
@@ -586,9 +629,12 @@ KANDO_OWNER_PRO=1 ./kando serve --port 8080 --data-dir ./kando-data
   domain with HTTPS steps. Check the Tailscale status or the `KANDO_BASE_URL` value shown there.
 - **The phone does not offer "Install app".** Browsers need an HTTPS address for app install.
   On the local network use a Tailscale HTTPS address or your own HTTPS domain.
-- **I forgot the Admin password.** This release has no email password reset on a self-hosted
-  server. Restore a backup where you know the password, or ask another Admin to create a new
-  Admin account in **Admin → Members**. Keep a backup of the admin account.
+- **I forgot the Admin password.** On the sign-in screen choose **Forgot password?** and enter
+  your email. With SMTP configured you get a single-use link by email that expires in 60 minutes.
+  Without SMTP, the link is printed in the server console and the screen says email sending is
+  not set up: copy the link from the server window and open it. You can also restore a backup
+  where you know the password, or ask another Admin to create a new Admin account in
+  **Admin → Members**. Keep a backup of the admin account.
 - **The browser says the connection is not private.** The automatic certificates from Caddy need a
   real domain name that points at your server and ports 80/443 open. A bare IP address over HTTPS
   needs your own certificate.

@@ -1183,7 +1183,7 @@ async function openBoard(page, boardId = 'board-product-launch') {
     await settle(adaPage, 450);
     await shot(adaPage, 'updates-banner-1440.png');
     await updateBanner.getByRole('button', { name: "What's new" }).click();
-    const whatsNewDialog = adaPage.getByRole('dialog', { name: "What's new in Kando 1.2.0" });
+    const whatsNewDialog = adaPage.getByRole('dialog', { name: "What's new in Kando 9.9.9" });
     await whatsNewDialog.waitFor({ state: 'visible' });
     await settle(adaPage, 450);
     await shot(adaPage, 'updates-whats-new-1440.png');

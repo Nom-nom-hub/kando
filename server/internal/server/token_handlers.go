@@ -14,9 +14,11 @@ import (
 )
 
 const (
-	apiTokenPrefix       = "kando_pat_"
-	defaultMCPRateLimit  = 120
-	defaultMCPRateWindow = time.Minute
+	apiTokenPrefix                 = "kando_pat_"
+	defaultMCPRateLimit            = 120
+	defaultMCPRateWindow           = time.Minute
+	defaultPasswordResetRateLimit  = 5
+	defaultPasswordResetRateWindow = 15 * time.Minute
 )
 
 type apiTokenView struct {

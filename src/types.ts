@@ -395,6 +395,8 @@ export interface BoardList {
   cards: Card[];
   archived: boolean;
   archivedAt: string | null;
+  /** Server-assigned version for per-list conflict detection. */
+  updatedAt?: string;
 }
 
 export interface Board {

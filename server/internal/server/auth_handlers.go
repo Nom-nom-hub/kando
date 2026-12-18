@@ -3,7 +3,11 @@ package server
 import (
 	"context"
 	"errors"
+	"math"
+	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -274,10 +278,202 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": s.viewUser(user)})
 }
 
-// handlePasswordResetHook is the hook for a later password-reset-by-email
-// flow. Tokens and the email template exist; the flow is not switched on.
-func (s *Server) handlePasswordResetHook(w http.ResponseWriter, r *http.Request) {
-	writeErr(w, http.StatusNotImplemented, "Password reset by email is not switched on yet. Ask a workspace Admin to help.")
+// passwordResetTTL is how long a password reset link works.
+const passwordResetTTL = 60 * time.Minute
+
+const (
+	passwordResetGenericMessage  = "If an account exists for that email, we sent a password reset link that works once and expires in 60 minutes."
+	passwordResetDisabledMessage = "Email sending is not set up on this server. If this account exists, its password reset link was written to the server console."
+)
+
+func (s *Server) passwordResetEmailEnabled() bool {
+	return s.mailer != nil && s.mailer.Name() != "console"
+}
+
+func (s *Server) allowPasswordReset(key string) (bool, time.Duration) {
+	now := s.now()
+	limit := s.passwordResetLimit
+	if limit <= 0 {
+		limit = defaultPasswordResetRateLimit
+	}
+	window := s.passwordResetWindow
+	if window <= 0 {
+		window = defaultPasswordResetRateWindow
+	}
+	s.passwordResetMu.Lock()
+	defer s.passwordResetMu.Unlock()
+	if s.passwordResetLimits == nil {
+		s.passwordResetLimits = map[string]mcpRateLimitState{}
+	}
+	state := s.passwordResetLimits[key]
+	if state.WindowStart.IsZero() || now.Before(state.WindowStart) || now.Sub(state.WindowStart) >= window {
+		state = mcpRateLimitState{WindowStart: now}
+	}
+	if state.Count >= limit {
+		retry := window - now.Sub(state.WindowStart)
+		if retry < 0 {
+			retry = 0
+		}
+		s.passwordResetLimits[key] = state
+		return false, retry
+	}
+	state.Count++
+	s.passwordResetLimits[key] = state
+	return true, 0
+}
+
+func clientIP(r *http.Request) string {
+	addr := strings.TrimSpace(r.RemoteAddr)
+	if host, _, err := net.SplitHostPort(addr); err == nil && host != "" {
+		return host
+	}
+	if addr != "" {
+		return addr
+	}
+	return "unknown"
+}
+
+func (s *Server) absoluteLink(r *http.Request, path string) string {
+	if s.baseURL != "" {
+		return s.emailLink(path)
+	}
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	host := strings.TrimSpace(r.Host)
+	if host == "" {
+		return path
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return scheme + "://" + host + path
+}
+
+func (s *Server) issuePasswordReset(r *http.Request, user *store.User) {
+	ctx := r.Context()
+	token, err := auth.NewToken()
+	if err != nil {
+		return
+	}
+	now := s.now()
+	nowStr := store.FormatTime(now)
+	if err := s.store.InvalidatePasswordResets(ctx, user.ID, nowStr); err != nil {
+		return
+	}
+	if err := s.store.CreatePasswordReset(ctx, &store.PasswordReset{
+		TokenHash: auth.HashToken(token),
+		UserID:    user.ID,
+		CreatedAt: nowStr,
+		ExpiresAt: store.FormatTime(now.Add(passwordResetTTL)),
+	}); err != nil {
+		return
+	}
+	wsID := ""
+	if m, err := s.membershipFor(ctx, user); err == nil {
+		wsID = m.WorkspaceID
+	}
+	link := s.absoluteLink(r, "/reset-password?token="+url.QueryEscape(token))
+	s.sendEmail(ctx, wsID, user.Email, "password_reset", map[string]string{
+		"Name": user.DisplayName,
+		"Link": link,
+	})
+}
+
+type passwordResetRequest struct {
+	Email string `json:"email"`
+}
+
+// handlePasswordResetRequest starts the password reset flow. It never reveals
+// whether an email exists. Without SMTP configured it logs the link to the
+// server console and returns 501 so the UI can explain the disabled email path.
+func (s *Server) handlePasswordResetRequest(w http.ResponseWriter, r *http.Request) {
+	var req passwordResetRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	ctx := r.Context()
+	email := auth.NormalizeEmail(req.Email)
+	if !auth.ValidEmail(email) {
+		writeErr(w, http.StatusBadRequest, "Enter a valid email address.")
+		return
+	}
+	if ok, retry := s.allowPasswordReset("ip:" + clientIP(r)); !ok {
+		seconds := int(math.Ceil(retry.Seconds()))
+		if seconds < 1 {
+			seconds = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		writeErr(w, http.StatusTooManyRequests, "Too many password reset requests. Try again in a few minutes.")
+		return
+	}
+	if ok, retry := s.allowPasswordReset("email:" + email); !ok {
+		seconds := int(math.Ceil(retry.Seconds()))
+		if seconds < 1 {
+			seconds = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		writeErr(w, http.StatusTooManyRequests, "Too many password reset requests. Try again in a few minutes.")
+		return
+	}
+	enabled := s.passwordResetEmailEnabled()
+	if user, err := s.store.GetUserByEmail(ctx, email); err == nil && user != nil && !user.Disabled {
+		s.issuePasswordReset(r, user)
+	}
+	if !enabled {
+		writeErr(w, http.StatusNotImplemented, passwordResetDisabledMessage)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": passwordResetGenericMessage})
+}
+
+type passwordResetConfirmRequest struct {
+	Token    string `json:"token"`
+	Password string `json:"password"`
+}
+
+// handlePasswordResetConfirm consumes a single-use token, sets the new
+// password and revokes every existing session for the account.
+func (s *Server) handlePasswordResetConfirm(w http.ResponseWriter, r *http.Request) {
+	var req passwordResetConfirmRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	token := strings.TrimSpace(req.Token)
+	if token == "" {
+		writeErr(w, http.StatusBadRequest, "This password reset link is missing its token. Request a new one.")
+		return
+	}
+	if err := auth.ValidatePassword(req.Password); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	newHash, err := auth.HashPassword(req.Password)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not update the password.")
+		return
+	}
+	nowStr := store.FormatTime(s.now())
+	_, err = s.store.UsePasswordReset(r.Context(), auth.HashToken(token), newHash, nowStr)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeErr(w, http.StatusBadRequest, "This password reset link is not valid. Request a new one.")
+		return
+	case errors.Is(err, store.ErrPasswordResetUsed):
+		writeErr(w, http.StatusGone, "This password reset link was already used. Request a new one.")
+		return
+	case errors.Is(err, store.ErrPasswordResetExpired):
+		writeErr(w, http.StatusGone, "This password reset link has expired. Request a new one.")
+		return
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, "Could not update the password.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"message": "Your password was updated. Sign in with your new password.",
+	})
 }
 
 // ---------- invites (public) ----------

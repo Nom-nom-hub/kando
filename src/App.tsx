@@ -160,6 +160,7 @@ import { OwnerConsole } from './components/OwnerConsole';
 import { PricingPage } from './components/PricingPage';
 import { TestCheckoutPage } from './components/TestCheckoutPage';
 import { VerifyPage } from './components/VerifyPage';
+import { ResetPasswordPage } from './components/ResetPasswordPage';
 
 type Route =
   | { name: 'home' }
@@ -1366,6 +1367,7 @@ export default function App() {
   if (teamServed && pathPage === 'billing') return <BillingPage />;
   if (teamServed && pathPage === 'owner') return <OwnerConsole />;
   if (teamServed && pathPage === 'verify') return <VerifyPage />;
+  if (teamServed && pathPage === 'reset') return <ResetPasswordPage />;
   if (teamServed && pathPage === 'checkout') return <TestCheckoutPage />;
 
   if (teamServed && !setupChecked) {

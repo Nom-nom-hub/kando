@@ -2563,7 +2563,7 @@ export function addAttachment(
   state: KandoState,
   boardId: string,
   cardId: string,
-  input: { name: string; mime: string; size: number; dataUrl: string },
+  input: { id?: string; name: string; mime: string; size: number; dataUrl: string },
   author: string = 'You',
   now: Date = new Date(),
 ): KandoState {
@@ -2572,7 +2572,7 @@ export function addAttachment(
   if (input.size > MAX_FILE_BYTES || input.size <= 0) return state;
   return mutateCard(state, boardId, cardId, (card) => {
     const attachment: Attachment = {
-      id: makeId('attachment'),
+      id: input.id || makeId('attachment'),
       name,
       mime: input.mime || 'application/octet-stream',
       size: input.size,

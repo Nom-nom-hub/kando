@@ -65,6 +65,8 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
   const [password, setPassword] = useState('');
   const [workspaceName, setWorkspaceName] = useState('');
   const [waitlistedMessage, setWaitlistedMessage] = useState<string | null>(null);
+  const [forgot, setForgot] = useState(false);
+  const [forgotNotice, setForgotNotice] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const firstFieldRef = useRef<HTMLInputElement>(null);
@@ -113,12 +115,21 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
 
   useEffect(() => {
     if (!loading) firstFieldRef.current?.focus({ preventScroll: true });
-  }, [loading, mode]);
+  }, [loading, mode, forgot]);
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
+    setForgot(false);
+    setForgotNotice(null);
     setSubmitError(null);
     setWaitlistedMessage(null);
+    setPassword('');
+  };
+
+  const startForgot = () => {
+    setForgot(true);
+    setForgotNotice(null);
+    setSubmitError(null);
     setPassword('');
   };
 
@@ -128,6 +139,14 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
     setSubmitError(null);
     setSubmitting(true);
     try {
+      if (forgot) {
+        const res = await teamApi.requestPasswordReset(email.trim());
+        setForgotNotice(
+          res.message ||
+            'If an account exists for that email, we sent a password reset link that works once and expires in 60 minutes.',
+        );
+        return;
+      }
       if (mode === 'signin') {
         await teamApi.login({ email: email.trim(), password });
       } else if (mode === 'signup') {
@@ -215,8 +234,9 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
   const waitlistMode = hostedMode && signupMode === 'waitlist';
   const effectiveMode: AuthMode = mode === 'invite' && !inviteToken ? 'signin' : mode;
 
-  const heading =
-    effectiveMode === 'signin'
+  const heading = forgot
+    ? 'Reset your password'
+    : effectiveMode === 'signin'
       ? `Sign in to ${serverName}`
       : effectiveMode === 'signup'
         ? needsSetup
@@ -227,8 +247,9 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
               : 'Create your workspace'
             : `Create your ${serverName} account`
         : `Join ${hostedMode ? invite?.workspaceName || 'the workspace' : serverName}`;
-  const subtitle =
-    effectiveMode === 'signin'
+  const subtitle = forgot
+    ? 'Enter the email for your account and we will send a single-use link that expires in 60 minutes.'
+    : effectiveMode === 'signin'
       ? hostedMode
         ? 'Use the account you signed up with, or the one your workspace Admin created for you.'
         : 'Use the account your Admin created for you, or the one you signed up with.'
@@ -243,26 +264,31 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
         : 'Create your account to join the workspace. This invite link works once.';
 
   const submitLabel = submitting
-    ? effectiveMode === 'signin'
-      ? 'Signing in…'
-      : effectiveMode === 'signup'
-        ? waitlistMode
-          ? 'Joining…'
-          : 'Creating workspace…'
-        : 'Joining…'
-    : effectiveMode === 'signin'
-      ? 'Sign in'
-      : effectiveMode === 'signup'
-        ? waitlistMode
-          ? 'Join waiting list'
-          : hostedMode
-            ? 'Create workspace'
-            : 'Create account'
-        : 'Join workspace';
+    ? forgot
+      ? 'Sending…'
+      : effectiveMode === 'signin'
+        ? 'Signing in…'
+        : effectiveMode === 'signup'
+          ? waitlistMode
+            ? 'Joining…'
+            : 'Creating workspace…'
+          : 'Joining…'
+    : forgot
+      ? 'Send reset link'
+      : effectiveMode === 'signin'
+        ? 'Sign in'
+        : effectiveMode === 'signup'
+          ? waitlistMode
+            ? 'Join waiting list'
+            : hostedMode
+              ? 'Create workspace'
+              : 'Create account'
+          : 'Join workspace';
 
   const emailLocked = effectiveMode === 'invite' && Boolean(invite?.email);
   const passwordAutoComplete =
     effectiveMode === 'signin' ? 'current-password' : 'new-password';
+  const showForm = !forgot || !forgotNotice;
 
   return (
     <div className="grid min-h-dvh bg-canvas lg:grid-cols-[1.04fr_0.96fr]">
@@ -411,6 +437,28 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
                   </div>
                 ) : null}
 
+                {!showForm ? (
+                  <div data-testid="forgot-password-notice" role="status">
+                    <span className="grid h-11 w-11 place-items-center rounded-full bg-fern-soft text-fern">
+                      <ShieldCheck size={20} aria-hidden="true" />
+                    </span>
+                    <h3 className="mt-3 font-display text-[24px] font-semibold leading-tight tracking-[-0.02em] text-ink">
+                      Check your instructions
+                    </h3>
+                    <p className="mt-2 text-[13.5px] leading-relaxed text-ink-soft">{forgotNotice}</p>
+                    <p className="mt-2 text-[12.5px] leading-relaxed text-muted">
+                      The link works once and expires in 60 minutes. Check the server console if this
+                      server does not send email.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => switchMode('signin')}
+                      className="mt-5 inline-flex h-11 items-center justify-center rounded-full bg-ink px-5 text-sm font-bold text-paper transition hover:bg-[#2b352f]"
+                    >
+                      Back to sign in
+                    </button>
+                  </div>
+                ) : (
                 <form onSubmit={handleSubmit} className="space-y-4" noValidate={false}>
                   {effectiveMode === 'signup' && hostedMode ? (
                     <label className="block">
@@ -468,22 +516,35 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
                     />
                   </label>
 
-                  <label className="block">
-                    <span className="text-[12px] font-bold text-ink-soft">Password</span>
-                    <input
-                      id="auth-password"
-                      name="password"
-                      type="password"
-                      value={password}
-                      onChange={(event) => setPassword(event.target.value)}
-                      required
-                      minLength={effectiveMode === 'signin' ? undefined : 8}
-                      maxLength={200}
-                      autoComplete={passwordAutoComplete}
-                      placeholder={effectiveMode === 'signin' ? 'Your password' : 'At least 8 characters'}
-                      className={FIELD_CLASS}
-                    />
-                  </label>
+                  {!forgot ? (
+                    <div className="block">
+                      <div className="flex items-center justify-between gap-2 text-[12px] font-bold text-ink-soft">
+                        <label htmlFor="auth-password">Password</label>
+                        {effectiveMode === 'signin' ? (
+                          <button
+                            type="button"
+                            onClick={startForgot}
+                            className="font-bold text-ink underline decoration-ember/60 decoration-2 underline-offset-4 transition hover:text-ember-strong"
+                          >
+                            Forgot password?
+                          </button>
+                        ) : null}
+                      </div>
+                      <input
+                        id="auth-password"
+                        name="password"
+                        type="password"
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        required
+                        minLength={effectiveMode === 'signin' ? undefined : 8}
+                        maxLength={200}
+                        autoComplete={passwordAutoComplete}
+                        placeholder={effectiveMode === 'signin' ? 'Your password' : 'At least 8 characters'}
+                        className={FIELD_CLASS}
+                      />
+                    </div>
+                  ) : null}
 
                   {submitError ? (
                     <p
@@ -504,12 +565,24 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
                     {!submitting ? <ArrowRight size={16} aria-hidden="true" /> : null}
                   </button>
                 </form>
+                )}
               </>
             )}
           </div>
 
           <div className="mt-5 space-y-2 text-center text-[13px] font-semibold text-ink-soft">
-            {effectiveMode === 'signin' ? (
+            {forgot ? (
+              <p>
+                Remember your password?{' '}
+                <button
+                  type="button"
+                  onClick={() => switchMode('signin')}
+                  className="font-bold text-ink underline decoration-ember/60 decoration-2 underline-offset-4 transition hover:text-ember-strong"
+                >
+                  Sign in
+                </button>
+              </p>
+            ) : effectiveMode === 'signin' ? (
               signupOpen ? (
                 <p>
                   {hostedMode ? (waitlistMode ? 'Want to try Kando?' : 'New to Kando?') : 'New to this server?'}{' '}
@@ -571,8 +644,8 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
           ) : null}
           <p className="mt-8 text-center text-[11.5px] leading-relaxed text-muted">
             {hostedMode
-              ? 'We send a verification email after sign-up. Trouble signing in? Ask a workspace Admin to help.'
-              : 'No email is sent by this server. Trouble signing in? Ask a workspace Admin to help.'}
+              ? 'We send a verification email after sign-up. Trouble signing in? Use “Forgot password?” or ask a workspace Admin to help.'
+              : 'Password reset email works when SMTP is configured. Trouble signing in? Use “Forgot password?” or ask a workspace Admin to help.'}
           </p>
         </div>
       </main>

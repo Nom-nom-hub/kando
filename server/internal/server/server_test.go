@@ -726,33 +726,35 @@ func TestSyncLastWriteWinsAndServerAuthor(t *testing.T) {
 	bob.must("POST", "/api/notifications/"+n.ID+"/read", nil, http.StatusNotFound)
 	adminClient.must("POST", "/api/notifications/does-not-exist/read", nil, http.StatusNotFound)
 
-	// Alice edits the same board from baseRevision 1 (stale: Bob already saved rev 2).
-	// Last write wins: Alice's board becomes rev 3 and the response says it was stale.
+	// Alice edits the same card from baseRevision 1 (stale: Bob already saved rev 2).
+	// Per-card sync rejects only the conflicting card and reloads the latest one.
 	aliceNext := addComment(t, board, "comment-2", "Alice Admin", "Alice here")
 	aliceUpd := decode[map[string]any](t, adminClient.must("PUT", "/api/boards/board-1", map[string]any{"board": aliceNext, "baseRevision": 1}, http.StatusOK))
-	if aliceUpd["revision"].(float64) != 3 || aliceUpd["stale"] != true || aliceUpd["previousUpdatedBy"] != "Bob Member" {
+	if aliceUpd["revision"].(float64) != 2 || aliceUpd["stale"] != true || aliceUpd["previousUpdatedBy"] != "Bob Member" {
 		t.Fatalf("stale write response: %+v", aliceUpd)
 	}
-	// Bob's next sync gets revision 3 with Alice's last write.
+	conflicts, _ := aliceUpd["conflicts"].([]any)
+	if len(conflicts) != 1 || conflicts[0].(map[string]any)["kind"] != "card" || conflicts[0].(map[string]any)["id"] != "card-1" {
+		t.Fatalf("stale write conflicts: %+v", aliceUpd["conflicts"])
+	}
+	// Bob's next sync still has revision 2 with his comment preserved.
 	bobSync = bob.sync()
-	if bobSync.Revisions["board-1"] != 3 {
-		t.Errorf("bob revision after alice write: %d", bobSync.Revisions["board-1"])
+	if bobSync.Revisions["board-1"] != 2 {
+		t.Errorf("bob revision after alice conflict: %d", bobSync.Revisions["board-1"])
 	}
-	// Stale write overwrote Bob's rev 2 (last write wins) -> only Alice's comment remains.
 	bobBoard := boardFromRaw(t, bobSync.State.Boards[0])
-	if comments := firstCard(t, bobBoard)["comments"].([]any); len(comments) != 1 || comments[0].(map[string]any)["id"] != "comment-2" {
-		t.Errorf("last-write-wins board content: %v", comments)
+	if comments := firstCard(t, bobBoard)["comments"].([]any); len(comments) != 1 || comments[0].(map[string]any)["id"] != "comment-1" {
+		t.Errorf("conflict changed server board: %v", comments)
 	}
-	// Editing an existing comment keeps its original author and time.
-	editNext := cloneMap(t, bobBoard)
-	card = firstCard(t, editNext)
-	comments := card["comments"].([]any)
-	comments[0].(map[string]any)["text"] = "Alice edited"
-	adminClient.must("PUT", "/api/boards/board-1", map[string]any{"board": editNext, "baseRevision": 3}, http.StatusOK)
+	// Editing the latest version of the card succeeds: existing comments keep
+	// their author and time.
+	editNext := addComment(t, bobBoard, "comment-2", "Alice Admin", "Alice here")
+	updatedEdit := decode[map[string]any](t, adminClient.must("PUT", "/api/boards/board-1", map[string]any{"board": editNext, "baseRevision": 2}, http.StatusOK))
 	after := bob.sync()
-	edited := firstCard(t, boardFromRaw(t, after.State.Boards[0]))["comments"].([]any)[0].(map[string]any)
-	if edited["author"] != "Alice Admin" || edited["createdAt"] != nowStr || edited["text"] != "Alice edited" {
-		t.Errorf("edited comment changed identity: %+v", edited)
+	editedBoard := boardFromRaw(t, after.State.Boards[0])
+	comments := firstCard(t, editedBoard)["comments"].([]any)
+	if len(comments) != 2 || comments[0].(map[string]any)["author"] != "Bob Member" || comments[1].(map[string]any)["id"] != "comment-2" {
+		t.Errorf("merged comments: %+v (revision %v)", comments, updatedEdit["revision"])
 	}
 }
 
@@ -822,9 +824,18 @@ func TestSyncPreservesBoardMediaFields(t *testing.T) {
 		t.Fatalf("attachments not preserved: %+v", savedCard["attachments"])
 	}
 	attachment := attachments[0].(map[string]any)
-	if attachment["name"] != "launch-clip.webm" || attachment["mime"] != "video/webm" || attachment["dataUrl"] != "data:video/webm;base64,AAAA" {
-		t.Errorf("video attachment not preserved: %+v", attachment)
+	if attachment["name"] != "launch-clip.webm" || attachment["mime"] != "video/webm" || attachment["dataUrl"] != "/api/attachments/att-1" {
+		t.Errorf("video attachment not migrated to disk: %+v", attachment)
 	}
+	onDisk, err := os.ReadFile(filepath.Join(env.dir, "attachments", "att-1"))
+	if err != nil || len(onDisk) != 3 || onDisk[0] != 0 || onDisk[1] != 0 || onDisk[2] != 0 {
+		t.Errorf("migrated attachment file: %v %v", onDisk, err)
+	}
+	if body := adminClient.must("GET", "/api/attachments/att-1", nil, http.StatusOK); len(body) != 3 {
+		t.Errorf("served attachment body length = %d, want 3", len(body))
+	}
+	anon := env.client()
+	anon.must("GET", "/api/attachments/att-1", nil, http.StatusUnauthorized)
 }
 
 func TestMentionRules(t *testing.T) {

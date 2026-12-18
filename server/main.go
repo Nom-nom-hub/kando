@@ -66,7 +66,8 @@ Usage:
 Environment (self-hosted default):
   PORT          Port to listen on (default 8080)
   KANDO_BIND    Address to listen on (default all network interfaces; use 127.0.0.1 for this computer only)
-  DATA_DIR      Data folder for kando.db and backups (default ./kando-data)
+  DATA_DIR      Data folder for kando.db, backups and attachments (default ./kando-data)
+  KANDO_DATA_DIR  Same as DATA_DIR but takes precedence when both are set
   KANDO_WEB_DIR Optional folder with a built web app to serve instead of the embedded one
   KANDO_SECURE_COOKIES Set to 1 to force Secure cookies when TLS ends at a proxy that does not set X-Forwarded-Proto
   KANDO_UPDATE_FEED    Update feed URL (default https://nom-nom-hub.github.io/kando-landing/updates.json)
@@ -381,7 +382,7 @@ func runWorker(args []string) int {
 	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 	port := flags.String("port", envOr("PORT", "8080"), "port to listen on")
 	bind := flags.String("bind", "", "address to listen on (default all network interfaces; use 127.0.0.1 for this computer only)")
-	dataDir := flags.String("data-dir", envOr("DATA_DIR", "./kando-data"), "data folder")
+	dataDir := flags.String("data-dir", envOr("KANDO_DATA_DIR", envOr("DATA_DIR", "./kando-data")), "data folder")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -523,7 +524,7 @@ func runWorker(args []string) int {
 
 func runBackup(args []string) int {
 	flags := flag.NewFlagSet("backup", flag.ContinueOnError)
-	dataDir := flags.String("data-dir", envOr("DATA_DIR", "./kando-data"), "data folder")
+	dataDir := flags.String("data-dir", envOr("KANDO_DATA_DIR", envOr("DATA_DIR", "./kando-data")), "data folder")
 	label := flags.String("label", "", "optional label for a fresh safety backup")
 	if err := flags.Parse(args); err != nil {
 		return 2
@@ -570,7 +571,7 @@ func runBackup(args []string) int {
 // the swap. Running it again later is safe.
 func runMigrate(args []string) int {
 	flags := flag.NewFlagSet("migrate", flag.ContinueOnError)
-	dataDir := flags.String("data-dir", envOr("DATA_DIR", "./kando-data"), "data folder")
+	dataDir := flags.String("data-dir", envOr("KANDO_DATA_DIR", envOr("DATA_DIR", "./kando-data")), "data folder")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -586,7 +587,7 @@ func runMigrate(args []string) int {
 
 func runRestore(args []string) int {
 	flags := flag.NewFlagSet("restore", flag.ContinueOnError)
-	dataDir := flags.String("data-dir", envOr("DATA_DIR", "./kando-data"), "data folder")
+	dataDir := flags.String("data-dir", envOr("KANDO_DATA_DIR", envOr("DATA_DIR", "./kando-data")), "data folder")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}

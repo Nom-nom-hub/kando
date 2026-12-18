@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "releases": [
     {
-      "version": "1.2.0",
+      "version": "9.9.9",
       "date": "2026-12-17",
       "title": "In-app updates for your team server",
       "summary": "Kando can now tell Admins about new versions and install them safely from inside the app.",

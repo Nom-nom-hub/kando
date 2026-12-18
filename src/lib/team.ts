@@ -1,6 +1,14 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { Board, KandoState, Workspace, WorkspaceRole } from '../types';
 import { migrateState } from './migration';
+import {
+  applyLocalChanges,
+  boardKey,
+  computeBoardChanges,
+  hasBoardChanges,
+  type BoardChanges,
+  type BoardSyncConflict,
+} from './boardSync';
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                       */
@@ -134,6 +142,17 @@ export interface TeamBoardUpdateResponse {
   updatedAt: string;
   stale: boolean;
   previousUpdatedBy?: string;
+  conflicts?: BoardSyncConflict[];
+  baseChanged?: boolean;
+}
+
+export interface TeamUploadedAttachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  dataUrl: string;
+  createdAt: string;
 }
 
 export interface TeamApiToken {
@@ -530,6 +549,16 @@ export const teamApi = {
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   changePassword: (body: { currentPassword: string; newPassword: string }) =>
     request<{ ok: boolean }>('/api/auth/password', { method: 'POST', body }),
+  requestPasswordReset: (email: string) =>
+    request<{ ok: boolean; message?: string }>('/api/auth/password-reset', {
+      method: 'POST',
+      body: { email },
+    }),
+  confirmPasswordReset: (token: string, password: string) =>
+    request<{ ok: boolean; message?: string }>('/api/auth/password-reset/confirm', {
+      method: 'POST',
+      body: { token, password },
+    }),
   updateProfile: (displayName: string) =>
     request<{ user: TeamUser }>('/api/auth/me', { method: 'PATCH', body: { displayName } }),
   getInvite: (token: string) => request<TeamInviteInfo>(`/api/invites/${enc(token)}`),
@@ -544,11 +573,47 @@ export const teamApi = {
       method: 'POST',
       body: { board },
     }),
-  updateBoard: (boardId: string, board: Board, baseRevision: number) =>
+  updateBoard: (
+    boardId: string,
+    payload: { changes?: BoardChanges; board?: Board; baseRevision: number },
+  ) =>
     request<TeamBoardUpdateResponse>(`/api/boards/${enc(boardId)}`, {
       method: 'PUT',
-      body: { board, baseRevision },
+      body: payload,
     }),
+  uploadAttachment: async (
+    boardId: string,
+    cardId: string,
+    file: File,
+  ): Promise<TeamUploadedAttachment> => {
+    const form = new FormData();
+    form.append('cardId', cardId);
+    form.append('file', file, file.name || 'attachment');
+    const response = await fetch(`/api/boards/${enc(boardId)}/attachments`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: form,
+    });
+    const text = await response.text();
+    let data: unknown = null;
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = null;
+      }
+    }
+    if (!response.ok) {
+      let message = `Could not upload the file (${response.status}).`;
+      if (data && typeof data === 'object' && 'error' in data) {
+        const candidate = (data as { error?: unknown }).error;
+        if (typeof candidate === 'string' && candidate.trim()) message = candidate;
+      }
+      throw new TeamApiError(message, response.status);
+    }
+    return (data as { attachment: TeamUploadedAttachment }).attachment;
+  },
   deleteBoard: (boardId: string) =>
     request<{ ok: boolean }>(`/api/boards/${enc(boardId)}`, { method: 'DELETE' }),
   updateWorkspace: (workspace: Workspace) =>
@@ -713,7 +778,7 @@ export function isTeamServed(): boolean {
 }
 
 /** Full-page paths served by the Go server (not hash routes). */
-export type PathPage = 'pricing' | 'billing' | 'owner' | 'verify' | 'checkout';
+export type PathPage = 'pricing' | 'billing' | 'owner' | 'verify' | 'checkout' | 'reset';
 
 export function pathPageFromLocation(): PathPage | null {
   if (typeof window === 'undefined') return null;
@@ -723,6 +788,7 @@ export function pathPageFromLocation(): PathPage | null {
   if (path === '/billing/test-checkout') return 'checkout';
   if (path === '/owner') return 'owner';
   if (path === '/verify') return 'verify';
+  if (path === '/reset-password') return 'reset';
   return null;
 }
 
@@ -868,7 +934,7 @@ export async function clearTeamCache(): Promise<void> {
 /* -------------------------------------------------------------------------- */
 
 function boardKeyOf(board: Board): string {
-  return JSON.stringify(board);
+  return boardKey(board);
 }
 
 function workspaceKeyOf(workspace: Workspace | undefined): string {
@@ -955,8 +1021,9 @@ const PRESENCE_INTERVAL_MS = 20000;
 
 /**
  * Keeps the app state in sync with the server. Local edits are pushed as a
- * board diff (last write wins, with a toast when a save replaced a newer
- * version). Server-sent events apply remote changes right away; a short poll
+ * per-card/per-list diff with the version each change was based on, so edits
+ * to different cards merge and only a conflicting card/list is rejected and
+ * reloaded. Server-sent events apply remote changes right away; a short poll
  * catches up when events are unavailable. Everything is cached in IndexedDB so
  * short disconnects keep working and sync back on reconnect.
  */
@@ -987,6 +1054,7 @@ export class TeamSession {
   private refreshTimer: number | null = null;
   private sse: EventSource | null = null;
   private viewingBoardId: string | null = null;
+  private refreshAfterPush = false;
   private lastEmitSig = '';
 
   private onBrowserOnline = () => {
@@ -1240,9 +1308,23 @@ export class TeamSession {
         }
       }
       const boards: Board[] = [];
+      const nextBaseBoards: Board[] = [];
       for (const serverBoard of serverState.boards) {
-        if (pendingDelete.has(serverBoard.id)) continue;
-        boards.push(pendingEdit.get(serverBoard.id) ?? serverBoard);
+        const prevBaseBoard = prevBaseBoards.get(serverBoard.id);
+        if (pendingDelete.has(serverBoard.id)) {
+          if (prevBaseBoard) nextBaseBoards.push(prevBaseBoard);
+          continue;
+        }
+        const pendingLocal = pendingEdit.get(serverBoard.id);
+        if (pendingLocal) {
+          // Keep the local board and the older base it was edited from until
+          // the pending push resolves, so each change keeps its true version.
+          boards.push(pendingLocal);
+          if (prevBaseBoard) nextBaseBoards.push(prevBaseBoard);
+        } else {
+          boards.push(serverBoard);
+          nextBaseBoards.push(serverBoard);
+        }
       }
       for (const [id, localBoard] of pendingEdit) {
         if (!serverIds.has(id) && !prevBaseBoards.has(id)) boards.push(localBoard);
@@ -1280,15 +1362,15 @@ export class TeamSession {
         updatedAt: serverState.updatedAt,
       };
       const revs: Record<string, number> = { ...res.revisions };
-      // Keep the old base revisions for unsynced boards so the server can
-      // report a conflict (stale) when the pending save is pushed.
+      // Keep the old base revisions for unsynced boards while their edits are
+      // still pending.
       for (const id of pendingEdit.keys()) {
         if (this.revisions[id] !== undefined) revs[id] = this.revisions[id];
       }
       for (const id of pendingDelete) {
         if (this.revisions[id] !== undefined) revs[id] = this.revisions[id];
       }
-      this.baseState = serverState;
+      this.baseState = { ...serverState, boards: nextBaseBoards };
       this.revisions = revs;
     }
 
@@ -1449,6 +1531,10 @@ export class TeamSession {
       }
     }
     this.saveCache();
+    if (this.refreshAfterPush && this.online && !this.stopped) {
+      this.refreshAfterPush = false;
+      void this.refresh();
+    }
     if (this.presencePending && this.online && !this.stopped) void this.sendPresence();
   }
 
@@ -1551,19 +1637,21 @@ export class TeamSession {
       if (baseBoard && boardKeyOf(baseBoard) === boardKeyOf(localBoard)) continue;
       let responseBoard: Board | null = null;
       let revision: number | null = null;
-      let stalePrev: string | null = null;
+      let pushConflicts: BoardSyncConflict[] = [];
       try {
         if (!baseBoard) {
           const res = await teamApi.createBoard(localBoard);
           responseBoard = res.board ?? localBoard;
           revision = res.revision;
         } else {
-          const res = await teamApi.updateBoard(localBoard.id, localBoard, revs[localBoard.id] ?? 0);
+          const changes = computeBoardChanges(baseBoard, localBoard);
+          const res = await teamApi.updateBoard(localBoard.id, {
+            changes,
+            baseRevision: revs[localBoard.id] ?? 0,
+          });
           responseBoard = res.board ?? localBoard;
           revision = res.revision;
-          if (res.stale) {
-            stalePrev = res.previousUpdatedBy || 'someone else';
-          }
+          pushConflicts = Array.isArray(res.conflicts) ? res.conflicts : [];
         }
       } catch (err) {
         if (err instanceof TeamApiError) {
@@ -1584,10 +1672,11 @@ export class TeamSession {
         return 'offline';
       }
       if (revision !== null) revs[localBoard.id] = revision;
-      if (stalePrev) {
-        this.handlers.onToast(
-          `Updated by ${stalePrev}. Your save was the last one, so it is now the newest version.`,
-        );
+      const seenMessages = new Set<string>();
+      for (const conflict of pushConflicts) {
+        if (!conflict?.message || seenMessages.has(conflict.message)) continue;
+        seenMessages.add(conflict.message);
+        this.handlers.onToast(conflict.message);
       }
       const cur: KandoState | null = this.state;
       const curBase: KandoState | null = this.baseState;
@@ -1595,9 +1684,16 @@ export class TeamSession {
         const pushedKey = boardKeyOf(localBoard);
         const currentLocal: Board | undefined = cur.boards.find((b) => b.id === localBoard.id);
         const keepLocal: boolean = !!currentLocal && boardKeyOf(currentLocal) !== pushedKey;
+        let nextLocalBoard: Board = responseBoard;
+        if (keepLocal && currentLocal) {
+          const further = computeBoardChanges(localBoard, currentLocal);
+          if (hasBoardChanges(further)) {
+            nextLocalBoard = applyLocalChanges(responseBoard, further, pushConflicts);
+          }
+        }
         const nextBoards: Board[] = cur.boards.map((b: Board) => {
           if (b.id !== localBoard.id) return b;
-          return keepLocal ? b : (responseBoard as Board);
+          return nextLocalBoard;
         });
         const nextBaseBoards: Board[] = baseBoard
           ? curBase.boards.map((b: Board) => (b.id === localBoard.id ? (responseBoard as Board) : b))
@@ -1708,13 +1804,10 @@ export class TeamSession {
     if (local && !base) return; // Own new board waiting for its create response.
 
     if (local && base && boardKeyOf(local) !== boardKeyOf(base)) {
-      // Local edits are still waiting to be pushed. Keep them; the pending save
-      // decides the result (last write wins).
-      this.baseState = {
-        ...this.baseState,
-        boards: this.baseState.boards.map((item) => (item.id === board.id ? board : item)),
-      };
-      this.saveCache();
+      // Local edits are still waiting to be pushed. Keep both the local board
+      // and the older base it was edited from so the pending per-card push
+      // detects conflicts against the right version, then refresh after it.
+      if (!fromMe) this.refreshAfterPush = true;
       return;
     }
 
