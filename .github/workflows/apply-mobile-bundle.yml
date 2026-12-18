@@ -11,7 +11,6 @@ permissions:
 
 jobs:
   apply:
-    if: (contains(github.event.head_commit.added, 'source.ready') || contains(github.event.head_commit.modified, 'source.ready'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
