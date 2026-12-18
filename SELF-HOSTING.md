@@ -4,8 +4,8 @@ Kando can run on your own computer, an office computer on your local network, or
 You get one file (`kando` or `kando.exe`) with the web app built in. You do not need Go, Node.js,
 a database, a cloud account, or an internet connection to use it.
 
-Self-hosted Kando is free for up to **10 active users**. See
-[Free plan and the 10 active user limit](#free-plan-and-the-10-active-user-limit).
+Self-hosted Kando is free for your whole team, with **no user limit**. See
+[Free self-hosting](#free-self-hosting).
 
 ## What you need
 
@@ -152,9 +152,8 @@ same-Wi-Fi and remote access (see the next sections).
   invite link**, then **Copy link**. Send the link to one person. It works once and expires after
   7 days. You can copy or revoke pending links at any time. Invites are not emailed; password
   reset links can be sent when SMTP is configured (see [Password reset by email](#password-reset-by-email)).
-- **Free plan note:** shows how many of the 10 active users are in use, how to add a Team license
-  key at the same flat $30 per month for unlimited active users, and that expiry never locks or
-  deletes data.
+- **Free plan note:** shows that self-hosted Kando is free with no user limit, that guests are
+  free and read-only, and that expiry or downgrades never lock or delete data.
 
 ## Where your data lives
 
@@ -278,7 +277,6 @@ steps with checkable boxes.
 
 > **Security warning:** exposing a port to the internet needs a strong Admin password, HTTPS,
 > and a kept-up-to-date Kando server. Do not use UPnP. Forward only the ports you need.
-
 
 ## Custom domain and HTTPS
 
@@ -526,35 +524,30 @@ files, writes `SHA256SUMS.txt`, and publishes a GitHub Release with the notes fr
 Developers who want to build from source: see [README.md](README.md#team-server). You need Go 1.24
 or newer and Node.js 22 or newer.
 
-## Free plan and the 10 active user limit
+## Free self-hosting
 
-- Self-hosted Kando is **free for up to 10 active users**. No account, card or internet connection
-  is needed.
-- An **active user** is a non-Guest account that signed in or was active in the last 30 days.
-  **Guests** are free and read-only. Observers count as active users when they sign in.
-- To add more than 10 active users, get a **Team license key** at the same flat **$30 per month**
-  for unlimited active users and paste it in **Admin → Server → License key**. Keys are checked
-  offline by the server; no activation call is made. The source repository includes `kando-keygen`
-  for whoever issues your keys.
-- **Expiry and downgrades never lock or delete data.** If a key expires or the server is over its
-  limit: boards and cards stay readable and exportable, Admins and Guests can still sign in,
-  existing members keep working, and only new users (new accounts, invites, or sign-ins for
-  additional non-Admin accounts) are paused. Free capacity by deactivating, removing, or changing a
-  member to Guest in **Admin → Members**, or by adding a Team license key.
-- A license key with no expiry date lasts until it is removed. If you enter an expired or damaged
-  key, the app shows a plain notice and the free 10-user limit applies; nothing is deleted.
+- Self-hosted Kando is **free for your whole team, with no user limit**. No account, card or
+  internet connection is needed.
+- **Guests** are free and read-only.
+- The paid plans (**Pro $39 per year** for one person and **Team $30 per month** flat for a whole
+  workspace) are for the hosted cloud and for teams that want a Team license key for an invoice or
+  support. A Team license key is entered in **Admin → Server → License key**, checked offline by
+  the server, and issued with `kando-keygen`.
+- **Expiry and downgrades never lock or delete data.** If a hosted plan ends or a key expires,
+  boards and cards stay readable and exportable, Admins and Guests can still sign in and existing
+  members keep working. Nothing is deleted. A license key with no expiry date lasts until it is
+  removed.
 
 ## Owner mode for local testing (`KANDO_OWNER_PRO=1`)
 
 If you run Kando on your own computer and want to test Pro and Team features without a license
 key or billing, start the **self-hosted** server with the owner switch `KANDO_OWNER_PRO=1`.
 
-- It is **off by default**. Without it, self-hosted Kando stays on the free plan with the 10 active
-  user limit.
+- It is **off by default**. Without it, self-hosted Kando stays on the free plan, with no user
+  limit.
 - When it is on, the whole single self-hosted workspace is treated as licensed **Team (owner)**:
   all Pro/Team features (custom themes, advanced automation, time tracking, dependencies,
-  workload, portfolios, saved filters, advanced export) and unlimited active users, with no
-  billing and no license key.
+  workload, portfolios, saved filters, advanced export), with no billing and no license key.
 - It is **self-hosted only**. Hosted mode (`KANDO_MODE=hosted`) ignores it, and regular users
   cannot turn it on from the app. It is a server environment variable for the owner or for local
   testing, not a customer feature.
@@ -614,7 +607,7 @@ KANDO_OWNER_PRO=1 ./kando serve --port 8080 --data-dir ./kando-data
 | `KANDO_UPDATE_FEED` | `https://nom-nom-hub.github.io/kando-landing/updates.json` | Public JSON update feed used by Admin → Updates; plain GET only |
 | `KANDO_MODE` | `selfhosted` | Leave unset for a self-hosted team server; `hosted` runs many workspaces and hides update controls |
 | `KANDO_PRODUCTION` | unset | Set to `1` to require a real `KANDO_LICENSE_SEED` at start |
-| `KANDO_OWNER_PRO` | unset (off) | Owner/testing switch for a self-hosted server only. Set to `1` to treat the whole single self-hosted workspace as licensed Team (owner) with all Pro/Team features and unlimited active users, without billing. Ignored in hosted mode |
+| `KANDO_OWNER_PRO` | unset (off) | Owner/testing switch for a self-hosted server only. Set to `1` to treat the whole single self-hosted workspace as licensed Team (owner) with all Pro/Team features, without billing. Ignored in hosted mode |
 
 ## Troubleshooting
 
@@ -648,5 +641,5 @@ KANDO_OWNER_PRO=1 ./kando serve --port 8080 --data-dir ./kando-data
 ## Not sure about hosted mode?
 
 Hosted mode is a different mode for running many customer workspaces on one server, with public
-sign-up and billing. It is not needed for a self-hosted team. See the hosted mode section in
-[README.md](README.md#hosted-mode).
+sign-up and billing. It is not needed for a self-hosted team. See [STAGE5-REAL-RUN.md](STAGE5-REAL-RUN.md)
+for the hosted mode real run, or [README.md](README.md) for an overview.
