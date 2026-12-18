@@ -58,7 +58,8 @@ export function BoardListView({
     <div className="mx-auto w-full max-w-[1240px]">
       {/* Desktop table */}
       <div className="hidden overflow-hidden rounded-[24px] border border-ink/[0.08] bg-surface shadow-card md:block">
-        <table className="w-full border-collapse text-left">
+        <div className="kando-scroll overflow-x-auto">
+        <table className="w-full min-w-[1040px] border-collapse text-left">
           <caption className="sr-only">All cards on {board.title}</caption>
           <thead>
             <tr className="border-b border-line bg-canvas/70 text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
@@ -73,13 +74,13 @@ export function BoardListView({
                   />
                 </th>
               ) : null}
-              <th scope="col" className="px-5 py-3.5">Card</th>
-              <th scope="col" className="px-4 py-3.5">List</th>
-              <th scope="col" className="px-4 py-3.5">Priority</th>
-              <th scope="col" className="px-4 py-3.5">Fields</th>
-              <th scope="col" className="px-4 py-3.5">Labels</th>
-              <th scope="col" className="px-4 py-3.5">Members</th>
-              <th scope="col" className="px-5 py-3.5">Due date</th>
+              <th scope="col" className="whitespace-nowrap px-5 py-3.5">Card</th>
+              <th scope="col" className="whitespace-nowrap px-4 py-3.5">List</th>
+              <th scope="col" className="whitespace-nowrap px-4 py-3.5">Priority</th>
+              <th scope="col" className="whitespace-nowrap px-4 py-3.5">Fields</th>
+              <th scope="col" className="whitespace-nowrap px-4 py-3.5">Labels</th>
+              <th scope="col" className="whitespace-nowrap px-4 py-3.5">Members</th>
+              <th scope="col" className="whitespace-nowrap px-5 py-3.5">Due date</th>
             </tr>
           </thead>
           <tbody>
@@ -125,7 +126,7 @@ export function BoardListView({
                   <td className="px-4 py-3.5">
                     {row.priority !== 'none' ? (
                       <span
-                        className={`inline-flex h-6 items-center gap-1 rounded-lg px-2 text-[11px] font-bold ${priorityBadgeClass(row.priority)}`}
+                        className={`inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-0.5 text-[11px] font-bold ${priorityBadgeClass(row.priority)}`}
                       >
                         <Flag size={11} aria-hidden="true" />
                         {PRIORITY_LABELS[row.priority]}
@@ -142,10 +143,11 @@ export function BoardListView({
                         {row.fields.map((item) => (
                           <span
                             key={item.field.id}
-                            className="inline-flex h-6 max-w-[180px] items-center gap-1 truncate rounded-lg bg-canvas px-2 text-[10.5px] font-bold text-ink-soft"
+                            className="inline-flex min-h-6 max-w-full items-start rounded-lg bg-canvas px-2 py-0.5 text-left text-[10.5px] font-bold leading-snug text-ink-soft"
                           >
-                            <span className="text-muted">{item.field.name}:</span>
-                            {item.label}
+                            <span className="min-w-0 break-words">
+                              <span className="text-muted">{item.field.name}:</span> {item.label}
+                            </span>
                           </span>
                         ))}
                       </div>
@@ -161,7 +163,7 @@ export function BoardListView({
                           return (
                             <span
                               key={label.id}
-                              className="inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-[10.5px] font-bold"
+                              className="inline-flex min-h-6 max-w-full items-start gap-1.5 rounded-full border px-2 py-0.5 text-left text-[10.5px] font-bold leading-tight"
                               style={{
                                 backgroundColor: style.bg,
                                 color: style.text,
@@ -169,11 +171,11 @@ export function BoardListView({
                               }}
                             >
                               <span
-                                className="h-1.5 w-1.5 rounded-full"
+                                className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full"
                                 style={{ backgroundColor: label.color }}
                                 aria-hidden="true"
                               />
-                              {label.name}
+                              <span className="min-w-0 break-words">{label.name}</span>
                             </span>
                           );
                         })
@@ -194,7 +196,7 @@ export function BoardListView({
                   <td className="px-5 py-3.5">
                     {row.dueDate ? (
                       <span
-                        className={`inline-flex h-6 items-center gap-1 rounded-lg px-2 text-[11px] font-bold ${dueClasses(badge)}`}
+                        className={`inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-0.5 text-[11px] font-bold ${dueClasses(badge)}`}
                       >
                         {badge === 'done' ? (
                           <Check size={12} strokeWidth={3} aria-hidden="true" />
@@ -212,6 +214,7 @@ export function BoardListView({
             })}
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* Phone and small tablet cards */}
@@ -248,7 +251,7 @@ export function BoardListView({
                     </span>
                     {row.dueDate ? (
                       <span
-                        className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-lg px-2 text-[10.5px] font-bold ${dueClasses(badge)}`}
+                        className={`inline-flex min-h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-0.5 text-[10.5px] font-bold ${dueClasses(badge)}`}
                       >
                         {formatDueDate(row.dueDate, now)}
                       </span>
@@ -260,7 +263,7 @@ export function BoardListView({
                     </span>
                     {row.priority !== 'none' ? (
                       <span
-                        className={`inline-flex h-6 items-center gap-1 rounded-lg px-2 text-[10.5px] font-bold ${priorityBadgeClass(row.priority)}`}
+                        className={`inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-0.5 text-[10.5px] font-bold ${priorityBadgeClass(row.priority)}`}
                       >
                         <Flag size={10} aria-hidden="true" />
                         {PRIORITY_LABELS[row.priority]}
@@ -271,7 +274,7 @@ export function BoardListView({
                       return (
                         <span
                           key={label.id}
-                          className="inline-flex h-6 items-center gap-1.5 rounded-full border px-2 text-[10.5px] font-bold"
+                          className="inline-flex min-h-6 max-w-full items-start gap-1.5 rounded-full border px-2 py-0.5 text-left text-[10.5px] font-bold leading-tight"
                           style={{
                             backgroundColor: style.bg,
                             color: style.text,
@@ -279,11 +282,11 @@ export function BoardListView({
                           }}
                         >
                           <span
-                            className="h-1.5 w-1.5 rounded-full"
+                            className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full"
                             style={{ backgroundColor: label.color }}
                             aria-hidden="true"
                           />
-                          {label.name}
+                          <span className="min-w-0 break-words">{label.name}</span>
                         </span>
                       );
                     })}
@@ -293,10 +296,11 @@ export function BoardListView({
                       {row.fields.map((item) => (
                         <span
                           key={item.field.id}
-                          className="inline-flex h-6 items-center gap-1 rounded-lg bg-canvas px-2 text-[10.5px] font-bold text-ink-soft"
+                          className="inline-flex min-h-6 max-w-full items-start rounded-lg bg-canvas px-2 py-0.5 text-left text-[10.5px] font-bold leading-snug text-ink-soft"
                         >
-                          <span className="text-muted">{item.field.name}:</span>
-                          {item.label}
+                          <span className="min-w-0 break-words">
+                            <span className="text-muted">{item.field.name}:</span> {item.label}
+                          </span>
                         </span>
                       ))}
                     </span>

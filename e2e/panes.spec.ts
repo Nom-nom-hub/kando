@@ -58,7 +58,9 @@ async function touchDragDivider(page: Page, testId: string, dx: number, touchPoi
     await page.waitForTimeout(20);
   }
   if (touchPoints?.checkHint) {
+    await expect(page.getByTestId('pane-close-hint')).toHaveCount(1);
     await expect(page.getByTestId('pane-close-hint')).toBeVisible();
+    await expect(page.getByText(/Release to close/)).toHaveCount(1);
   }
   await page.waitForTimeout(100);
   await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -179,8 +181,13 @@ test('desktop workspace shows resizable Inbox, Planner and Board panes with bar,
     await expect(page.getByTestId(`pane-toggle-${pane}`)).toHaveAttribute('aria-pressed', 'true');
   }
 
-  // Each pane has its own scroll area.
-  const inboxScroll = await page.getByTestId('inbox-pane').evaluate((element) => {
+  // Each pane has its own scroll area. The compact Inbox pane stays fixed and
+  // its content column scrolls inside it.
+  const inboxPaneOverflow = await page
+    .getByTestId('inbox-pane')
+    .evaluate((element) => getComputedStyle(element).overflowY);
+  expect(inboxPaneOverflow).toBe('hidden');
+  const inboxScroll = await page.getByTestId('inbox-content').evaluate((element) => {
     const style = getComputedStyle(element);
     element.scrollTo(0, 240);
     return {
@@ -776,8 +783,10 @@ test('dragging a pane divider deep into a neighbour closes it like a drawer with
   await page.mouse.move(x1 + 160, y1, { steps: 10 });
   await expect(page.getByTestId('pane-close-hint')).toHaveCount(0);
   await page.mouse.move(x1 + 320, y1, { steps: 10 });
+  await expect(page.getByTestId('pane-close-hint')).toHaveCount(1);
   await expect(page.getByTestId('pane-close-hint')).toBeVisible();
   await expect(page.getByTestId('pane-close-hint')).toContainText('Release to close Planner');
+  await expect(page.getByText(/Release to close/)).toHaveCount(1);
   await expect(page.locator('[data-pane="planner"]')).toHaveAttribute('data-close-armed', 'true');
   await page.mouse.up();
   await page.waitForTimeout(450);
@@ -806,7 +815,9 @@ test('dragging a pane divider deep into a neighbour closes it like a drawer with
   await page.mouse.move(x2, y2);
   await page.mouse.down();
   await page.mouse.move(x2 + 380, y2, { steps: 14 });
+  await expect(page.getByTestId('pane-close-hint')).toHaveCount(1);
   await expect(page.getByTestId('pane-close-hint')).toContainText('Release to close Board');
+  await expect(page.getByText(/Release to close/)).toHaveCount(1);
   await page.mouse.up();
   await page.waitForTimeout(450);
   await expect(page.getByTestId('pane-toggle-board')).toHaveAttribute('aria-pressed', 'false');

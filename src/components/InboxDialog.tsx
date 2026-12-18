@@ -62,13 +62,13 @@ function DigestSection({
               <button
                 type="button"
                 onClick={() => onJump(item.boardId, item.cardId)}
-                className="flex w-full items-center justify-between gap-3 rounded-2xl border border-line bg-paper px-3.5 py-2.5 text-left transition hover:border-line-strong hover:bg-canvas/60"
+                className="flex w-full items-start justify-between gap-3 rounded-2xl border border-line bg-paper px-3.5 py-2.5 text-left transition hover:border-line-strong hover:bg-canvas/60"
               >
-                <span className="min-w-0">
-                  <span className="block truncate text-[13px] font-bold text-ink">
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-[13px] font-bold leading-snug text-ink">
                     {item.cardTitle}
                   </span>
-                  <span className="mt-0.5 block truncate text-[11.5px] font-semibold text-muted">
+                  <span className="mt-0.5 block break-words text-[11.5px] font-semibold leading-snug text-muted">
                     {item.boardTitle} · {item.listTitle}
                   </span>
                 </span>

@@ -35,7 +35,7 @@ export function MobileSheet({
             </p>
             <h2
               id={titleId}
-              className="truncate font-display text-[21px] font-semibold leading-tight tracking-[-0.02em] text-ink"
+              className="break-words font-display text-[21px] font-semibold leading-tight tracking-[-0.02em] text-ink"
             >
               {title}
             </h2>

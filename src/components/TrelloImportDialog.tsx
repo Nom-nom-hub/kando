@@ -251,11 +251,11 @@ export function TrelloImportDialog({ workspace, onClose, onImport }: TrelloImpor
                   <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
                     Trello board
                   </p>
-                  <p className="truncate font-display text-[22px] font-semibold tracking-[-0.015em] text-ink">
+                  <p className="break-words font-display text-[22px] font-semibold leading-tight tracking-[-0.015em] text-ink">
                     {preview.boardName}
                   </p>
                   {file ? (
-                    <p className="mt-0.5 truncate text-[11.5px] font-semibold text-muted">
+                    <p className="mt-0.5 break-words text-[11.5px] font-semibold leading-snug text-muted">
                       {file.name} · {formatSize(file.size)}
                     </p>
                   ) : null}

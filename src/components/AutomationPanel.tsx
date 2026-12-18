@@ -979,7 +979,7 @@ export function AutomationPanel({
               </p>
               <h2
                 id="automation-title"
-                className="truncate font-display text-[23px] font-semibold leading-tight tracking-[-0.02em] text-ink"
+                className="break-words font-display text-[23px] font-semibold leading-tight tracking-[-0.02em] text-ink"
               >
                 Automation
               </h2>

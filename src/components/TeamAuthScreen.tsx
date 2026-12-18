@@ -355,7 +355,7 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
       <main className="relative flex min-h-dvh flex-col px-5 py-7 sm:px-10 lg:justify-center lg:px-14 lg:py-12">
         <div className="mb-8 flex items-center justify-between gap-3 lg:hidden">
           <Wordmark />
-          <span className="max-w-[46%] truncate rounded-full border border-line bg-surface px-3 py-1.5 text-[11.5px] font-bold text-ink-soft">
+          <span className="min-w-0 max-w-[46%] break-words rounded-full border border-line bg-surface px-3 py-1.5 text-left text-[11.5px] font-bold leading-snug text-ink-soft">
             {serverName}
           </span>
         </div>

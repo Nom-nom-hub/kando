@@ -103,7 +103,7 @@ function WorkspaceRow({ ws }: { ws: TeamOwnerWorkspace }) {
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div className="min-w-[180px] flex-1">
           <p className="flex flex-wrap items-center gap-2 text-[14px] font-bold text-ink">
-            <span className="truncate">{ws.name}</span>
+            <span className="min-w-0 break-words">{ws.name}</span>
             <span className={`rounded-full border px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wide ${planTone(ws.plan)}`}>
               {ws.planName}
             </span>
@@ -519,7 +519,7 @@ export function OwnerConsole() {
                     >
                       <div className="min-w-[190px] flex-1">
                         <p className="flex flex-wrap items-center gap-2 text-[13.5px] font-bold text-ink">
-                          <span className="truncate">{item.email}</span>
+                          <span className="min-w-0 break-words">{item.email}</span>
                           <span
                             className={`rounded-full border px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wide ${
                               item.status === 'waiting'
@@ -704,7 +704,7 @@ export function OwnerConsole() {
                           {key.expires ? ` · expires ${key.expires}` : ' · no expiry'}
                           {key.revokedAt ? ` · revoked ${formatWhen(key.revokedAt)}` : ''}
                         </p>
-                        <p className="mt-1 truncate font-mono text-[11px] text-ink-soft" title={key.key}>
+                        <p className="mt-1 break-words font-mono text-[11px] text-ink-soft" title={key.key}>
                           {key.key.slice(0, 46)}…
                         </p>
                       </div>
@@ -767,7 +767,7 @@ export function OwnerConsole() {
                     >
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px]">
                         <span className="font-bold text-ink">{entry.toEmail}</span>
-                        <span className="w-full break-words font-semibold text-ink-soft sm:w-auto sm:min-w-0 sm:flex-1 sm:truncate">
+                        <span className="w-full break-words font-semibold text-ink-soft sm:w-auto sm:min-w-0 sm:flex-1">
                           {entry.subject}
                         </span>
                         <span className="rounded-full border border-line bg-canvas px-2 py-0.5 text-[10.5px] font-bold text-ink-soft">

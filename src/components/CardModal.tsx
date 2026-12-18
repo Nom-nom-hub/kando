@@ -333,7 +333,7 @@ function CoverSection({
                 </span>
               </span>
               {card.cover.title ? (
-                <span className="absolute bottom-1.5 left-2 right-2 truncate rounded-md bg-black/65 px-1.5 py-0.5 text-[12px] font-bold text-white">
+                <span className="absolute bottom-1.5 left-2 right-2 rounded-md bg-black/65 px-1.5 py-0.5 text-left text-[12px] font-bold leading-snug text-white">
                   {card.cover.title}
                 </span>
               ) : null}
@@ -821,7 +821,7 @@ function AttachmentsSection({
                   </span>
                 )}
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-bold text-ink">{file.name}</p>
+                  <p className="break-words text-[13px] font-bold text-ink">{file.name}</p>
                   <p className="mt-0.5 text-[11.5px] font-semibold text-muted">
                     {linkUrl ? 'Link attachment' : formatSize(file.size)}
                   </p>
@@ -1262,8 +1262,8 @@ function CommentsSection({
           }
           className="w-full resize-none rounded-xl border border-line bg-surface px-3 py-2 text-[13px] leading-relaxed text-ink transition placeholder:text-muted focus:border-ember-strong"
         />
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <span className="text-[11px] font-semibold text-muted">
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <span className="min-w-0 break-words text-[11px] font-semibold text-muted">
             Commenting as {displayName}
             {teamMode ? ' · Use @Name to notify a teammate' : ''}
           </span>
@@ -1292,7 +1292,7 @@ function CommentsSection({
                     <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink/[0.08] text-[10px] font-bold text-ink-soft">
                       {comment.author.slice(0, 2).toUpperCase()}
                     </span>
-                    <span className="truncate text-[12.5px] font-bold text-ink">{comment.author}</span>
+                    <span className="min-w-0 break-words text-[12.5px] font-bold text-ink">{comment.author}</span>
                     <time
                       dateTime={comment.createdAt}
                       title={formatFullTimestamp(comment.createdAt)}
@@ -1475,7 +1475,7 @@ function VideoLinksSection({
                     />
                   )}
                   <div className="flex items-center justify-between gap-2 px-3 py-2">
-                    <span className="truncate text-[12px] font-bold text-ink">
+                    <span className="min-w-0 flex-1 break-words text-[12px] font-bold text-ink">
                       {preview.title || link.name}
                     </span>
                     <button
@@ -1512,7 +1512,7 @@ function VideoLinksSection({
                     </span>
                   </button>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-bold text-ink">
+                    <p className="break-words text-[13px] font-bold text-ink">
                       {preview.title || link.name}
                     </p>
                     <p className="mt-0.5 text-[11.5px] font-semibold text-muted">
@@ -1573,7 +1573,7 @@ function VideoLinksSection({
                     <Link2 size={15} aria-hidden="true" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[12.5px] font-bold text-ink">{link.name}</p>
+                    <p className="min-w-0 break-words text-[12.5px] font-bold text-ink">{link.name}</p>
                     <p className="text-[11px] font-semibold text-muted">
                       Preview not available. The link is saved as a plain link.
                     </p>
@@ -1734,7 +1734,7 @@ export function CardModal({
     >
       <div className="flex min-h-0 flex-col">
         <div className="flex flex-none items-center justify-between gap-3 border-b border-line/80 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-7 sm:py-3">
-          <p className="min-w-0 truncate text-[11.5px] font-bold uppercase tracking-[0.12em] text-muted">
+          <p className="min-w-0 flex-1 break-words text-[11.5px] font-bold uppercase leading-snug tracking-[0.12em] text-muted">
             {board.title} <span className="mx-1 text-muted/50">/</span> {list.title}
           </p>
           <button
@@ -1873,19 +1873,19 @@ export function CardModal({
                               ? { backgroundColor: style.bg, borderColor: style.border, color: style.text }
                               : undefined
                           }
-                          className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-bold transition ${
+                          className={`inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border px-3 py-1 text-left text-[12px] font-bold leading-snug transition ${
                             selected
                               ? ''
                               : 'border-line bg-surface text-ink-soft hover:border-line-strong'
                           }`}
                         >
                           <span
-                            className="h-2.5 w-2.5 rounded-full"
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
                             style={{ backgroundColor: label.color }}
                             aria-hidden="true"
                           />
-                          {label.name}
-                          {selected ? <Check size={12} strokeWidth={3} aria-hidden="true" /> : null}
+                          <span className="min-w-0 break-words">{label.name}</span>
+                          {selected ? <Check size={12} strokeWidth={3} aria-hidden="true" className="shrink-0" /> : null}
                         </button>
                       );
                     })}
@@ -1906,10 +1906,10 @@ export function CardModal({
                         return (
                           <span
                             key={id}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 pr-3 text-[12px] font-bold text-ink-soft"
+                            className="inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 pr-3 text-left text-[12px] font-bold leading-snug text-ink-soft"
                           >
-                            <MemberAvatar member={member} size="sm" className="ring-0" />
-                            {member.name}
+                            <MemberAvatar member={member} size="sm" className="ring-0 shrink-0" />
+                            <span className="min-w-0 break-words">{member.name}</span>
                           </span>
                         );
                       })}
@@ -1928,15 +1928,15 @@ export function CardModal({
                           aria-pressed={selected}
                           aria-label={`Toggle member ${member.name}`}
                           onClick={() => toggleMember(member)}
-                          className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-2.5 pr-3 text-[12px] font-bold transition ${
+                          className={`inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 pr-3 text-left text-[12px] font-bold leading-snug transition ${
                             selected
                               ? 'border-ink bg-ink text-paper'
                               : 'border-line bg-surface text-ink-soft hover:border-line-strong'
                           }`}
                         >
-                          <MemberAvatar member={member} size="sm" className="ring-0" />
-                          {member.name}
-                          {selected ? <Check size={12} strokeWidth={3} aria-hidden="true" /> : null}
+                          <MemberAvatar member={member} size="sm" className="ring-0 shrink-0" />
+                          <span className="min-w-0 break-words">{member.name}</span>
+                          {selected ? <Check size={12} strokeWidth={3} aria-hidden="true" className="shrink-0" /> : null}
                         </button>
                       );
                     })}
@@ -2291,7 +2291,7 @@ export function CardModal({
                               </span>
                             )}
                             <div className="min-w-0 flex-1">
-                              <p className="truncate text-[13px] font-bold text-ink">{file.name}</p>
+                              <p className="break-words text-[13px] font-bold text-ink">{file.name}</p>
                               <p className="mt-0.5 text-[11.5px] font-semibold text-muted">
                                 {linkUrl ? 'Link attachment' : formatSize(file.size)}
                               </p>
@@ -2358,7 +2358,7 @@ export function CardModal({
                             <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink/[0.08] text-[10px] font-bold text-ink-soft">
                               {comment.author.slice(0, 2).toUpperCase()}
                             </span>
-                            <span className="truncate text-[12.5px] font-bold text-ink">{comment.author}</span>
+                            <span className="min-w-0 break-words text-[12.5px] font-bold text-ink">{comment.author}</span>
                             <time
                               dateTime={comment.createdAt}
                               title={formatFullTimestamp(comment.createdAt)}

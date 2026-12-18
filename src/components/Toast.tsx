@@ -15,7 +15,7 @@ interface ToastProps {
 /**
  * Quiet status chip. It overlays a fixed slot inside the top bar (absolute
  * positioning) so appearing, changing text or fading never shifts the page.
- * The message truncates while Undo and Dismiss stay visible inside the viewport.
+ * The message wraps while Undo and Dismiss stay visible inside the viewport.
  */
 export function StatusChip({ toast, onDismiss }: ToastProps) {
   if (!toast) return null;
@@ -28,7 +28,7 @@ export function StatusChip({ toast, onDismiss }: ToastProps) {
       data-status-chip
       className="status-chip-fade pointer-events-none absolute right-4 top-1/2 z-40 inline-flex max-w-[min(360px,calc(100vw-2rem))] -translate-y-1/2 items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-[13px] font-bold text-ink-soft shadow-sm sm:right-6"
     >
-      <span className="min-w-0 truncate">{toast.message}</span>
+      <span className="min-w-0 break-words">{toast.message}</span>
       {toast.actionLabel && toast.onAction ? (
         <button
           type="button"

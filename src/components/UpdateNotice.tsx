@@ -240,7 +240,7 @@ export function UpdateBanner({ updates, hidden = false, onOpenWhatsNew }: Update
           <Sparkles size={15} aria-hidden="true" />
           Kando {latest.version} is available
         </span>
-        <span className="min-w-0 flex-1 basis-48 truncate text-xs font-medium text-[#71500A]/85">
+        <span className="min-w-0 flex-1 basis-48 break-words text-xs font-medium text-[#71500A]/85">
           {latest.title}
         </span>
         <div className="flex flex-wrap items-center gap-1.5">

@@ -212,11 +212,11 @@ export function SearchBox({ workspace, currentBoardId, onSelectResult, focusRef,
                       <StickyNote size={15} aria-hidden="true" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13.5px] font-bold text-ink">
+                      <span className="block break-words text-[13.5px] font-bold leading-snug text-ink">
                         <Highlight text={result.cardTitle} query={trimmedQuery} />
                       </span>
                       <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11.5px] font-semibold text-muted">
-                        <span className="truncate">
+                        <span className="min-w-0 break-words">
                           {currentBoardId
                             ? result.listTitle
                             : `${result.boardTitle} · ${result.listTitle}`}
@@ -228,7 +228,7 @@ export function SearchBox({ workspace, currentBoardId, onSelectResult, focusRef,
                         ) : null}
                       </span>
                       {result.snippet ? (
-                        <span className="mt-1 block line-clamp-2 text-xs leading-relaxed text-ink-soft">
+                        <span className="mt-1 block break-words text-xs leading-relaxed text-ink-soft">
                           <Highlight text={result.snippet} query={trimmedQuery} />
                         </span>
                       ) : null}

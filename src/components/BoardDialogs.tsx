@@ -43,7 +43,7 @@ export function BackgroundPicker({ value, onChange }: BackgroundPickerProps) {
               ) : null}
             </span>
             <span
-              className={`mt-1.5 block truncate text-center text-[11.5px] font-semibold transition-colors ${
+              className={`mt-1.5 block break-words text-center text-[11.5px] font-semibold leading-snug transition-colors ${
                 selected ? 'text-ink' : 'text-muted group-hover:text-ink'
               }`}
             >

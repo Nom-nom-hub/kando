@@ -216,13 +216,13 @@ function BoardCard({
           <span className="absolute inset-0 bg-gradient-to-t from-black/30 via-black/0 to-white/10" aria-hidden="true" />
           <span
             data-board-badge="background"
-            className="absolute left-4 top-4 hidden max-w-[calc(100%-8rem)] items-center gap-1.5 truncate rounded-full bg-black/60 px-3 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.14em] text-white backdrop-blur-md sm:inline-flex"
+            className="absolute left-4 top-4 hidden max-w-[calc(100%-8rem)] items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5 text-left text-[10.5px] font-bold uppercase leading-tight tracking-[0.14em] text-white backdrop-blur-md sm:inline-flex"
           >
             {background.name}
           </span>
           <span
             data-board-badge="counts"
-            className="absolute bottom-2 left-2 inline-flex max-w-[calc(100%-2rem)] items-center gap-2 truncate rounded-full bg-black/65 px-3 py-1.5 text-[11.5px] font-semibold text-white backdrop-blur-md sm:bottom-4 sm:left-4"
+            className="absolute bottom-2 left-2 inline-flex max-w-[calc(100%-2rem)] items-center gap-2 rounded-full bg-black/65 px-3 py-1.5 text-left text-[11.5px] font-semibold leading-tight text-white backdrop-blur-md sm:bottom-4 sm:left-4"
           >
             <Columns3 size={13} aria-hidden="true" />
             {pluralize(listCount, 'list')}
@@ -273,7 +273,7 @@ function BoardCard({
               viewClassName="block break-words"
             />
           </div>
-          <p className="mt-0.5 hidden line-clamp-1 text-[13px] leading-relaxed text-muted sm:mt-1 sm:block sm:line-clamp-2 sm:text-[13.5px]">
+          <p className="mt-0.5 hidden break-words text-[13px] leading-relaxed text-muted sm:mt-1 sm:block sm:text-[13.5px]">
             {board.description || 'A fresh board, ready when you are.'}
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] font-semibold text-ink-soft sm:mt-2.5 sm:gap-x-3 sm:text-[12px]">
@@ -449,7 +449,7 @@ export function HomeView({
                 Make room for{' '}
                 <span className="italic text-ember-strong">work that matters.</span>
               </h1>
-              <p className="mt-0.5 hidden line-clamp-1 max-w-[640px] text-[13.5px] leading-snug text-ink-soft sm:block">
+              <p className="mt-0.5 hidden max-w-[640px] break-words text-[13.5px] leading-snug text-ink-soft sm:block">
                 {activeWorkspace.description ||
                   'A calm place to plan projects, move work forward, and see what needs attention next.'}
               </p>
@@ -550,7 +550,7 @@ export function HomeView({
                     type="button"
                     onClick={() => onOpenBoard(board.id)}
                     aria-label={`Open recent board: ${board.title}`}
-                    className="group inline-flex h-9 max-w-full items-center gap-2.5 rounded-full border border-line bg-surface py-1 pl-1 pr-3.5 text-left shadow-sm transition hover:bg-canvas"
+                    className="group inline-flex min-h-9 max-w-full items-center gap-2.5 rounded-full border border-line bg-surface py-1 pl-1 pr-3.5 text-left shadow-sm transition hover:bg-canvas"
                   >
                     <span
                       className="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-full text-white"
@@ -559,7 +559,7 @@ export function HomeView({
                     >
                       <BoardArt art={background.art} className="h-full w-full" />
                     </span>
-                    <span className="truncate text-[13.5px] font-bold text-ink">{board.title}</span>
+                    <span className="min-w-0 break-words text-left text-[13.5px] font-bold leading-snug text-ink">{board.title}</span>
                   </button>
                 );
               })}
@@ -795,7 +795,7 @@ export function HomeView({
                       <ChevronDown size={18} aria-hidden="true" className="text-muted" />
                     )}
                     <FolderKanban size={16} aria-hidden="true" className="text-ember-strong" />
-                    <h3 className="min-w-0 flex-1 truncate font-display text-[18px] font-semibold tracking-[-0.015em] text-ink sm:text-[21px]">
+                    <h3 className="min-w-0 flex-1 break-words text-left font-display text-[18px] font-semibold tracking-[-0.015em] text-ink sm:text-[21px]">
                       {section.name}
                     </h3>
                     <span className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11.5px] font-bold text-ink-soft">

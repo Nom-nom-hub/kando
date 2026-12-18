@@ -357,7 +357,8 @@ test('header workspace switcher stays readable and clickable from desktop to pho
             right: rect.right,
             width: rect.width,
             height: rect.height,
-            overflow: label ? getComputedStyle(label).textOverflow : '',
+            overflowX: label ? getComputedStyle(label).overflowX : '',
+            textOverflow: label ? getComputedStyle(label).textOverflow : '',
             whiteSpace: label ? getComputedStyle(label).whiteSpace : '',
             labelWidth: label ? label.getBoundingClientRect().width : 0,
             scrollWidth: label?.scrollWidth ?? 0,
@@ -416,7 +417,8 @@ test('header workspace switcher stays readable and clickable from desktop to pho
       expect(switcher.width as number).toBeGreaterThanOrEqual(96);
       expect(switcher.height as number).toBeGreaterThanOrEqual(36);
       expect(switcher.labelWidth as number).toBeGreaterThan(30);
-      expect(switcher.overflow).toBe('ellipsis');
+      expect(switcher.overflowX).toBe('auto');
+      expect(switcher.textOverflow).not.toBe('ellipsis');
       expect(switcher.whiteSpace).toBe('nowrap');
       expect(switcher.scrollWidth as number).toBeGreaterThan(switcher.clientWidth as number);
       expect(switcher.hit).toBe(true);
@@ -454,7 +456,10 @@ test('header workspace switcher stays readable and clickable from desktop to pho
       expect(switcher.title).toBe(longName);
       expect(switcher.right as number).toBeLessThanOrEqual(width);
       expect(switcher.width as number).toBeGreaterThanOrEqual(96);
-      expect(switcher.overflow).toBe('ellipsis');
+      expect(switcher.overflowX).toBe('auto');
+      expect(switcher.textOverflow).not.toBe('ellipsis');
+      expect(switcher.whiteSpace).toBe('nowrap');
+      expect(switcher.scrollWidth as number).toBeGreaterThan(switcher.clientWidth as number);
       expect(switcher.hit).toBe(true);
     } else {
       expect(layout.switcher, `board ${width}px compact header`).toBeNull();

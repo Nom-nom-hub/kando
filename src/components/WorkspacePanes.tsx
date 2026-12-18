@@ -131,12 +131,8 @@ function PaneSlot({ pane, open, active, closeArmed = false, onActivate, children
             <div
               aria-hidden="true"
               data-testid={`pane-close-overlay-${pane}`}
-              className="pointer-events-none absolute inset-0 z-20 flex items-end justify-center bg-[#FBEDE7]/70 pb-4 ring-2 ring-inset ring-[#C46A46]"
-            >
-              <span className="rounded-full bg-[#8A3A20] px-3 py-1.5 text-[11.5px] font-bold text-white shadow-card">
-                Release to close {PANE_LABEL[pane]}
-              </span>
-            </div>
+              className="pointer-events-none absolute inset-0 z-20 bg-[#FBEDE7]/70 ring-2 ring-inset ring-[#C46A46]"
+            />
           ) : null}
         </>
       ) : null}

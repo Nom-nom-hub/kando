@@ -87,7 +87,7 @@ export function ArchiveDialog({
                       className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-paper p-3.5"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-[13.5px] font-bold text-ink">{board.title}</p>
+                        <p className="break-words text-[13.5px] font-bold text-ink">{board.title}</p>
                         <p className="mt-0.5 text-[11.5px] font-semibold text-muted">
                           {board.lists.length} {board.lists.length === 1 ? 'list' : 'lists'}
                           {board.archivedAt ? ` · archived ${formatTimestamp(board.archivedAt)}` : ''}
@@ -136,7 +136,7 @@ export function ArchiveDialog({
                       className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-paper p-3.5"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-[13.5px] font-bold text-ink">{board.title}</p>
+                        <p className="break-words text-[13.5px] font-bold text-ink">{board.title}</p>
                         <p className="mt-0.5 text-[11.5px] font-semibold text-muted">
                           {cards} {cards === 1 ? 'card' : 'cards'} · {lists}{' '}
                           {lists === 1 ? 'list' : 'lists'} archived

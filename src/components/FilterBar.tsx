@@ -122,7 +122,7 @@ export function FilterBar({
           expanded={mobileOpen}
           onClick={() => setMobileOpen(true)}
         />
-        <span className="min-w-0 truncate text-[13px] font-semibold text-muted">
+        <span className="min-w-0 break-words text-[13px] font-semibold text-muted">
           {chips.length > 0 ? `${chips.length} active` : 'Search, due, labels'}
         </span>
       </div>
@@ -379,7 +379,7 @@ export function FilterBar({
                       });
                       setOpenPanel(null);
                     }}
-                    className="min-w-0 flex-1 truncate text-left text-[12.5px] font-bold text-ink underline-offset-2 hover:underline"
+                    className="min-w-0 flex-1 break-words text-left text-[12.5px] font-bold text-ink underline-offset-2 hover:underline"
                   >
                     {saved.name}
                   </button>
@@ -650,7 +650,7 @@ export function FilterBar({
                           });
                           setMobileOpen(false);
                         }}
-                        className="min-w-0 flex-1 truncate px-2 py-2 text-left text-[13px] font-bold text-ink"
+                        className="min-w-0 flex-1 break-words px-2 py-2 text-left text-[13px] font-bold text-ink"
                       >
                         {saved.name}
                       </button>

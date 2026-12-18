@@ -702,7 +702,7 @@ export function ReportsView({
                             >
                               {row.initials}
                             </span>
-                            <span className="truncate">{row.name}</span>
+                            <span className="min-w-0 break-words">{row.name}</span>
                           </span>
                         </th>
                         <td className="px-3 py-2.5 text-right tabular-nums text-ink-soft">{row.total}</td>
@@ -758,7 +758,7 @@ export function ReportsView({
                         ) : (
                           <span className="text-[12.5px] font-bold text-ink">{row.cardTitle}</span>
                         )}
-                        <p className="mt-0.5 truncate text-[11px] text-muted">
+                        <p className="mt-0.5 break-words text-[11px] text-muted">
                           {row.boardTitle} <span className="text-muted/60">/</span> {row.listTitle}
                         </p>
                       </div>

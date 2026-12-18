@@ -74,7 +74,7 @@ export function WorkspaceBar({
         })}
       </div>
       {wide ? (
-        <p className="hidden truncate text-[13px] font-semibold text-muted lg:block">
+        <p className="hidden break-words text-[13px] font-semibold text-muted lg:block">
           Drag a divider to resize · Double-click to reset
         </p>
       ) : null}

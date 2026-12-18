@@ -411,7 +411,7 @@ export function SettingsDialog({
                     Choose backup file
                   </button>
                   {importFileName ? (
-                    <span className="truncate text-[12px] font-semibold text-ink-soft">
+                    <span className="break-words text-[12px] font-semibold text-ink-soft">
                       {importFileName}
                     </span>
                   ) : null}
@@ -567,7 +567,7 @@ export function SettingsDialog({
               <div className="mt-2.5 rounded-[22px] border border-line bg-paper p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="truncate text-[13px] font-bold text-ink">
+                    <p className="break-words text-[13px] font-bold text-ink">
                       {teamEmail ?? workspace.settings.displayName}
                     </p>
                     <p className="mt-0.5 text-xs text-muted">

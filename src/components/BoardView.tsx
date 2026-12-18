@@ -1007,13 +1007,13 @@ export function BoardView({
                     aria-pressed={selected}
                     aria-label={`Show list ${list.title}`}
                     onClick={() => setMobileListId(list.id)}
-                    className={`inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-bold transition ${
+                    className={`inline-flex min-h-11 max-w-[260px] shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1 text-[13px] font-bold transition ${
                       selected
                         ? 'bg-ink text-paper shadow-sm'
                         : 'border border-line bg-surface text-ink-soft'
                     }`}
                   >
-                    <span className="max-w-[170px] truncate">{list.title}</span>
+                    <span className="min-w-0 whitespace-normal break-words text-left leading-tight">{list.title}</span>
                     <span
                       className={`rounded-full px-1.5 text-[12px] leading-5 ${
                         selected ? 'bg-paper/20 text-paper' : 'bg-ink/[0.08] text-ink-soft'

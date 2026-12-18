@@ -52,22 +52,22 @@ export function PlannerView({
         className="kando-scroll flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-canvas"
       >
         <div className="sticky top-0 z-20 flex-none border-b border-line bg-paper/95 px-3 py-2 backdrop-blur-md">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <span className="grid h-7 w-7 shrink-0 place-items-center rounded-xl bg-ember-soft text-ember-strong">
                 <CalendarDays size={15} aria-hidden="true" />
               </span>
-              <h2 className="font-display text-[20px] font-semibold leading-none tracking-[-0.02em] text-ink">
+              <h2 className="shrink-0 whitespace-nowrap font-display text-[20px] font-semibold leading-none tracking-[-0.02em] text-ink">
                 Planner
               </h2>
-              <span className="rounded-full bg-ink/[0.07] px-2 py-0.5 text-[13px] font-bold text-ink-soft">
+              <span className="shrink-0 whitespace-nowrap rounded-full bg-ink/[0.07] px-2 py-0.5 text-[13px] font-bold text-ink-soft">
                 {total}
               </span>
             </div>
             <button
               type="button"
               onClick={() => setAnchor(new Date(now))}
-              className="inline-flex h-8 shrink-0 items-center rounded-full bg-ink px-2.5 text-[13px] font-bold text-paper transition hover:bg-[#2b352f]"
+              className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full bg-ink px-2.5 text-[13px] font-bold text-paper transition hover:bg-[#2b352f]"
             >
               This week
             </button>
@@ -81,7 +81,7 @@ export function PlannerView({
             >
               <ChevronLeft size={15} aria-hidden="true" />
             </button>
-            <span className="inline-flex h-8 min-w-0 flex-1 items-center justify-center truncate rounded-full border border-line bg-surface px-2 text-[13px] font-bold text-ink">
+            <span className="inline-flex min-h-8 min-w-0 flex-1 items-center justify-center rounded-full border border-line bg-surface px-2 py-1 text-center text-[13px] font-bold leading-tight text-ink">
               {rangeLabel}
             </span>
             <button
@@ -162,7 +162,7 @@ export function PlannerView({
                         >
                           {card.cardTitle}
                         </span>
-                        <span className="mt-0.5 block truncate text-[13px] font-semibold text-muted">
+                        <span className="mt-0.5 block break-words text-[13px] font-semibold text-muted">
                           {card.boardTitle} · {card.listTitle}
                         </span>
                         {card.priority !== 'none' ? (
@@ -244,7 +244,7 @@ export function PlannerView({
           </div>
         </div>
         <div className="mt-2 flex items-center gap-2 md:hidden">
-          <span className="min-w-0 truncate rounded-full border border-line bg-surface px-3 py-1.5 text-[13px] font-bold text-ink">{rangeLabel}</span>
+          <span className="min-w-0 break-words rounded-full border border-line bg-surface px-3 py-1.5 text-[13px] font-bold leading-tight text-ink">{rangeLabel}</span>
           {hideDone ? <span className="shrink-0 text-[13px] font-semibold text-muted">Done hidden</span> : null}
         </div>
         <div className="-mx-4">
@@ -339,7 +339,7 @@ export function PlannerView({
                         >
                           {card.cardTitle}
                         </span>
-                        <span className="mt-1 block truncate text-[10.5px] font-semibold text-muted">
+                        <span className="mt-1 block break-words text-[10.5px] font-semibold text-muted">
                           {card.boardTitle} · {card.listTitle}
                         </span>
                         {card.priority !== 'none' ? (
@@ -386,7 +386,7 @@ export function PlannerView({
                 >
                   <ChevronLeft size={17} aria-hidden="true" />
                 </button>
-                <span className="inline-flex h-11 min-w-0 items-center justify-center truncate rounded-2xl border border-line bg-surface px-2 text-[13px] font-bold text-ink">
+                <span className="inline-flex min-h-11 min-w-0 items-center justify-center rounded-2xl border border-line bg-surface px-2 py-1 text-center text-[13px] font-bold leading-tight text-ink">
                   {rangeLabel}
                 </span>
                 <button

@@ -551,8 +551,8 @@ test('team mode: concurrent card edits merge, and an offline same-card edit relo
   // Both clients edit a different card from the same base at the same time.
   await adminPage.getByRole('button', { name: 'Open card: Sync card A' }).click();
   await memberPage.getByRole('button', { name: 'Open card: Sync card B' }).click();
-  const adminDialog = adminPage.getByRole('dialog', { name: 'Card: Sync card A' });
-  const memberDialog = memberPage.getByRole('dialog', { name: 'Card: Sync card B' });
+  const adminDialog = adminPage.getByRole('dialog', { name: /^Card: / });
+  const memberDialog = memberPage.getByRole('dialog', { name: /^Card: / });
   await adminDialog.getByRole('textbox', { name: 'Card title' }).fill('Sync card A edited');
   await memberDialog.getByRole('textbox', { name: 'Card title' }).fill('Sync card B edited');
   await adminDialog.getByRole('textbox', { name: 'Card title' }).press('Enter');
@@ -568,14 +568,14 @@ test('team mode: concurrent card edits merge, and an offline same-card edit relo
   // Member goes offline, edits card A, while Admin edits the same card online.
   await memberContext.setOffline(true);
   await memberPage.getByRole('button', { name: 'Open card: Sync card A edited' }).click();
-  const offlineDialog = memberPage.getByRole('dialog', { name: 'Card: Sync card A edited' });
+  const offlineDialog = memberPage.getByRole('dialog', { name: /^Card: / });
   await offlineDialog.getByRole('textbox', { name: 'Card title' }).fill('Member offline edit');
   await offlineDialog.getByRole('textbox', { name: 'Card title' }).press('Enter');
   await memberPage.keyboard.press('Escape');
   await expect(cardByTitle(memberPage, 'Member offline edit')).toBeVisible();
 
   await adminPage.getByRole('button', { name: 'Open card: Sync card A edited' }).click();
-  const onlineDialog = adminPage.getByRole('dialog', { name: 'Card: Sync card A edited' });
+  const onlineDialog = adminPage.getByRole('dialog', { name: /^Card: / });
   await onlineDialog.getByRole('textbox', { name: 'Card title' }).fill('Admin online edit');
   await onlineDialog.getByRole('textbox', { name: 'Card title' }).press('Enter');
   await adminPage.keyboard.press('Escape');

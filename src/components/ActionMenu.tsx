@@ -220,7 +220,7 @@ export function ActionMenu({
                         {action.icon}
                       </span>
                     ) : null}
-                    <span className="min-w-0 flex-1 truncate">{action.label}</span>
+                    <span className="min-w-0 flex-1 break-words text-left">{action.label}</span>
                     {action.hint ? (
                       <span className="shrink-0 text-[11px] font-medium text-muted">{action.hint}</span>
                     ) : null}

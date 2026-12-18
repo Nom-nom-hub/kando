@@ -182,7 +182,7 @@ export function ListOverlayPreview({ list }: { list: BoardList }) {
   return (
     <div className="drag-overlay-list w-full rounded-[22px] border border-ink/[0.06] bg-canvas/95 p-3 shadow-lift backdrop-blur-sm">
       <div className="flex items-center justify-between gap-2 px-1">
-        <h3 className="truncate font-display text-[20px] font-semibold leading-tight tracking-[-0.015em] text-ink">
+        <h3 className="min-w-0 break-words font-display text-[20px] font-semibold leading-tight tracking-[-0.015em] text-ink">
           {list.title}
         </h3>
         <span className="inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-surface px-1.5 text-[11px] font-bold text-ink-soft shadow-sm">
@@ -193,7 +193,7 @@ export function ListOverlayPreview({ list }: { list: BoardList }) {
         {list.cards.slice(0, 3).map((card) => (
           <div
             key={card.id}
-            className="truncate rounded-[14px] border border-ink/[0.07] bg-surface px-3 py-2.5 text-[13px] font-semibold text-ink shadow-card"
+            className="break-words rounded-[14px] border border-ink/[0.07] bg-surface px-3 py-2.5 text-[13px] font-semibold text-ink shadow-card"
           >
             {card.title}
           </div>
@@ -558,7 +558,7 @@ export function ListColumn({
                   </div>
                 </div>
               ) : (
-                <p className="line-clamp-2 text-[11.5px] leading-relaxed text-muted">
+                <p className="break-words text-[11.5px] leading-relaxed text-muted">
                   {list.description}
                 </p>
               )}

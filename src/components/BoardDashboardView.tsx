@@ -54,7 +54,7 @@ function BarRow({
   return (
     <li className="min-w-0">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="min-w-0 truncate text-[12.5px] font-bold text-ink" title={title ?? label}>
+        <span className="min-w-0 break-words text-[12.5px] font-bold text-ink" title={title ?? label}>
           {label}
         </span>
         <span className="shrink-0 text-[12px] font-bold tabular-nums text-ink-soft">
@@ -176,7 +176,7 @@ function PriorityDonut({ slices, total }: { slices: CountSlice[]; total: number 
                 style={{ backgroundColor: slice.color ?? 'var(--color-muted)' }}
                 aria-hidden="true"
               />
-              <span className="truncate font-bold text-ink">{slice.label}</span>
+              <span className="min-w-0 break-words font-bold text-ink">{slice.label}</span>
             </span>
             <span className="shrink-0 font-bold tabular-nums text-ink-soft">
               {slice.count}
@@ -282,7 +282,7 @@ function DashboardBody({
         <h3 id="dash-stats-heading" className="sr-only">
           Board summary
         </h3>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">
           <StatCard
             label="Total cards"
             value={stats.total}
@@ -367,7 +367,8 @@ function DashboardBody({
                   ))}
                 </ul>
               </div>
-              <table className="sr-only" aria-label="Cards per list">
+              <div className="sr-only">
+              <table aria-label="Cards per list">
                 <thead>
                   <tr>
                     <th scope="col">List</th>
@@ -387,6 +388,7 @@ function DashboardBody({
                   ))}
                 </tbody>
               </table>
+              </div>
             </>
           )}
         </ChartCard>
@@ -464,7 +466,7 @@ function DashboardBody({
                             >
                               {member.initials}
                             </span>
-                            <span className="truncate text-[12.5px] font-bold text-ink" title={member.name}>
+                            <span className="min-w-0 break-words text-[12.5px] font-bold text-ink" title={member.name}>
                               {member.name}
                             </span>
                           </span>
@@ -505,7 +507,8 @@ function DashboardBody({
                   })}
                 </ul>
               </div>
-              <table className="sr-only">
+              <div className="sr-only">
+              <table>
                 <caption>Workload per member</caption>
                 <thead>
                   <tr>
@@ -528,6 +531,7 @@ function DashboardBody({
                   ))}
                 </tbody>
               </table>
+              </div>
             </>
           )}
         </ChartCard>
@@ -541,7 +545,8 @@ function DashboardBody({
           <div data-testid="dashboard-chart-priority">
             <PriorityDonut slices={data.priorities} total={stats.total} />
           </div>
-          <table className="sr-only">
+          <div className="sr-only">
+          <table>
             <caption>Cards per priority</caption>
             <thead>
               <tr>
@@ -560,6 +565,7 @@ function DashboardBody({
               ))}
             </tbody>
           </table>
+          </div>
         </ChartCard>
 
         <ChartCard
@@ -596,7 +602,8 @@ function DashboardBody({
                   ))}
                 </ul>
               </div>
-              <table className="sr-only">
+              <div className="sr-only">
+              <table>
                 <caption>Cards per label</caption>
                 <thead>
                   <tr>
@@ -613,6 +620,7 @@ function DashboardBody({
                   ))}
                 </tbody>
               </table>
+              </div>
             </>
           )}
         </ChartCard>
@@ -637,7 +645,7 @@ function DashboardBody({
                   return (
                     <div key={field.fieldId} className="min-w-0 rounded-2xl border border-line bg-paper p-3.5">
                       <div className="flex items-center justify-between gap-2">
-                        <h4 className="min-w-0 truncate text-[13px] font-bold text-ink" title={field.name}>
+                        <h4 className="min-w-0 break-words text-[13px] font-bold text-ink" title={field.name}>
                           {field.name}
                         </h4>
                         <span className="shrink-0 rounded-full bg-canvas px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-muted">

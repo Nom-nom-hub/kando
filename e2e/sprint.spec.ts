@@ -551,7 +551,7 @@ test('sprint home has a compact header, boards above the fold and side-by-side c
   expect(errors).toEqual([]);
 });
 
-test('sprint inbox fits about eight rows, has tabs, collapse, show more and one-line meta', async ({
+test('sprint inbox fits about eight rows, has tabs, collapse, show more and wrapping meta', async ({
   page,
 }) => {
   test.setTimeout(90_000);
@@ -590,7 +590,7 @@ test('sprint inbox fits about eight rows, has tabs, collapse, show more and one-
   });
   expect(visibleRows).toBeGreaterThanOrEqual(8);
 
-  // Two-column layout on wide screens and one-line card meta.
+  // Two-column layout on wide screens and wrapping card meta that never clips.
   const assignedPanel = page.getByRole('region', { name: 'Assigned to you' });
   const overduePanel = page.getByRole('region', { name: 'Overdue' });
   const assignedBox = await rectOf(assignedPanel);
@@ -602,10 +602,20 @@ test('sprint inbox fits about eight rows, has tabs, collapse, show more and one-
   const metaMetrics = await meta.evaluate((el) => {
     const r = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
-    return { height: r.height, whiteSpace: cs.whiteSpace, overflow: cs.overflow };
+    return {
+      height: r.height,
+      whiteSpace: cs.whiteSpace,
+      flexWrap: cs.flexWrap,
+      overflowX: cs.overflowX,
+      clientWidth: el.clientWidth,
+      scrollWidth: el.scrollWidth,
+    };
   });
-  expect(metaMetrics.whiteSpace).toBe('nowrap');
-  expect(metaMetrics.height).toBeLessThanOrEqual(24);
+  expect(metaMetrics.whiteSpace).toBe('normal');
+  expect(metaMetrics.flexWrap).toBe('wrap');
+  expect(metaMetrics.overflowX).not.toBe('hidden');
+  expect(metaMetrics.scrollWidth).toBeLessThanOrEqual(metaMetrics.clientWidth + 1);
+  expect(metaMetrics.height).toBeLessThanOrEqual(44);
 
   // A section caps at five rows and Show more reveals the rest; it can collapse.
   await expect(assignedPanel.locator('button[aria-label^="Open card:"]')).toHaveCount(5);

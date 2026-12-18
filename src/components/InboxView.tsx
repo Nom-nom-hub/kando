@@ -82,52 +82,52 @@ function InboxRows({
                 type="button"
                 onClick={() => onJump(item.boardId, item.cardId)}
                 aria-label={`${compact ? 'Open inbox card' : 'Open card'}: ${item.cardTitle}`}
-                className={`group flex w-full items-center gap-2.5 rounded-xl border border-line bg-paper text-left transition hover:border-line-strong hover:bg-surface ${
+                className={`group flex w-full items-start gap-2.5 rounded-xl border border-line bg-paper text-left transition hover:border-line-strong hover:bg-surface ${
                   compact ? 'px-2.5 py-2' : 'px-3 py-2'
                 }`}
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13.5px] font-bold leading-snug text-ink">
+                  <span className="block break-words text-left text-[13.5px] font-bold leading-snug text-ink">
                     {item.cardTitle}
                   </span>
                   <span
                     data-inbox-meta
-                    className="mt-0.5 flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap text-[11px] font-semibold text-muted"
+                    className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-[11px] font-semibold leading-snug text-muted"
                   >
-                    <span className={`truncate ${compact ? 'min-w-0 flex-1' : 'max-w-[45%]'}`}>
-                      {item.boardTitle}
-                    </span>
+                    <span className="min-w-0 break-words">{item.boardTitle}</span>
                     {!compact ? (
                       <>
-                        <span aria-hidden="true">·</span>
-                        <span className="max-w-[35%] truncate">{item.listTitle}</span>
+                        <span aria-hidden="true" className="shrink-0">·</span>
+                        <span className="min-w-0 break-words">{item.listTitle}</span>
                       </>
                     ) : null}
                     {item.dueDate && dueState ? (
                       <>
-                        <span aria-hidden="true">·</span>
-                        <span className={`inline-flex shrink-0 items-center gap-1 ${dueTextClass(item, now)}`}>
-                          <CalendarDays size={12} aria-hidden="true" />
-                          {formatDueDate(item.dueDate, now)}
-                          {item.dueDone ? ' · done' : ''}
+                        <span aria-hidden="true" className="shrink-0">·</span>
+                        <span className={`inline-flex max-w-full items-center gap-1 ${dueTextClass(item, now)}`}>
+                          <CalendarDays size={12} aria-hidden="true" className="shrink-0" />
+                          <span className="min-w-0 break-words">
+                            {formatDueDate(item.dueDate, now)}
+                            {item.dueDone ? ' · done' : ''}
+                          </span>
                         </span>
                       </>
                     ) : null}
                     {item.priority !== 'none' ? (
                       <>
-                        <span aria-hidden="true">·</span>
+                        <span aria-hidden="true" className="shrink-0">·</span>
                         <span
-                          className={`inline-flex shrink-0 items-center gap-1 ${priorityTextClass(item.priority)}`}
+                          className={`inline-flex max-w-full items-center gap-1 ${priorityTextClass(item.priority)}`}
                         >
-                          <Flag size={11} aria-hidden="true" />
+                          <Flag size={11} aria-hidden="true" className="shrink-0" />
                           {PRIORITY_LABELS[item.priority]}
                         </span>
                       </>
                     ) : null}
                     {showReason && item.reasons.length > 0 ? (
                       <>
-                        <span aria-hidden="true">·</span>
-                        <span className="shrink-0 text-ink-soft">
+                        <span aria-hidden="true" className="shrink-0">·</span>
+                        <span className="min-w-0 break-words text-ink-soft">
                           {item.reasons
                             .map((reason) => (reason === 'watching' ? 'Watching' : 'Mentioned'))
                             .join(', ')}
@@ -216,7 +216,7 @@ function InboxSection({
               ) : (
                 <ChevronDown size={16} aria-hidden="true" className="text-muted" />
               )}
-              <span className="min-w-0 flex-1 truncate">{title}</span>
+              <span className="min-w-0 flex-1 break-words text-left">{title}</span>
               <span className="rounded-full bg-ink/[0.07] px-2 py-0.5 text-[11px] font-bold text-ink-soft">
                 {count}
               </span>
@@ -255,34 +255,43 @@ function ActivityList({
   const hidden = items.length - visible.length;
   return (
     <>
-      <ol className={`mt-2 grid gap-1.5 ${compact ? '' : 'md:grid-cols-2'}`}>
-        {visible.map((item) => (
-          <li key={`${item.boardId}-${item.cardId}-${item.id}`}>
-            <button
-              type="button"
-              onClick={() => onJump(item.boardId, item.cardId)}
-              aria-label={compact ? `Open inbox activity: ${item.cardTitle}` : undefined}
-              className="flex w-full items-center gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-left transition hover:border-line-strong hover:bg-surface"
-            >
-              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-canvas text-ink-soft">
-                <MessageSquare size={13} aria-hidden="true" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[12.5px] leading-snug text-ink-soft">
-                  <span className="font-bold text-ink">{item.author}</span> {item.message}
+      <div
+        data-testid="inbox-activity-scroll"
+        className={
+          compact
+            ? 'kando-scroll mt-2 max-h-[min(22rem,42vh)] overflow-y-auto overflow-x-hidden pr-1'
+            : 'mt-2'
+        }
+      >
+        <ol className={`grid gap-1.5 ${compact ? '' : 'md:grid-cols-2'}`}>
+          {visible.map((item) => (
+            <li key={`${item.boardId}-${item.cardId}-${item.id}`}>
+              <button
+                type="button"
+                onClick={() => onJump(item.boardId, item.cardId)}
+                aria-label={compact ? `Open inbox activity: ${item.cardTitle}` : undefined}
+                className="flex w-full items-start gap-2 rounded-xl border border-line bg-paper px-3 py-2 text-left transition hover:border-line-strong hover:bg-surface"
+              >
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-canvas text-ink-soft">
+                  <MessageSquare size={13} aria-hidden="true" />
                 </span>
-                <span className="mt-0.5 flex min-w-0 items-center gap-1.5 truncate text-[11px] font-semibold text-muted">
-                  <span className="truncate font-bold text-ink">{item.cardTitle}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="truncate">{item.boardTitle}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="shrink-0">{formatTimestamp(item.createdAt, now)}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-left text-[12.5px] leading-snug text-ink-soft">
+                    <span className="font-bold text-ink">{item.author}</span> {item.message}
+                  </span>
+                  <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-left text-[11px] font-semibold leading-snug text-muted">
+                    <span className="min-w-0 break-words font-bold text-ink">{item.cardTitle}</span>
+                    <span aria-hidden="true" className="shrink-0">·</span>
+                    <span className="min-w-0 break-words">{item.boardTitle}</span>
+                    <span aria-hidden="true" className="shrink-0">·</span>
+                    <span className="shrink-0">{formatTimestamp(item.createdAt, now)}</span>
+                  </span>
                 </span>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ol>
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
       {items.length > SECTION_LIMIT ? (
         <button
           type="button"
@@ -372,9 +381,9 @@ export function InboxView({
     return (
       <main
         data-testid="inbox-pane"
-        className="kando-scroll flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-canvas"
+        className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-canvas"
       >
-        <div className="sticky top-0 z-20 flex-none border-b border-line bg-paper/95 px-3 py-2 backdrop-blur-md">
+        <div className="relative z-20 flex-none border-b border-line bg-paper/95 px-3 py-2 backdrop-blur-md">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <span className="grid h-7 w-7 shrink-0 place-items-center rounded-xl bg-ember-soft text-ember-strong">
@@ -397,10 +406,10 @@ export function InboxView({
           </div>
         </div>
 
-        <div className="flex-1 space-y-2.5 p-2.5">
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden p-2.5">
           <aside
             aria-label="Inbox quick capture"
-            className="rounded-2xl border border-line bg-surface p-2.5 shadow-card"
+            className="shrink-0 rounded-2xl border border-line bg-surface p-2.5 shadow-card"
           >
             {readOnly ? (
               <p className="rounded-xl border border-dashed border-line bg-canvas/40 px-2.5 py-2 text-[13px] leading-snug text-muted">
@@ -491,7 +500,7 @@ export function InboxView({
           <div
             role="tablist"
             aria-label="Inbox filters"
-            className="grid grid-cols-2 gap-1 rounded-2xl border border-line bg-surface p-1"
+            className="flex shrink-0 flex-wrap gap-1 rounded-2xl border border-line bg-surface p-1"
           >
             {tabs.map((tab) => {
               const selected = filter === tab.id;
@@ -502,7 +511,7 @@ export function InboxView({
                   role="tab"
                   aria-selected={selected}
                   onClick={() => setFilter(tab.id)}
-                  className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-xl px-2 text-[13px] font-bold transition ${
+                  className={`inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-[13px] font-bold transition ${
                     selected
                       ? 'bg-ink text-paper shadow-sm'
                       : 'text-ink-soft hover:bg-canvas hover:text-ink'
@@ -510,7 +519,7 @@ export function InboxView({
                 >
                   {tab.label}
                   <span
-                    className={`rounded-full px-1.5 py-0.5 text-[13px] leading-none ${
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[13px] leading-none ${
                       selected ? 'bg-paper/20 text-paper' : 'bg-ink/[0.07] text-ink-soft'
                     }`}
                   >
@@ -521,6 +530,10 @@ export function InboxView({
             })}
           </div>
 
+          <div
+            data-testid="inbox-content"
+            className="kando-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto overflow-x-hidden pr-0.5"
+          >
           {totalItems === 0 ? (
             <div className="rounded-2xl border border-dashed border-line-strong bg-surface/70 px-4 py-6 text-center shadow-card">
               <div className="mx-auto grid h-10 w-10 place-items-center rounded-2xl bg-canvas text-ember-strong">
@@ -635,6 +648,7 @@ export function InboxView({
               ) : null}
             </div>
           )}
+          </div>
         </div>
       </main>
     );

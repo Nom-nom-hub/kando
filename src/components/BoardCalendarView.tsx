@@ -96,7 +96,7 @@ export function BoardCalendarView({ board, filters, now, onOpenCard }: BoardCale
                       onClick={() => setSelectedDay(cell.date!)}
                       aria-label={`Select ${cell.date}${dayCards.length ? `, ${dayCards.length} cards` : ''}`}
                       aria-pressed={selected}
-                      className={`grid h-11 w-11 place-items-center rounded-full px-1 text-[12px] font-bold transition sm:h-6 sm:w-6 sm:min-w-6 sm:px-1.5 sm:text-[11px] ${
+                      className={`grid h-11 w-11 shrink-0 place-items-center whitespace-nowrap rounded-full p-0 text-[12px] font-bold transition sm:h-7 sm:w-7 sm:min-w-7 sm:text-[11px] ${
                         cell.isToday
                           ? 'bg-ember-strong text-white'
                           : cell.inMonth
@@ -121,7 +121,7 @@ export function BoardCalendarView({ board, filters, now, onOpenCard }: BoardCale
                             type="button"
                             onClick={() => onOpenCard(item.card.id)}
                             title={item.card.title}
-                            className={`block w-full truncate rounded-md px-1.5 py-1 text-left text-[10.5px] font-bold transition hover:brightness-95 ${
+                            className={`block w-full whitespace-normal break-words rounded-md px-1.5 py-1 text-left text-[10.5px] font-bold leading-tight transition hover:brightness-95 ${
                               badge === 'done'
                                 ? 'bg-fern-soft text-fern'
                                 : badge === 'overdue'
@@ -181,11 +181,11 @@ export function BoardCalendarView({ board, filters, now, onOpenCard }: BoardCale
                   onClick={() => onOpenCard(item.card.id)}
                   className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-line bg-paper px-3 py-2.5 text-left transition hover:border-line-strong"
                 >
-                  <span className="min-w-0">
-                    <span className="block truncate text-[13px] font-bold text-ink">
+                  <span className="min-w-0 flex-1">
+                    <span className="block break-words text-[13px] font-bold leading-snug text-ink">
                       {item.card.title}
                     </span>
-                    <span className="mt-0.5 block text-[11px] font-semibold text-muted">
+                    <span className="mt-0.5 block break-words text-[11px] font-semibold text-muted">
                       {item.listTitle}
                     </span>
                   </span>

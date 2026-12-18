@@ -168,7 +168,7 @@ function ActivityRow({
               ) : (
                 <User size={11} aria-hidden="true" className="shrink-0" />
               )}
-              <span className="truncate">{event.author}</span>
+              <span className="min-w-0 break-words">{event.author}</span>
             </span>
             <time
               dateTime={event.createdAt}
@@ -186,7 +186,7 @@ function ActivityRow({
                 onClick={() => onJump(event.boardId, event.cardId as string)}
                 aria-label={`Open card ${event.cardTitle}`}
                 title={`Open card: ${event.cardTitle}`}
-                className="line-clamp-2 min-h-11 max-w-full break-words py-1 text-left text-[13.5px] font-bold leading-snug text-ink underline-offset-2 transition hover:text-ember-strong hover:underline focus-visible:text-ember-strong focus-visible:underline"
+                className="min-h-11 max-w-full break-words py-1 text-left text-[13.5px] font-bold leading-snug text-ink underline-offset-2 transition hover:text-ember-strong hover:underline focus-visible:text-ember-strong focus-visible:underline"
               >
                 {event.cardTitle}
               </button>
@@ -201,9 +201,9 @@ function ActivityRow({
           </div>
 
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="inline-flex h-6 max-w-full items-center gap-1.5 rounded-full border border-line bg-canvas/70 px-2.5 text-[11px] font-semibold text-ink-soft">
+            <span className="inline-flex min-h-6 max-w-full items-center gap-1.5 rounded-full border border-line bg-canvas/70 px-2.5 py-0.5 text-left text-[11px] font-semibold leading-snug text-ink-soft">
               <LayoutGrid size={11} aria-hidden="true" className="shrink-0" />
-              <span className="truncate">{event.boardTitle}</span>
+              <span className="min-w-0 break-words">{event.boardTitle}</span>
             </span>
           </div>
         </div>

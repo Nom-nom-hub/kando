@@ -88,6 +88,7 @@ html[data-theme="dark"] {
     font-feature-settings: "ss01" 1, "cv11" 1;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    overflow-wrap: anywhere;
     overflow-x: clip;
   }
 
@@ -122,6 +123,11 @@ html[data-theme="dark"] {
     color: var(--color-muted);
     opacity: 1;
   }
+}
+
+/* Long unbroken text must also shrink inside flex and grid items. */
+.break-words {
+  overflow-wrap: anywhere;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -992,8 +998,7 @@ html.pane-resizing * {
   [role="button"][aria-label^="Edit board title:"],
   [role="button"][aria-label^="Edit list title:"],
   [role="button"][aria-label^="Edit card title:"] {
-    display: inline-flex;
-    align-items: center;
+    display: block;
     min-height: 44px;
     padding-top: 10px;
     padding-bottom: 10px;

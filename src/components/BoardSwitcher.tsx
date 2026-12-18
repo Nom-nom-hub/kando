@@ -294,7 +294,7 @@ export function BoardSwitcher({
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
-            <span className="truncate text-[13px] font-bold text-ink">{board.title}</span>
+            <span className="min-w-0 break-words text-left text-[13px] font-bold leading-snug text-ink">{board.title}</span>
             {board.starred ? (
               <Star
                 size={12}
@@ -305,7 +305,7 @@ export function BoardSwitcher({
             ) : null}
           </span>
           {board.description ? (
-            <span id={descriptionId} className="mt-0.5 block truncate text-[11.5px] text-muted">
+            <span id={descriptionId} className="mt-0.5 block break-words text-left text-[11.5px] leading-snug text-muted">
               {board.description}
             </span>
           ) : null}
@@ -354,10 +354,10 @@ export function BoardSwitcher({
           }
         }}
         onDoubleClick={(event) => event.stopPropagation()}
-        className={`inline-flex h-10 min-w-0 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px] font-bold text-ink transition hover:bg-canvas sm:h-9 ${buttonClassName}`}
+        className={`inline-flex h-10 min-w-0 max-w-full items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-left text-[13px] font-bold text-ink transition hover:bg-canvas sm:h-9 ${buttonClassName}`}
       >
         <LayoutGrid size={14} aria-hidden="true" className="hidden shrink-0 text-ember-strong sm:block" />
-        <span className="min-w-0 truncate">{label}</span>
+        <span className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap kando-chip-row text-left">{label}</span>
         <ChevronDown size={14} aria-hidden="true" className="hidden shrink-0 text-muted sm:block" />
       </button>
       {open

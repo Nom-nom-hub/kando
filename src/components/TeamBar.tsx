@@ -97,7 +97,7 @@ export function TeamBar({
           {statusLabel}
         </span>
 
-        <span className="hidden min-w-0 max-w-[200px] truncate text-[11.5px] font-semibold text-muted md:inline">
+        <span className="hidden min-w-0 max-w-[200px] break-words text-[11.5px] font-semibold leading-snug text-muted md:inline">
           {server.name}
         </span>
 
@@ -125,7 +125,7 @@ export function TeamBar({
               ) : null}
             </span>
           ) : null}
-          <span className="truncate text-[11.5px] font-semibold text-ink-soft">{presenceText}</span>
+          <span className="min-w-0 break-words text-[11.5px] font-semibold leading-snug text-ink-soft">{presenceText}</span>
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-1.5">

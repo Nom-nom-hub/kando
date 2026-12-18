@@ -199,7 +199,7 @@ export function WorkspaceDialog({
                     }`}
                   >
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-[13.5px] font-bold text-ink">
+                      <span className="min-w-0 flex-1 break-words text-left text-[13.5px] font-bold leading-snug text-ink">
                         {item.name}
                       </span>
                       {isActive ? (

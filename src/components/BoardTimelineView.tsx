@@ -193,7 +193,7 @@ export function BoardTimelineView({ board, filters, now, onOpenCard }: BoardTime
                       className="absolute inset-y-0 flex items-center overflow-hidden border-l border-line/70 pl-2 pr-1 text-[11px] font-bold text-ink-soft first:border-l-0"
                       style={{ left: column.x, width: column.width }}
                     >
-                      <span className="truncate">{column.label}</span>
+                      <span className="min-w-0 whitespace-normal break-words leading-tight">{column.label}</span>
                     </div>
                   ))}
                   {data.todayX !== null ? (
@@ -222,7 +222,7 @@ export function BoardTimelineView({ board, filters, now, onOpenCard }: BoardTime
                       style={{ top: group.top, height: TIMELINE_GROUP_HEIGHT }}
                       title={group.title}
                     >
-                      <span className="truncate text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-soft">
+                      <span className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap kando-chip-row text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-soft">
                         {group.title}
                       </span>
                       {group.isDoneList ? (
@@ -252,7 +252,7 @@ export function BoardTimelineView({ board, filters, now, onOpenCard }: BoardTime
                         style={{ background: PRIORITY_BAR[bar.priority].bg }}
                         aria-hidden="true"
                       />
-                      <span className="truncate text-[12px] font-bold text-ink">{bar.card.title}</span>
+                      <span className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap kando-chip-row text-[12px] font-bold text-ink">{bar.card.title}</span>
                       {bar.blocks || bar.blockedBy ? (
                         <Link2
                           size={11}
@@ -382,7 +382,7 @@ export function BoardTimelineView({ board, filters, now, onOpenCard }: BoardTime
                         {bar.blocks || bar.blockedBy ? (
                           <Link2 size={11} className="shrink-0" aria-hidden="true" />
                         ) : null}
-                        {showText ? <span className="truncate">{bar.card.title}</span> : null}
+                        {showText ? <span className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap kando-chip-row">{bar.card.title}</span> : null}
                         {!showText && showIcon && !bar.blocks && !bar.blockedBy ? (
                           <span
                             className="mx-auto h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-60"
@@ -473,7 +473,7 @@ export function BoardTimelineView({ board, filters, now, onOpenCard }: BoardTime
                     title={`${ref.title} · ${ref.listTitle}`}
                     className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1.5 text-left text-[12px] font-bold text-ink transition hover:border-line-strong hover:bg-canvas"
                   >
-                    <span className="truncate">{ref.title}</span>
+                    <span className="min-w-0 break-words">{ref.title}</span>
                     <span className="shrink-0 text-[10.5px] font-semibold text-muted">
                       {ref.listTitle}
                     </span>
@@ -505,7 +505,7 @@ export function BoardTimelineView({ board, filters, now, onOpenCard }: BoardTime
                     title={`${ref.title} · ${formatRefDates(ref)}`}
                     className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-full border border-line bg-paper px-3 py-1.5 text-left text-[12px] font-bold text-ink transition hover:border-line-strong hover:bg-canvas"
                   >
-                    <span className="truncate">{ref.title}</span>
+                    <span className="min-w-0 break-words">{ref.title}</span>
                     <span className="shrink-0 text-[10.5px] font-semibold text-muted">
                       {formatRefDates(ref)}
                     </span>

@@ -451,7 +451,7 @@ export function LinksSection({ board, card, displayName, readOnly, onChange }: E
                 )}
                 {LINK_TYPE_LABELS[linkType]}
               </span>
-              <span className="min-w-0 flex-1 truncate text-[13px] font-bold text-ink">
+              <span className="min-w-0 flex-1 break-words text-[13px] font-bold text-ink">
                 {target.title}
               </span>
               {!readOnly ? (
@@ -522,7 +522,7 @@ export function LinksSection({ board, card, displayName, readOnly, onChange }: E
                     onClick={() => addLink(target)}
                     className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-[12.5px] font-bold text-ink transition hover:bg-surface"
                   >
-                    <span className="truncate">{target.title}</span>
+                    <span className="min-w-0 break-words text-left">{target.title}</span>
                     <span className="shrink-0 text-[11px] font-bold text-ember-strong">
                       Link as {LINK_TYPE_LABELS[type]}
                     </span>
@@ -616,14 +616,14 @@ export function SubtasksSection({ board, card, displayName, readOnly, onChange }
                   className="h-4 w-4 shrink-0 accent-[#2F8061]"
                 />
                 <span
-                  className={`min-w-0 flex-1 truncate text-[13px] font-bold ${
+                  className={`min-w-0 flex-1 break-words text-[13px] font-bold ${
                     complete ? 'text-muted line-through' : 'text-ink'
                   }`}
                 >
                   {subtask.title}
                 </span>
                 {listTitle ? (
-                  <span className="shrink-0 rounded-full bg-canvas px-2 py-0.5 text-[10.5px] font-bold text-muted">
+                  <span className="max-w-[45%] shrink-0 break-words rounded-full bg-canvas px-2 py-0.5 text-[10.5px] font-bold text-muted">
                     {listTitle}
                   </span>
                 ) : null}
@@ -822,10 +822,11 @@ export function CardFieldChips({ board, card }: { board: Board; card: Card }) {
       {chips.map((chip) => (
         <span
           key={chip.id}
-          className="inline-flex h-[22px] max-w-full items-center gap-1 truncate rounded-lg bg-canvas px-1.5 text-[10.5px] font-bold text-ink-soft"
+          className="inline-flex min-h-[22px] max-w-full items-start rounded-lg bg-canvas px-1.5 py-0.5 text-left text-[10.5px] font-bold leading-snug text-ink-soft"
         >
-          <span className="text-muted">{chip.name}:</span>
-          {chip.label}
+          <span className="min-w-0 break-words">
+            <span className="text-muted">{chip.name}:</span> {chip.label}
+          </span>
         </span>
       ))}
     </div>

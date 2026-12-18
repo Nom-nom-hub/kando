@@ -65,7 +65,7 @@ function ProfileButton({ displayName, onClick, compact = false }: ProfileButtonP
       <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink text-[11px] font-bold text-paper">
         {initial}
       </span>
-      <span className="hidden max-w-[80px] truncate">{displayName}</span>
+      <span className="hidden max-w-[80px] break-words">{displayName}</span>
       <Settings2 size={15} aria-hidden="true" className="hidden text-muted" />
     </button>
   );
@@ -256,10 +256,10 @@ export function AppHeader({
       title={activeWorkspace.name}
       actions={workspaceActions}
       align="start"
-      buttonClassName="inline-flex h-9 min-w-[96px] max-w-[220px] items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px] font-bold text-ink transition hover:bg-canvas"
+      buttonClassName="inline-flex h-9 min-w-[96px] max-w-[136px] items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-left text-[13px] font-bold text-ink transition hover:bg-canvas 2xl:max-w-[170px]"
     >
       <FolderKanban size={15} aria-hidden="true" className="shrink-0 text-ember-strong" />
-      <span className="truncate">{activeWorkspace.name}</span>
+      <span className="min-w-0 overflow-x-auto whitespace-nowrap kando-chip-row">{activeWorkspace.name}</span>
       <ChevronDown size={14} aria-hidden="true" className="shrink-0 text-muted" />
     </ActionMenu>
   );
@@ -449,7 +449,7 @@ export function AppHeader({
         </div>
 
         {/* Desktop header. */}
-        <div className="mx-auto hidden w-full max-w-[1440px] items-center gap-2 px-6 xl:flex xl:h-[68px]">
+        <div className="mx-auto hidden w-full max-w-[1440px] items-center gap-2 px-5 xl:flex xl:h-[68px] 2xl:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-2">
             {showBack ? (
               <button
@@ -472,13 +472,13 @@ export function AppHeader({
                   type="button"
                   onClick={onGoHome}
                   title="All boards"
-                  className="ml-1 inline-flex h-9 items-center gap-1 rounded-full px-3 text-[13px] font-bold text-ink-soft transition hover:bg-ink/[0.06] hover:text-ink"
+                  className="ml-1 inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 text-[13px] font-bold text-ink-soft transition hover:bg-ink/[0.06] hover:text-ink"
                 >
                   <ChevronLeft size={16} aria-hidden="true" />
                   All boards
                 </button>
                 <span className="mx-0.5 h-5 w-px bg-ink/10" aria-hidden="true" />
-                <div className="ml-0.5 flex min-w-0 shrink items-center">{boardSwitcher}</div>
+                <div className="ml-0.5 flex min-w-0 max-w-[150px] shrink items-center">{boardSwitcher}</div>
                 <div className="min-w-[60px] flex-1">
                   <EditableTitle
                     as="h1"
@@ -487,7 +487,7 @@ export function AppHeader({
                     ariaLabel="board title"
                     maxLength={80}
                     className="font-display text-[20px] font-semibold leading-tight tracking-[-0.02em] text-ink"
-                    viewClassName="block truncate"
+                    viewClassName="block max-w-full overflow-x-auto whitespace-nowrap kando-chip-row"
                   />
                 </div>
               </>
@@ -499,7 +499,7 @@ export function AppHeader({
             )}
           </div>
 
-          <div className="w-[240px] flex-none">
+          <div className="w-[184px] flex-none 2xl:w-[240px]">
             <SearchBox
               workspace={workspace}
               currentBoardId={board?.id}
@@ -535,7 +535,7 @@ export function AppHeader({
             {myCardsButton}
             <span
               title={undoTitle}
-              className="hidden h-10 max-w-[150px] items-center truncate rounded-full bg-surface/60 px-3 text-[11px] font-semibold text-muted 2xl:inline-flex"
+              className="hidden h-10 max-w-[150px] items-center overflow-x-auto whitespace-nowrap kando-chip-row rounded-full bg-surface/60 px-3 text-[11px] font-semibold text-muted 2xl:inline-flex"
             >
               {undoLabel ? `Undo: ${undoLabel}` : 'Nothing to undo'}
             </span>

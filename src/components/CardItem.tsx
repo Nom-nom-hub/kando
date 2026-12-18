@@ -83,15 +83,15 @@ export function LabelChips({
         return (
           <span
             key={labelId}
-            className="inline-flex h-[22px] items-center gap-1.5 rounded-full border px-2 text-[10.5px] font-bold leading-none"
+            className="inline-flex min-h-[22px] max-w-full items-start gap-1.5 rounded-full border px-2 py-0.5 text-left text-[10.5px] font-bold leading-tight"
             style={{ backgroundColor: style.bg, color: style.text, borderColor: style.border }}
           >
             <span
-              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full"
               style={{ backgroundColor: label.color }}
               aria-hidden="true"
             />
-            {label.name}
+            <span className="min-w-0 break-words">{label.name}</span>
           </span>
         );
       })}
@@ -426,7 +426,7 @@ export function CardCoverStrip({
           </span>
         )}
         {cover.title ? (
-          <span className="pointer-events-none absolute inset-x-2 bottom-2 truncate rounded-md bg-black/60 px-1.5 py-0.5 text-[10.5px] font-bold text-white">
+          <span className="pointer-events-none absolute inset-x-2 bottom-2 break-words rounded-md bg-black/60 px-1.5 py-0.5 text-left text-[10.5px] font-bold leading-snug text-white">
             {cover.title}
           </span>
         ) : null}
@@ -813,7 +813,7 @@ export function SortableCard({
             }}
             onEditEnd={() => setEditingTitle(false)}
             className="kando-card-title text-[14px] font-semibold leading-[1.38] tracking-[-0.005em] text-ink"
-            viewClassName="line-clamp-3"
+            viewClassName="block break-words"
           />
 
           {members.length > 0 ? (

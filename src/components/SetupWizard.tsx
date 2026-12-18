@@ -346,7 +346,7 @@ export function SetupWizard({ initial, onAuthed, onFinished }: SetupWizardProps)
                         }`}
                       />
                       <span
-                        className={`mt-1.5 hidden truncate text-[11px] font-bold sm:block ${
+                        className={`mt-1.5 hidden break-words text-[11px] font-bold leading-snug sm:block ${
                           current ? 'text-ink' : complete ? 'text-ink-soft' : 'text-muted'
                         }`}
                       >
@@ -760,7 +760,7 @@ export function SetupWizard({ initial, onAuthed, onFinished }: SetupWizardProps)
               <div data-testid="setup-step-done" className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-paper px-3.5 py-2.5">
                   <Link2 size={14} aria-hidden="true" className="shrink-0 text-ember-strong" />
-                  <span className="min-w-0 flex-1 truncate font-mono text-[12px] font-semibold text-ink">
+                  <span className="min-w-0 flex-1 break-words font-mono text-[12px] font-semibold text-ink">
                     {serverUrl}
                   </span>
                   <button

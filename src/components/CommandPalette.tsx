@@ -176,10 +176,10 @@ export function CommandPalette({
                       <StickyNote size={15} aria-hidden="true" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13.5px] font-bold text-ink">
+                      <span className="block break-words text-[13.5px] font-bold leading-snug text-ink">
                         {card.cardTitle}
                       </span>
-                      <span className="mt-0.5 block truncate text-[11.5px] font-semibold text-muted">
+                      <span className="mt-0.5 block break-words text-[11.5px] font-semibold leading-snug text-muted">
                         {card.boardTitle} · {card.listTitle}
                         {card.snippet ? ` · ${card.snippet}` : ''}
                       </span>
@@ -219,11 +219,11 @@ export function CommandPalette({
                       {action.icon ?? <Command size={15} aria-hidden="true" />}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13.5px] font-bold text-ink">
+                      <span className="block break-words text-[13.5px] font-bold leading-snug text-ink">
                         {action.label}
                       </span>
                       {action.hint ? (
-                        <span className="mt-0.5 block truncate text-[11.5px] font-semibold text-muted">
+                        <span className="mt-0.5 block break-words text-[11.5px] font-semibold leading-snug text-muted">
                           {action.hint}
                         </span>
                       ) : null}

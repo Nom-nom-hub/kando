@@ -718,7 +718,7 @@ export function AdminDialog({
                               </span>
                               <div className="min-w-[160px] flex-1">
                                 <p className="flex flex-wrap items-center gap-2 text-[13.5px] font-bold text-ink">
-                                  <span className="truncate">{member.displayName}</span>
+                                  <span className="min-w-0 break-words">{member.displayName}</span>
                                   {isSelf ? (
                                     <span className="rounded-full bg-ink px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-paper">
                                       You
@@ -730,7 +730,7 @@ export function AdminDialog({
                                     </span>
                                   ) : null}
                                 </p>
-                                <p className="truncate text-[12px] text-muted">{member.email}</p>
+                                <p className="break-words text-[12px] text-muted">{member.email}</p>
                                 <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11.5px] font-semibold text-ink-soft">
                                   <span
                                     aria-hidden="true"
@@ -974,7 +974,7 @@ export function AdminDialog({
                                 Created {formatWhen(invite.createdAt)} · expires{' '}
                                 {formatWhen(invite.expiresAt)}
                               </p>
-                              <p className="mt-1 truncate text-[11.5px] font-semibold text-ink-soft">
+                              <p className="mt-1 break-words text-[11.5px] font-semibold text-ink-soft">
                                 {inviteUrlFor(invite.path, inviteBase)}
                               </p>
                             </div>

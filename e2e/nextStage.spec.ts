@@ -232,12 +232,19 @@ test('status chip overlays a fixed header slot with zero layout shift and stays 
         b.textContent?.includes('Undo'),
       );
       const ur = undoButton?.getBoundingClientRect();
+      const mr = message?.getBoundingClientRect();
       return {
         position: getComputedStyle(el).position,
         box: { x: r.x, y: r.y, width: r.width, height: r.height },
         undo: ur ? { x: ur.x, y: ur.y, width: ur.width, height: ur.height } : null,
+        messageBox: mr ? { x: mr.x, y: mr.y, width: mr.width, height: mr.height } : null,
         messageOverflow: message ? getComputedStyle(message).overflow : null,
         messageTextOverflow: message ? getComputedStyle(message).textOverflow : null,
+        messageWhiteSpace: message ? getComputedStyle(message).whiteSpace : null,
+        messageClipped: message
+          ? message.scrollWidth > message.clientWidth + 1 ||
+            message.scrollHeight > message.clientHeight + 1
+          : null,
         innerWidth: window.innerWidth,
         innerHeight: window.innerHeight,
       };
@@ -264,8 +271,15 @@ test('status chip overlays a fixed header slot with zero layout shift and stays 
     expect(chip.undo!.x + chip.undo!.width, `undo viewport ${viewport.width}`).toBeLessThanOrEqual(
       chip.innerWidth + 0.5,
     );
-    expect(chip.messageOverflow, `message overflow ${viewport.width}`).toBe('hidden');
-    expect(chip.messageTextOverflow, `message ellipsis ${viewport.width}`).toBe('ellipsis');
+    expect(chip.messageOverflow, `message overflow ${viewport.width}`).toBe('visible');
+    expect(chip.messageTextOverflow, `message text overflow ${viewport.width}`).not.toBe('ellipsis');
+    expect(chip.messageWhiteSpace, `message wrap ${viewport.width}`).toBe('normal');
+    expect(chip.messageClipped, `message clipped ${viewport.width}`).toBe(false);
+    expect(chip.messageBox, `message box ${viewport.width}`).not.toBeNull();
+    expect(chip.messageBox!.x, `message left ${viewport.width}`).toBeGreaterThanOrEqual(chip.box.x - 0.5);
+    expect(chip.messageBox!.x + chip.messageBox!.width, `message right ${viewport.width}`).toBeLessThanOrEqual(
+      chip.box.x + chip.box.width + 0.5,
+    );
     expectSameLayout(before, during, during, `${viewport.width} during`);
 
     await expect(status).toHaveCount(0, { timeout: 7000 });

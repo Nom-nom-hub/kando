@@ -263,7 +263,7 @@ export function BoardSettingsDialog({
                       </span>
                     </span>
                     <span className="flex items-center justify-between gap-2 bg-surface px-2.5 py-2">
-                      <span className="truncate text-[12px] font-bold text-ink">{bg.name}</span>
+                      <span className="min-w-0 flex-1 break-words text-left text-[12px] font-bold leading-snug text-ink">{bg.name}</span>
                       {selected ? (
                         <span className="rounded-full bg-ink px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.06em] text-paper">
                           Current
@@ -347,7 +347,7 @@ export function BoardSettingsDialog({
                     >
                       <MemberAvatar member={member} size="md" />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-bold text-ink">{member.name}</p>
+                        <p className="break-words text-[13px] font-bold text-ink">{member.name}</p>
                         <p className="text-[11px] font-semibold text-muted">
                           Workspace role: {member.role}
                         </p>
@@ -578,8 +578,8 @@ export function BoardSettingsDialog({
                       <LayoutTemplate size={16} aria-hidden="true" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-bold text-ink">{template.name}</p>
-                      <p className="truncate text-[11px] font-semibold text-muted">
+                      <p className="break-words text-[13px] font-bold text-ink">{template.name}</p>
+                      <p className="break-words text-[11px] font-semibold leading-snug text-muted">
                         {template.title} · {template.labels.length} labels ·{' '}
                         {template.checklists.length} checklists
                       </p>

@@ -70,13 +70,13 @@ export function BoardArchiveView({
                       className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-paper p-3.5"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-[13.5px] font-bold text-ink">{list.title}</p>
+                        <p className="break-words text-[13.5px] font-bold text-ink">{list.title}</p>
                         <p className="mt-0.5 text-[11.5px] font-semibold text-muted">
                           {list.cards.length} {list.cards.length === 1 ? 'card' : 'cards'}
                           {list.archivedAt ? ` · archived ${formatTimestamp(list.archivedAt)}` : ''}
                         </p>
                         {list.cards.length > 0 ? (
-                          <p className="mt-1 line-clamp-2 text-[11.5px] text-muted">
+                          <p className="mt-1 break-words text-[11.5px] text-muted">
                             {list.cards.map((card) => card.title).join(' · ')}
                           </p>
                         ) : null}
@@ -127,7 +127,7 @@ export function BoardArchiveView({
                       className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-paper p-3.5"
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-[13.5px] font-bold text-ink">{card.title}</p>
+                        <p className="break-words text-[13.5px] font-bold text-ink">{card.title}</p>
                         <p className="mt-0.5 text-[11.5px] font-semibold text-muted">
                           {listTitle}
                           {card.archivedAt ? ` · archived ${formatTimestamp(card.archivedAt)}` : ''}
