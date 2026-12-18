@@ -87,6 +87,10 @@ type Config struct {
 	// UpdateRestart is called after a staged update is ready; the worker uses
 	// it to hand the plan to the supervisor and shut down cleanly.
 	UpdateRestart func(updater.Plan)
+	// MCPRateLimit and MCPRateWindow override the per-token MCP request limit
+	// (defaults: 120 requests per minute). Tests use small values.
+	MCPRateLimit  int
+	MCPRateWindow time.Duration
 }
 
 // Server is the HTTP server and its dependencies.
@@ -126,6 +130,11 @@ type Server struct {
 	updateMu              sync.Mutex
 	updateApplying        bool
 	updateApplyingVersion string
+
+	mcpRateLimit  int
+	mcpRateWindow time.Duration
+	mcpLimitsMu   sync.Mutex
+	mcpLimits     map[string]mcpRateLimitState
 }
 
 func envTrue(key string) bool {
@@ -308,6 +317,15 @@ func New(cfg Config) (*Server, error) {
 		}
 		s.testBilling = tp
 	}
+	s.mcpRateLimit = cfg.MCPRateLimit
+	if s.mcpRateLimit <= 0 {
+		s.mcpRateLimit = defaultMCPRateLimit
+	}
+	s.mcpRateWindow = cfg.MCPRateWindow
+	if s.mcpRateWindow <= 0 {
+		s.mcpRateWindow = defaultMCPRateWindow
+	}
+	s.mcpLimits = map[string]mcpRateLimitState{}
 	return s, nil
 }
 
@@ -356,6 +374,24 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/verify/resend", s.handleResendVerification)
 	mux.HandleFunc("GET /api/invites/{token}", s.handleGetInvite)
 	mux.HandleFunc("POST /api/invites/{token}/accept", s.handleAcceptInvite)
+
+	mux.HandleFunc("GET /api/tokens", s.handleListTokens)
+	mux.HandleFunc("POST /api/tokens", s.handleCreateToken)
+	mux.HandleFunc("DELETE /api/tokens/{id}", s.handleRevokeToken)
+
+	// MCP REST API: authenticated with a workspace personal access token.
+	mux.HandleFunc("GET /api/mcp/workspaces", s.handleMCPWorkspaces)
+	mux.HandleFunc("GET /api/mcp/boards", s.handleMCPBoards)
+	mux.HandleFunc("GET /api/mcp/boards/{id}", s.handleMCPBoard)
+	mux.HandleFunc("POST /api/mcp/boards/{id}/cards", s.handleMCPCreateCard)
+	mux.HandleFunc("PATCH /api/mcp/boards/{id}/cards/{card_id}", s.handleMCPUpdateCard)
+	mux.HandleFunc("POST /api/mcp/boards/{id}/cards/{card_id}/move", s.handleMCPMoveCard)
+	mux.HandleFunc("POST /api/mcp/boards/{id}/cards/{card_id}/complete", s.handleMCPCompleteCard)
+	mux.HandleFunc("POST /api/mcp/boards/{id}/cards/{card_id}/comments", s.handleMCPAddComment)
+	mux.HandleFunc("POST /api/mcp/boards/{id}/cards/{card_id}/checklists", s.handleMCPAddChecklist)
+	mux.HandleFunc("GET /api/mcp/search", s.handleMCPSearch)
+	mux.HandleFunc("GET /api/mcp/inbox", s.handleMCPInbox)
+	mux.HandleFunc("GET /api/mcp/due", s.handleMCPDue)
 
 	mux.HandleFunc("GET /api/sync", s.handleSync)
 	mux.HandleFunc("POST /api/boards", s.handleCreateBoard)

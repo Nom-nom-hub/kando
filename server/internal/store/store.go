@@ -53,6 +53,20 @@ type User struct {
 	LastSeenAt    string `json:"lastSeenAt"`
 }
 
+// APIToken is a personal access token for one user in one workspace. Raw
+// tokens are never stored; only a SHA-256 hash and a short display prefix.
+type APIToken struct {
+	ID          string `json:"id"`
+	WorkspaceID string `json:"workspaceId"`
+	UserID      string `json:"userId"`
+	Name        string `json:"name"`
+	Prefix      string `json:"prefix"`
+	TokenHash   string `json:"-"`
+	CreatedAt   string `json:"createdAt"`
+	LastUsedAt  string `json:"lastUsedAt"`
+	RevokedAt   string `json:"revokedAt"`
+}
+
 // WorkspaceRecord is the stored Workspace JSON document.
 type WorkspaceRecord struct {
 	ID        string `json:"id"`
@@ -249,6 +263,19 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  prefix TEXT NOT NULL DEFAULT '',
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  last_used_at TEXT NOT NULL DEFAULT '',
+  revoked_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_api_tokens_hash ON api_tokens(token_hash);
+CREATE INDEX IF NOT EXISTS idx_api_tokens_owner ON api_tokens(workspace_id, user_id, created_at);
 CREATE TABLE IF NOT EXISTS workspaces (
   id TEXT PRIMARY KEY,
   data TEXT NOT NULL,
@@ -1488,6 +1515,93 @@ func (s *Store) ListLicenseKeysByEmail(ctx context.Context, email string) ([]Lic
 // RevokeLicenseKey marks a key as revoked.
 func (s *Store) RevokeLicenseKey(ctx context.Context, id, at string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE license_keys SET status = 'revoked', revoked_at = ? WHERE id = ?`, at, id)
+	return err
+}
+
+// CreateAPIToken stores a personal access token. Only the hash is kept.
+func (s *Store) CreateAPIToken(ctx context.Context, t *APIToken) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO api_tokens(id, workspace_id, user_id, name, prefix, token_hash, created_at, last_used_at, revoked_at)
+		 VALUES(?,?,?,?,?,?,?,?,?)`,
+		t.ID, t.WorkspaceID, t.UserID, t.Name, t.Prefix, t.TokenHash, t.CreatedAt, t.LastUsedAt, t.RevokedAt)
+	return err
+}
+
+// GetAPIToken loads one token by id.
+func (s *Store) GetAPIToken(ctx context.Context, id string) (*APIToken, error) {
+	var t APIToken
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, workspace_id, user_id, name, prefix, token_hash, created_at, last_used_at, revoked_at FROM api_tokens WHERE id = ?`, id).
+		Scan(&t.ID, &t.WorkspaceID, &t.UserID, &t.Name, &t.Prefix, &t.TokenHash, &t.CreatedAt, &t.LastUsedAt, &t.RevokedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// GetAPITokenByHash loads a token by its stored hash, including revoked rows.
+func (s *Store) GetAPITokenByHash(ctx context.Context, hash string) (*APIToken, error) {
+	var t APIToken
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, workspace_id, user_id, name, prefix, token_hash, created_at, last_used_at, revoked_at FROM api_tokens WHERE token_hash = ?`, hash).
+		Scan(&t.ID, &t.WorkspaceID, &t.UserID, &t.Name, &t.Prefix, &t.TokenHash, &t.CreatedAt, &t.LastUsedAt, &t.RevokedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// ListAPITokens returns the user's tokens in one workspace, active first.
+func (s *Store) ListAPITokens(ctx context.Context, workspaceID, userID string) ([]APIToken, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, workspace_id, user_id, name, prefix, token_hash, created_at, last_used_at, revoked_at
+		 FROM api_tokens WHERE workspace_id = ? AND user_id = ?
+		 ORDER BY CASE WHEN revoked_at = '' THEN 0 ELSE 1 END, created_at DESC, id DESC`, workspaceID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []APIToken{}
+	for rows.Next() {
+		var t APIToken
+		if err := rows.Scan(&t.ID, &t.WorkspaceID, &t.UserID, &t.Name, &t.Prefix, &t.TokenHash, &t.CreatedAt, &t.LastUsedAt, &t.RevokedAt); err != nil {
+			return nil, err
+		}
+		list = append(list, t)
+	}
+	return list, rows.Err()
+}
+
+// RevokeAPIToken marks one of the user's tokens as revoked. Revoking an
+// already revoked token succeeds; another user's token looks missing.
+func (s *Store) RevokeAPIToken(ctx context.Context, id, workspaceID, userID, at string) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND workspace_id = ? AND user_id = ? AND revoked_at = ''`,
+		at, id, workspaceID, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
+	}
+	var exists int
+	err = s.db.QueryRowContext(ctx,
+		`SELECT 1 FROM api_tokens WHERE id = ? AND workspace_id = ? AND user_id = ?`, id, workspaceID, userID).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
+}
+
+// TouchAPIToken records the last time a token was used.
+func (s *Store) TouchAPIToken(ctx context.Context, id, at string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE api_tokens SET last_used_at = ? WHERE id = ?`, at, id)
 	return err
 }
 

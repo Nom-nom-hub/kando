@@ -136,6 +136,16 @@ export interface TeamBoardUpdateResponse {
   previousUpdatedBy?: string;
 }
 
+export interface TeamApiToken {
+  id: string;
+  name: string;
+  prefix: string;
+  createdAt: string;
+  lastUsedAt: string;
+  revokedAt: string;
+  active: boolean;
+}
+
 export interface TeamAdminMember {
   id: string;
   email: string;
@@ -658,6 +668,17 @@ export const teamApi = {
   ownerRevokeKey: (id: string) =>
     request<{ ok: boolean; key: TeamLicenseKey }>(`/api/owner/keys/${enc(id)}/revoke`, {
       method: 'POST',
+    }),
+  tokens: () =>
+    request<{ tokens: TeamApiToken[]; workspaceId: string; role: WorkspaceRole }>('/api/tokens'),
+  createToken: (name: string) =>
+    request<{ token: TeamApiToken; secret: string; message: string }>('/api/tokens', {
+      method: 'POST',
+      body: { name },
+    }),
+  revokeToken: (id: string) =>
+    request<{ ok: boolean; token: TeamApiToken }>(`/api/tokens/${enc(id)}`, {
+      method: 'DELETE',
     }),
   adminBackupBlob: async (): Promise<{ blob: Blob; filename: string }> => {
     const response = await fetch('/api/admin/backup', {

@@ -278,7 +278,7 @@ func (s *Store) RestoreBackup(ctx context.Context, b *Backup) error {
 	}
 	defer tx.Rollback()
 	for _, table := range []string{
-		"sessions", "notifications", "invitations", "boards", "memberships", "workspaces",
+		"api_tokens", "sessions", "notifications", "invitations", "boards", "memberships", "workspaces",
 		"workspace_plans", "user_plans", "email_verifications", "password_resets", "email_outbox",
 		"signup_requests", "billing_events", "invoices", "license_keys", "users", "settings",
 	} {
@@ -437,6 +437,9 @@ func (s *Store) RestoreWorkspaceBackup(ctx context.Context, workspaceID string, 
 		}
 	}
 	for _, id := range currentUsers {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM api_tokens WHERE user_id = ?`, id); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
 			return err
 		}
@@ -448,6 +451,7 @@ func (s *Store) RestoreWorkspaceBackup(ctx context.Context, workspaceID string, 
 		`DELETE FROM notifications WHERE workspace_id = ?`,
 		`DELETE FROM invitations WHERE workspace_id = ?`,
 		`DELETE FROM boards WHERE workspace_id = ?`,
+		`DELETE FROM api_tokens WHERE workspace_id = ?`,
 		`DELETE FROM memberships WHERE workspace_id = ?`,
 		`DELETE FROM workspaces WHERE id = ?`,
 	} {

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { Density, KandoState, ThemeMode } from '../types';
 import { getActiveWorkspace, getCurrentUserMember } from '../lib/roles';
+import { ApiTokensSection } from './ApiTokensSection';
 import { Modal } from './Modal';
 
 interface SettingsDialogProps {
@@ -734,6 +735,8 @@ export function SettingsDialog({
               </div>
             </section>
           )}
+
+          {teamMode ? <ApiTokensSection teamRole={teamRole} /> : null}
 
           <p className="flex items-start gap-2 text-xs leading-relaxed text-muted">
             <Lock size={14} aria-hidden="true" className="mt-0.5 shrink-0" />

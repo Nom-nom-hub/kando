@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -26,6 +27,7 @@ import (
 
 	"kando/internal/access"
 	"kando/internal/licensing"
+	"kando/internal/mcp"
 	"kando/internal/server"
 	"kando/internal/store"
 	"kando/internal/updater"
@@ -54,6 +56,7 @@ func usage() {
 
 Usage:
   kando serve [--port 8080] [--bind 0.0.0.0] [--data-dir ./kando-data]
+  kando mcp [--url http://localhost:8080] [--token kando_pat_...]
   kando backup [--data-dir ./kando-data] [--label pre-update]
   kando restore [--data-dir ./kando-data] <backup-file.json>
   kando migrate [--data-dir ./kando-data]
@@ -67,6 +70,7 @@ Environment (self-hosted default):
   KANDO_WEB_DIR Optional folder with a built web app to serve instead of the embedded one
   KANDO_SECURE_COOKIES Set to 1 to force Secure cookies when TLS ends at a proxy that does not set X-Forwarded-Proto
   KANDO_UPDATE_FEED    Update feed URL (default https://nom-nom-hub.github.io/kando-landing/updates.json)
+  KANDO_URL, KANDO_TOKEN  Server URL and workspace token for "kando mcp"
   KANDO_LICENSE_SEED   Signing seed for license keys (required in hosted mode or with KANDO_PRODUCTION=1)
   KANDO_OWNER_PRO=1    Owner/testing switch for a self-hosted server: treat the workspace as Team (owner mode) with all Pro/Team features and no billing. Off by default; ignored in hosted mode
 
@@ -90,6 +94,8 @@ func run(args []string) int {
 	switch args[0] {
 	case "serve":
 		return runServe(args[1:])
+	case "mcp":
+		return runMCP(args[1:])
 	case "backup":
 		return runBackup(args[1:])
 	case "restore":
@@ -109,6 +115,47 @@ func run(args []string) int {
 		usage()
 		return 2
 	}
+}
+
+// runMCP starts the stdio MCP server for AI agents. It reads newline-delimited
+// JSON-RPC 2.0 on stdin, writes responses on stdout, and talks to a running
+// Kando server with a workspace personal access token.
+func runMCP(args []string) int {
+	flags := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	flags.SetOutput(os.Stderr)
+	serverURL := flags.String("url", envOr("KANDO_URL", ""), "Kando server URL (or KANDO_URL)")
+	token := flags.String("token", envOr("KANDO_TOKEN", ""), "workspace token (or KANDO_TOKEN)")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 0 {
+		fmt.Fprintln(os.Stderr, "Usage: kando mcp [--url http://localhost:8080] [--token kando_pat_...]")
+		return 2
+	}
+	base := strings.TrimRight(strings.TrimSpace(*serverURL), "/")
+	secret := strings.TrimSpace(*token)
+	if base == "" {
+		fmt.Fprintln(os.Stderr, "KANDO_URL is required. Set KANDO_URL=http://localhost:8080 or pass --url. Use the address of your running Kando server.")
+		return 2
+	}
+	parsed, err := url.Parse(base)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		fmt.Fprintln(os.Stderr, "KANDO_URL must be an http:// or https:// address, for example http://localhost:8080.")
+		return 2
+	}
+	if secret == "" {
+		fmt.Fprintln(os.Stderr, "KANDO_TOKEN is required. Create a workspace token in Kando settings, then set KANDO_TOKEN or pass --token.")
+		return 2
+	}
+	err = mcp.Run(context.Background(), mcp.Config{ServerURL: base, Token: secret, Version: Version}, os.Stdin, os.Stdout)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "kando mcp stopped:", err)
+		return 1
+	}
+	return 0
 }
 
 // runSeed prints a new random KANDO_LICENSE_SEED value. It never writes the
