@@ -19,10 +19,6 @@
   <img src="https://img.shields.io/badge/AI%20agents-MCP%20ready-2F6B4F?style=for-the-badge" alt="MCP ready" />
 </p>
 
-<p align="center">
-  <img src="screenshots/board-badges-1440.png" width="100%" alt="Kando board with priorities, labels, custom fields, checklists, links and time badges" />
-</p>
-
 Kando is a calm, local-first workspace for teams who want boards as good as anything they rent, without handing over their data. Use it in your browser with no account. Self-host it for your team on one small server. Run it on a laptop with no internet at all.
 
 One Go binary embeds the whole app and its SQLite database. Every view, card tool, automation, report and agent hook is included. No telemetry, no CDN fonts, no external database, no per-seat math.
@@ -44,23 +40,7 @@ One Go binary embeds the whole app and its SQLite database. Every view, card too
 
 ## A look inside
 
-| Workspace home | Board, List and views |
-| --- | --- |
-| ![Workspace home](screenshots/home-1440.png) | ![Board view](screenshots/board-1440.png) |
-| **Inbox** | **Planner** |
-| ![Inbox](screenshots/inbox-page-1440.png) | ![Planner](screenshots/planner-1440.png) |
-| **Automation builder** | **Dashboard** |
-| ![Automation builder](screenshots/automation-builder-1440.png) | ![Dashboard](screenshots/dashboard-1440.png) |
-| **Timeline** | **Reports** |
-| ![Timeline](screenshots/timeline-1440.png) | ![Reports](screenshots/reports-1440.png) |
-| **Card detail** | **Trello import** |
-| ![Card detail](screenshots/card-pro-1440.png) | ![Trello import](screenshots/trello-import-1440.png) |
-| **Team admin** | **Admin updates** |
-| ![Team admin](screenshots/team-admin-1440.png) | ![Admin updates](screenshots/admin-updates-1440.png) |
-| **Phone home** | **Phone card detail** |
-| ![Phone home](screenshots/home-390.png) | ![Phone card detail](screenshots/card-detail-390.png) |
-
-More real captures live in [`screenshots/`](screenshots), and `npm run screenshots` regenerates them.
+Fresh captures of every screen are being retaken from the cleaned-up build and will land here.
 
 ---
 
