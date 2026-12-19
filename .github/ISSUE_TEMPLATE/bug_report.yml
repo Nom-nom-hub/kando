@@ -1,0 +1,47 @@
+name: Bug report
+about: Something in Kando is broken or looks wrong
+title: ""
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting. Please give as much detail as you can.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did you see it?
+      options:
+        - Hosted app (app.kando.here)
+        - Windows app
+        - Self-hosted server
+        - Local browser mode
+        - Demo / landing page
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown in the app footer or on the release page.
+  - type: input
+    id: env
+    attributes:
+      label: Browser and device
+      placeholder: Chrome 131 on Windows 11

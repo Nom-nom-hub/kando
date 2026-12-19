@@ -1,0 +1,30 @@
+name: Feature request
+about: Suggest something Kando should do
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the task, not only the feature you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Kando to do?
+    validations:
+      required: true
+  - type: textarea
+    id: alt
+    attributes:
+      label: Anything you tried instead?
+  - type: dropdown
+    id: where
+    attributes:
+      label: Which Kando do you use?
+      options:
+        - Hosted app (app.kando.here)
+        - Windows app
+        - Self-hosted server
+        - Local browser mode
+        - Not using it yet
