@@ -1,0 +1,56 @@
+name: Attach Windows installer to v1.2.6 release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Attach Windows installer to v1.2.6 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/17321121470/zip" \
+            -o /tmp/desktop-installer.zip
+          test "$(stat -c %s /tmp/desktop-installer.zip)" = "129206937"
+          rm -rf /tmp/desktop-installer
+          mkdir -p /tmp/desktop-installer
+          unzip -q /tmp/desktop-installer.zip -d /tmp/desktop-installer
+          INSTALLER="/tmp/desktop-installer/Kando-Setup-1.2.6.exe"
+          test -f "$INSTALLER"
+          ACTUAL_SHA=$(sha256sum "$INSTALLER" | awk '{print $1}')
+          test "$ACTUAL_SHA" = "0bd600e0e4a4908e258093cf4e7a55c67171337e666826c9a392be243fbbed72"
+          gh release upload v1.2.6 "$INSTALLER" --clobber
+          rm -rf /tmp/sums && mkdir -p /tmp/sums
+          gh release download v1.2.6 --pattern SHA256SUMS.txt --dir /tmp/sums --clobber
+          if ! grep -q "Kando-Setup-1.2.6.exe" /tmp/sums/SHA256SUMS.txt; then
+            printf '%s  %s\n' "$ACTUAL_SHA" "Kando-Setup-1.2.6.exe" >> /tmp/sums/SHA256SUMS.txt
+          fi
+          gh release upload v1.2.6 /tmp/sums/SHA256SUMS.txt --clobber
+
+      - name: Update update feed and remove temporary files
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git apply .github/updates-126-desktop.patch
+          python3 -m json.tool docs/updates.json >/dev/null
+          git add docs/updates.json
+          git rm .github/workflows/attach-installer-tmp.yml .github/updates-126-desktop.patch
+          git commit -m "Update 1.2.6 update feed with Windows installer"
+          git push origin HEAD:main
+          git log --oneline -5
