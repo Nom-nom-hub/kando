@@ -58,6 +58,11 @@
           "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.6/kando-1.2.6-macos-amd64.tar.gz",
           "sha256": "1a64faaa54e928d7c39a03fbeb04f357eeb02f79ada1dfb18e8c31bde23e1ad7",
           "size": 9267142
+        },
+        "windows-desktop": {
+          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.6/Kando-Setup-1.2.6.exe",
+          "sha256": "0bd600e0e4a4908e258093cf4e7a55c67171337e666826c9a392be243fbbed72",
+          "size": 129195970
         }
       }
     },
