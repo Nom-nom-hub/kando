@@ -2234,6 +2234,7 @@ export default function App() {
               onRequestDeleteBoard={(board) => setDeleteBoardId(board.id)}
               onRequestReset={isDemoBuild() ? () => setResetOpen(true) : undefined}
               appVersion={APP_VERSION}
+              teamMode={teamServed}
               showDemoReset={isDemoBuild()}
               onExportCsv={exportBoardCsv}
               onOpenTrelloImport={() => setTrelloImportOpen(true)}
@@ -2476,7 +2477,7 @@ export default function App() {
               <span className="font-semibold text-ink">“{boardPendingDelete.title}”</span> has{' '}
               {pluralize(boardPendingDelete.lists.length, 'list')} and{' '}
               {pluralize(getBoardCardCount(boardPendingDelete), 'card')}. Deleting it removes
-              everything on it from this browser. You can undo right after, or archive boards
+              everything on it from your workspace. You can undo right after, or archive boards
               instead to keep them safe.
             </>
           }
@@ -2491,7 +2492,7 @@ export default function App() {
           title="Reset sample data?"
           description={
             <>
-              This replaces every board in this browser with the three original sample boards. Any
+              This replaces every board in this workspace with the three original sample boards. Any
               boards, cards, and comments you added will be removed. This cannot be undone.
             </>
           }

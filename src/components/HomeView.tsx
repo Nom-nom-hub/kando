@@ -6,6 +6,7 @@ import {
   CalendarClock,
   ChevronDown,
   ChevronRight,
+  CloudCheck,
   Columns3,
   Copy,
   Download,
@@ -60,6 +61,7 @@ interface HomeViewProps {
   onRequestDeleteBoard: (board: Board) => void;
   onRequestReset?: () => void;
   appVersion?: string;
+  teamMode?: boolean;
   showDemoReset?: boolean;
   onExportCsv: (board: Board) => void;
   canUsePortfolios?: boolean;
@@ -312,6 +314,7 @@ export function HomeView({
   onRequestDeleteBoard,
   onRequestReset,
   appVersion = APP_VERSION,
+  teamMode = false,
   showDemoReset = false,
   onExportCsv,
   canUsePortfolios = true,
@@ -805,10 +808,17 @@ export function HomeView({
       {/* Footer */}
       <footer className="px-4 pb-7 sm:px-6 lg:px-8">
         <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-3 border-t border-ink/10 pb-4 pt-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
-          <p className="inline-flex items-center gap-2">
-            <Lock size={14} aria-hidden="true" />
-            Local-first. Your boards stay in this browser.
-          </p>
+          {teamMode ? (
+            <p className="inline-flex items-center gap-2" data-testid="home-mode-note">
+              <CloudCheck size={14} aria-hidden="true" />
+              Your boards sync to your workspace.
+            </p>
+          ) : (
+            <p className="inline-flex items-center gap-2" data-testid="home-mode-note">
+              <Lock size={14} aria-hidden="true" />
+              Local-first. Your boards stay in this browser.
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             {showDemoReset && onRequestReset ? (
               <button

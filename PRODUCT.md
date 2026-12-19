@@ -196,7 +196,7 @@ Kando is a free, local-first project-management workspace for the browser, with 
 - Double-click or press Enter on a title to edit it; Enter saves and Escape cancels.
 - Escape closes modals and menus.
 - Deleting a board and resetting sample data use confirmation dialogs.
-- Reset sample data restores the three original sample boards; it lives in Settings, and only demo builds also show it in the footer. The normal app footer shows the real app version (for example Kando · v1.2.3).
+- Reset sample data restores the three original sample boards; it lives in Settings, and only demo builds also show it in the footer. The normal app footer shows the real app version (for example Kando · v1.2.5).
 - Settings hold the local display name (default “You”) used for comments, activity, and reactions.
 
 ### Responsive layout

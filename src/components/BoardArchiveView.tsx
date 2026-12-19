@@ -167,13 +167,13 @@ export function BoardArchiveView({
             pending.type === 'card' ? (
               <>
                 <span className="font-semibold text-ink">“{pending.title}”</span> will be removed
-                from this browser. This cannot be undone.
+                from this board. This cannot be undone.
               </>
             ) : (
               <>
                 <span className="font-semibold text-ink">“{pending.title}”</span> and its{' '}
                 {pending.cardCount} {pending.cardCount === 1 ? 'card' : 'cards'} will be removed
-                from this browser. This cannot be undone.
+                from this board. This cannot be undone.
               </>
             )
           }

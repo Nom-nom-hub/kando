@@ -184,7 +184,7 @@ export function WorkspaceDialog({
               </h3>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              Every workspace keeps its own boards, members, and collections in this browser.
+              Every workspace keeps its own boards, members, and collections.
             </p>
             <ul className="mt-2.5 space-y-1.5" aria-label="Workspaces">
               {workspace.workspaces.map((item) => {

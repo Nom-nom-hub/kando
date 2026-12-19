@@ -298,7 +298,7 @@ export function ReportsView({
             </h1>
             <p className="mt-2 max-w-[620px] text-sm leading-relaxed text-ink-soft">
               Trends, workload, cycle time and burndown for {workspaceName}. Everything is
-              calculated in this browser from your local activity history.
+              calculated in this browser from your workspace activity history.
             </p>
           </div>
           <div className="mt-8 rounded-[26px] border border-dashed border-ink/15 bg-surface/80 px-6 py-12 text-center shadow-card">
