@@ -229,6 +229,7 @@ export function WorkspacePanes({
   const [closeTarget, setCloseTarget] = useState<PaneId | null>(null);
   const [closedNotice, setClosedNotice] = useState<PaneId | null>(null);
   const closedNoticeTimerRef = useRef<number | null>(null);
+  const lastDividerDownRef = useRef<{ divider: DividerId; at: number } | null>(null);
 
   useLayoutEffect(() => {
     const node = containerRef.current;
@@ -348,6 +349,19 @@ export function WorkspacePanes({
 
   const beginDrag = (event: ReactPointerEvent<HTMLDivElement>, divider: DividerId) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const now = performance.now();
+    const previous = lastDividerDownRef.current;
+    // A pointerdown preventDefault stops native dblclick in some browsers, so
+    // detect a second press on the same divider directly and reset widths.
+    if (previous && previous.divider === divider && now - previous.at <= 380) {
+      lastDividerDownRef.current = null;
+      dragRef.current = null;
+      event.preventDefault();
+      event.stopPropagation();
+      onResetWidths();
+      return;
+    }
+    lastDividerDownRef.current = { divider, at: now };
     event.preventDefault();
     event.stopPropagation();
     try {
@@ -531,6 +545,7 @@ export function WorkspacePanes({
   };
 
   const resetDivider = () => {
+    lastDividerDownRef.current = null;
     onResetWidths();
   };
 

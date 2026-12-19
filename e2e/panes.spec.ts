@@ -664,10 +664,16 @@ test('no desktop sidebar: panes use the full width and top bar reaches every des
     expect(geometry.board!.width, `${viewport.width} board width`).toBeGreaterThanOrEqual(minBoardWidth[viewport.width]);
     expect(geometry.scrollWidth, `${viewport.width} overflow`).toBeLessThanOrEqual(viewport.width + 1);
 
+    // The top bar keeps only core actions; low-frequency destinations live in the workspace menu.
+    await expect(page.locator('header').getByRole('button', { name: 'Workspace menu' })).toBeVisible();
+    await expect(page.locator('header').getByRole('button', { name: /Open profile menu/ })).toBeVisible();
     if (viewport.width >= 1280) {
-      for (const name of ['Open planner', 'Open reports', 'Open workspace activity', 'My cards']) {
-        await expect(page.locator('header').getByRole('button', { name }), `${viewport.width} ${name}`).toBeVisible();
-      }
+      await expect(page.locator('header').getByRole('combobox', { name: 'Search cards' })).toBeVisible();
+    } else {
+      await expect(page.locator('header').getByRole('button', { name: 'Search cards' })).toBeVisible();
+    }
+    for (const name of ['Open planner', 'Open reports', 'Open workspace activity', 'My cards']) {
+      await expect(page.locator('header').getByRole('button', { name }), `${viewport.width} ${name}`).toHaveCount(0);
     }
 
     // The workspace menu holds every former sidebar destination, tooltips included.
@@ -930,11 +936,17 @@ test('compact panes keep quick add, card jump and card drag working', async ({ p
   await page.keyboard.press('Escape');
   await expect(cardDialog).toBeHidden();
 
-  // Clicking a Planner card opens the card in the Board pane.
-  await page
-    .getByTestId('planner-pane')
-    .getByRole('button', { name: 'Open planner card: Design the onboarding checklist' })
-    .click();
+  // Clicking a Planner card opens the card in the Board pane. Cards due early in the week can
+  // move to the next planner week on weekends, so step forward when needed.
+  const plannerPane = page.getByTestId('planner-pane');
+  const plannerCard = plannerPane.getByRole('button', {
+    name: 'Open planner card: Design the onboarding checklist',
+  });
+  if (!(await plannerCard.isVisible().catch(() => false))) {
+    await plannerPane.getByRole('button', { name: 'Next week' }).click();
+  }
+  await expect(plannerCard).toBeVisible();
+  await plannerCard.click();
   await expect(cardDialog).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(cardDialog).toBeHidden();

@@ -119,7 +119,8 @@ test('board look: backgrounds, list colors, covers, badges and share', async ({ 
   await expect(dialog).toBeHidden();
   const pressKit = cardByTitle(page, 'Press kit illustrations');
   await expect(pressKit.locator('div[style*="background"]').first()).toBeVisible();
-  await expect(pressKit.getByRole('button', { name: 'Remove cover from Press kit illustrations' })).toBeVisible();
+  // Card fronts no longer show a cover remove cross; covers are removed from card detail.
+  await expect(pressKit.getByRole('button', { name: /Remove cover/ })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Open card: Press kit illustrations' }).click();
   await dialog.waitFor();
@@ -132,7 +133,11 @@ test('board look: backgrounds, list colors, covers, badges and share', async ({ 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(pressKit.locator('img').first()).toBeVisible();
-  await pressKit.getByRole('button', { name: 'Remove cover from Press kit illustrations' }).click();
+  await page.getByRole('button', { name: 'Open card: Press kit illustrations' }).click();
+  await dialog.waitFor();
+  await dialog.getByRole('button', { name: 'Cover: None' }).click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
   await expect(pressKit.locator('img')).toHaveCount(0);
 
   // Share opens the existing share/invite flow (workspace settings in local mode).
@@ -327,12 +332,14 @@ test('filters, quick search, shortcuts, inbox and planner', async ({ page }) => 
   await filters.getByRole('button', { name: /Clear all/ }).click();
   await expect(cardByTitle(page, 'Design the onboarding checklist')).toBeVisible();
 
+  await page.getByRole('button', { name: 'Filter cards' }).click();
   await filters.getByRole('button', { name: 'Labels' }).click();
   await filters.getByRole('group', { name: 'Filter by label' }).getByRole('button', { name: 'Coral' }).click();
   await expect(cardByTitle(page, 'Design the onboarding checklist')).toBeVisible();
   await expect(cardByTitle(page, 'Refresh the pricing page')).toHaveCount(0);
   await filters.getByRole('button', { name: /Clear all/ }).click();
 
+  await page.getByRole('button', { name: 'Filter cards' }).click();
   await filters.getByRole('combobox', { name: 'Filter by due date' }).selectOption({ label: 'Overdue' });
   await expect(cardByTitle(page, 'Finalise launch-day email')).toBeVisible();
   await expect(cardByTitle(page, 'Design the onboarding checklist')).toHaveCount(0);
@@ -406,12 +413,22 @@ test('filters, quick search, shortcuts, inbox and planner', async ({ page }) => 
   const plannerCard = page.getByRole('button', {
     name: 'Open planner card: Design the onboarding checklist',
   });
+  let cardInNextWeek = false;
+  if (!(await plannerCard.isVisible().catch(() => false))) {
+    await page.getByRole('button', { name: 'Next week' }).click();
+    cardInNextWeek = true;
+  }
   await expect(plannerCard).toBeVisible();
+  await expect(plannerCard).toContainText('Product launch');
+  await expect(plannerCard).toContainText('In progress');
   for (let i = 0; i < 4; i += 1) {
     await page.getByRole('button', { name: 'Next week' }).click();
   }
   await expect(page.getByRole('heading', { name: 'No due dates this week' })).toBeVisible();
   await page.getByRole('button', { name: 'This week' }).click();
+  if (cardInNextWeek) {
+    await page.getByRole('button', { name: 'Next week' }).click();
+  }
   await expect(plannerCard).toBeVisible();
   await plannerCard.click();
   await expect(page.getByRole('dialog', { name: 'Card: Design the onboarding checklist' })).toBeVisible();
@@ -436,7 +453,8 @@ test('mobile bottom nav, touch layout and empty inbox state', async ({ browser }
   await expect(nav.getByRole('button', { name: 'Inbox' })).toBeVisible();
   await expect(nav.getByRole('button', { name: 'Planner' })).toBeVisible();
   await expect(nav.getByRole('button', { name: 'Board', exact: true })).toBeVisible();
-  await expect(nav.getByRole('button', { name: 'Switch boards' })).toBeVisible();
+  await expect(nav.getByRole('button', { name: 'Home', exact: true })).toBeVisible();
+  await expect(nav.getByRole('button', { name: 'Board', exact: true })).toHaveAttribute('aria-current', 'page');
 
   // Board scroll area leaves room for the fixed bottom bar.
   const boardScroll = page.locator('.board-scroll');
@@ -457,14 +475,19 @@ test('mobile bottom nav, touch layout and empty inbox state', async ({ browser }
 
   await nav.getByRole('button', { name: 'Inbox', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
+  await expect(nav.getByRole('button', { name: 'Inbox', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('button', { name: 'Board', exact: true })).not.toHaveAttribute('aria-current', 'page');
   await expectNoPageOverflow(page);
   await nav.getByRole('button', { name: 'Planner', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Planner', exact: true })).toBeVisible();
+  await expect(nav.getByRole('button', { name: 'Planner', exact: true })).toHaveAttribute('aria-current', 'page');
   await expectNoPageOverflow(page);
   await nav.getByRole('button', { name: 'Board', exact: true }).click();
   await expect(page.locator('header').getByRole('button', { name: 'Switch board: Product launch' })).toBeVisible();
-  await nav.getByRole('button', { name: 'Switch boards' }).click();
+  await nav.getByRole('button', { name: 'Home', exact: true }).click();
   await expect(page.getByTestId('home-view')).toBeVisible();
+  await expect(nav.getByRole('button', { name: 'Home', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('header').getByRole('button', { name: /^Switch board:/ })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Your boards', exact: true })).toBeVisible();
   await expect(page.locator('[data-board-card]').filter({ hasText: 'Product launch' }).first()).toBeVisible();
 

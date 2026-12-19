@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { goHome, openSettingsFromAvatar } from './helpers';
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -366,8 +367,11 @@ test('header workspace switcher stays readable and clickable from desktop to pho
             hit: !!hit && (hit === switcher || switcher.contains(hit)),
           };
         }
-        const title = Array.from(
+        const headerTitle = Array.from(
           header.querySelectorAll('h1, [aria-label="board title"]'),
+        ).find(isVisible);
+        const paneTitle = Array.from(
+          document.querySelectorAll('[data-pane="board"] [aria-label^="Edit board title:"]'),
         ).find(isVisible);
         const boardTrigger = controls.find((element) =>
           (element.getAttribute('aria-label') || '').startsWith('Switch board:'),
@@ -382,7 +386,8 @@ test('header workspace switcher stays readable and clickable from desktop to pho
           outside,
           overlaps,
           switcher: switcherInfo,
-          titleWidth: title ? title.getBoundingClientRect().width : null,
+          headerTitleWidth: headerTitle ? headerTitle.getBoundingClientRect().width : null,
+          paneTitleWidth: paneTitle ? paneTitle.getBoundingClientRect().width : null,
           boardTrigger: boardRect
             ? { label: boardTrigger?.getAttribute('aria-label'), width: boardRect.width, height: boardRect.height }
             : null,
@@ -399,10 +404,19 @@ test('header workspace switcher stays readable and clickable from desktop to pho
     expect(layout.documentWidth, `home ${width}px page width`).toBeLessThanOrEqual(width + 1);
     expect(layout.outside, `home ${width}px offscreen header controls`).toEqual([]);
     expect(layout.overlaps, `home ${width}px header overlaps`).toEqual([]);
-    expect(layout.boardTrigger, `home ${width}px board switcher`).not.toBeNull();
-    expect(layout.boardTrigger!.label).toBe('Switch board: Boards');
     const phoneWidth = width < 640;
-    expect(layout.boardTrigger!.height, `home ${width}px board switcher height`).toBeGreaterThanOrEqual(phoneWidth ? 44 : 32);
+    if (width >= 1280) {
+      expect(layout.boardTrigger, `home ${width}px board switcher`).not.toBeNull();
+      expect(layout.boardTrigger!.label).toBe('Switch board: Boards');
+    } else {
+      // Compact home shows the workspace name, not a second boards control.
+      expect(layout.boardTrigger, `home ${width}px compact board switcher`).toBeNull();
+      await expect(page.locator('header')).not.toContainText('Product launch');
+      const compactName = page.getByTestId('mobile-workspace-name');
+      await expect(compactName).toBeVisible();
+      await expect(compactName).toHaveText(longName);
+      await expect(compactName).toHaveAttribute('title', longName);
+    }
     expect(layout.workspaceMenu, `home ${width}px workspace menu`).not.toBeNull();
     expect(layout.workspaceMenu!.width).toBeGreaterThanOrEqual(phoneWidth ? 44 : 32);
     expect(layout.workspaceMenu!.height).toBeGreaterThanOrEqual(phoneWidth ? 44 : 32);
@@ -449,8 +463,13 @@ test('header workspace switcher stays readable and clickable from desktop to pho
     expect(layout.boardTrigger!.label).toBe('Switch board: Product launch');
     expect(layout.boardTrigger!.height, `board ${width}px board switcher height`).toBeGreaterThanOrEqual(width < 640 ? 44 : 32);
     expect(layout.workspaceMenu, `board ${width}px workspace menu`).not.toBeNull();
+    expect(layout.headerTitleWidth, `board ${width}px duplicate title in header`).toBeNull();
+    // The name lives once in the visible header switcher and once as the editable pane title.
+    const visibleSwitcherLabels = page.locator('header [data-board-switcher-label]:visible');
+    await expect(visibleSwitcherLabels).toHaveCount(1);
+    await expect(visibleSwitcherLabels).toHaveText('Product launch');
     if (width >= 1280) {
-      expect(layout.titleWidth, `board ${width}px title width`).toBeGreaterThanOrEqual(60);
+      expect(layout.paneTitleWidth, `board ${width}px pane title width`).toBeGreaterThanOrEqual(60);
       expect(layout.switcher, `board ${width}px workspace switcher`).not.toBeNull();
       const switcher = layout.switcher as Record<string, unknown>;
       expect(switcher.title).toBe(longName);
@@ -726,7 +745,7 @@ test('core flow: create board, add lists and cards, drag, edit card, reload and 
   // Card front reflects labels, due date, checklist progress, comments and description.
   const cardFront = cardByTitle(page, 'Draft launch brief');
   await expect(cardFront).toContainText('Coral');
-  await expect(cardFront).toContainText('Dec 20');
+  await expect(cardFront).toContainText(/Dec 20|Today|Tomorrow/);
   await expect(cardFront).toContainText('1/2');
   await expect(cardFront).toContainText('Has description');
   await expect(cardFront.locator('[title="1 comment"]')).toBeVisible();
@@ -743,7 +762,7 @@ test('core flow: create board, add lists and cards, drag, edit card, reload and 
 
   const reloadedCard = cardByTitle(page, 'Draft launch brief');
   await expect(reloadedCard).toContainText('Coral');
-  await expect(reloadedCard).toContainText('Dec 20');
+  await expect(reloadedCard).toContainText(/Dec 20|Today|Tomorrow/);
   await expect(reloadedCard).toContainText('1/2');
   await expect(reloadedCard.locator('[title="1 comment"]')).toBeVisible();
 
@@ -842,7 +861,7 @@ test('workspace home: star, rename, cover, delete confirm, search jump, undo, se
   await expect(cardByTitle(page, 'Refresh the pricing page')).toBeVisible();
 
   // Change the local display name; new comments use it.
-  await page.getByRole('button', { name: /Open settings/ }).click();
+  await openSettingsFromAvatar(page);
   const settings = page.getByRole('dialog');
   await settings.getByRole('textbox', { name: 'Your name' }).fill('Teck');
   await settings.getByRole('button', { name: 'Save changes' }).click();
@@ -859,12 +878,12 @@ test('workspace home: star, rename, cover, delete confirm, search jump, undo, se
   await expect(cardDialog).toBeHidden();
 
   // Reset sample data lives in Settings (not the footer) and restores the original three boards.
-  await page.getByRole('button', { name: 'All boards' }).click();
+  await goHome(page);
   await expect(page.locator('article')).toHaveCount(2);
   await expect(page.getByTestId('home-version')).toHaveText('Kando · v1.2.2');
   await expect(page.getByTestId('home-view').getByRole('button', { name: 'Reset sample data' })).toHaveCount(0);
   await expect(page.locator('footer').getByRole('button', { name: 'Reset sample data' })).toHaveCount(0);
-  await page.getByRole('button', { name: /Open settings/ }).first().click();
+  await openSettingsFromAvatar(page);
   const settingsDialog = page.getByRole('dialog');
   await settingsDialog.getByRole('button', { name: 'Reset sample data' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Reset sample data' }).click();

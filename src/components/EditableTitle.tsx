@@ -22,6 +22,8 @@ interface EditableTitleProps {
   className?: string;
   viewClassName?: string;
   inputClassName?: string;
+  tooltip?: string;
+  allowEllipsis?: boolean;
   maxLength?: number;
   editable?: boolean;
   onEditStart?: () => void;
@@ -34,7 +36,8 @@ function cleanTitle(value: string): string {
 
 /**
  * View mode is a focusable title that starts editing on double-click or Enter.
- * Enter or blur saves; Escape cancels. Empty titles are ignored.
+ * Enter or blur saves; Escape cancels. Empty titles are ignored. The edit
+ * field grows to show the full title, wrapping instead of cutting text off.
  */
 export const EditableTitle = forwardRef<EditableTitleHandle, EditableTitleProps>(
   function EditableTitle(
@@ -46,6 +49,8 @@ export const EditableTitle = forwardRef<EditableTitleHandle, EditableTitleProps>
       className = '',
       viewClassName = '',
       inputClassName = '',
+      tooltip,
+      allowEllipsis = false,
       maxLength = 120,
       editable = true,
       onEditStart,
@@ -55,7 +60,7 @@ export const EditableTitle = forwardRef<EditableTitleHandle, EditableTitleProps>
   ) {
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState(value);
-    const inputRef = useRef<HTMLInputElement>(null);
+    const inputRef = useRef<HTMLTextAreaElement>(null);
     const cancelledRef = useRef(false);
 
     const startEditing = useCallback(() => {
@@ -68,18 +73,27 @@ export const EditableTitle = forwardRef<EditableTitleHandle, EditableTitleProps>
 
     useImperativeHandle(ref, () => ({ startEditing }), [startEditing]);
 
+    const resizeInput = useCallback(() => {
+      const input = inputRef.current;
+      if (!input) return;
+      input.style.height = 'auto';
+      input.style.height = `${input.scrollHeight}px`;
+    }, []);
+
     useEffect(() => {
       if (!editing) return;
       const input = inputRef.current;
       if (input) {
         input.focus();
         input.select();
+        resizeInput();
       }
-    }, [editing]);
+    }, [editing, resizeInput]);
 
     useEffect(() => {
-      if (!editing) setDraft(value);
-    }, [value, editing]);
+      if (editing) resizeInput();
+      else setDraft(value);
+    }, [value, editing, draft, resizeInput]);
 
     const finish = () => {
       if (cancelledRef.current) {
@@ -102,7 +116,9 @@ export const EditableTitle = forwardRef<EditableTitleHandle, EditableTitleProps>
     if (!editable) {
       return (
         <Tag className={className}>
-          <span className={viewClassName}>{value}</span>
+          <span className={viewClassName} title={tooltip} data-allow-ellipsis={allowEllipsis ? '' : undefined}>
+            {value}
+          </span>
         </Tag>
       );
     }
@@ -110,18 +126,20 @@ export const EditableTitle = forwardRef<EditableTitleHandle, EditableTitleProps>
     if (editing) {
       return (
         <Tag className={className}>
-          <input
+          <textarea
             ref={inputRef}
+            rows={1}
             value={draft}
             maxLength={maxLength}
             aria-label={ariaLabel}
+            data-allow-ellipsis={allowEllipsis ? '' : undefined}
             onChange={(event) => setDraft(event.target.value)}
             onClick={(event) => event.stopPropagation()}
             onDoubleClick={(event) => event.stopPropagation()}
             onBlur={finish}
-            onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
+            onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
               event.stopPropagation();
-              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 finish();
               } else if (event.key === 'Escape') {
@@ -129,7 +147,7 @@ export const EditableTitle = forwardRef<EditableTitleHandle, EditableTitleProps>
                 cancel();
               }
             }}
-            className={`w-full min-w-0 rounded-md bg-surface px-1.5 py-0.5 -mx-1.5 text-inherit shadow-[inset_0_0_0_1.5px_var(--color-ember-strong)] outline-none ${inputClassName}`}
+            className={`block w-full min-w-0 resize-none overflow-hidden whitespace-pre-wrap break-words rounded-md bg-surface px-1.5 py-0.5 -mx-1.5 text-inherit shadow-[inset_0_0_0_1.5px_var(--color-ember-strong)] outline-none ${inputClassName}`}
           />
         </Tag>
       );
@@ -141,7 +159,8 @@ export const EditableTitle = forwardRef<EditableTitleHandle, EditableTitleProps>
           role="button"
           tabIndex={0}
           aria-label={`Edit ${ariaLabel}`}
-          title="Double-click or press Enter to rename"
+          title={tooltip ?? 'Double-click or press Enter to rename'}
+          data-allow-ellipsis={allowEllipsis ? '' : undefined}
           onClick={(event: MouseEvent<HTMLSpanElement>) => {
             // Let pointer clicks bubble so parents (e.g. a card) can handle
             // single-click behaviour; double-click is handled below.

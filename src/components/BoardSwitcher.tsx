@@ -357,7 +357,14 @@ export function BoardSwitcher({
         className={`inline-flex h-10 min-w-0 max-w-full items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-left text-[13px] font-bold text-ink transition hover:bg-canvas sm:h-9 ${buttonClassName}`}
       >
         <LayoutGrid size={14} aria-hidden="true" className="hidden shrink-0 text-ember-strong sm:block" />
-        <span className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap kando-chip-row text-left">{label}</span>
+        <span
+          data-board-switcher-label
+          data-allow-ellipsis
+          title={label}
+          className="line-clamp-2 min-w-0 flex-1 whitespace-normal break-words text-left leading-tight"
+        >
+          {label}
+        </span>
         <ChevronDown size={14} aria-hidden="true" className="hidden shrink-0 text-muted sm:block" />
       </button>
       {open

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { goHome, openSettingsFromAvatar, pickWorkspaceMenu } from './helpers';
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -470,7 +471,7 @@ test('sprint home has a compact header, boards above the fold and side-by-side c
 
   // Viewing a board adds it to Recently viewed; boards remain above the fold.
   await page.getByRole('button', { name: 'Open board: Product launch' }).first().click();
-  await page.getByRole('button', { name: 'All boards' }).click();
+  await goHome(page);
   await page.getByTestId('home-view').waitFor();
   await expect(page.getByRole('heading', { name: 'Recently viewed boards' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open recent board: Product launch' })).toBeVisible();
@@ -510,7 +511,7 @@ test('sprint home has a compact header, boards above the fold and side-by-side c
   await expect(page.getByRole('region', { name: 'Collection: Product' })).toHaveCount(0);
   await groupToggle.getByRole('button', { name: 'By collection' }).click();
   await expect(product).toBeVisible();
-  await page.getByRole('button', { name: 'Workspace settings' }).click();
+  await pickWorkspaceMenu(page, 'Workspace settings');
   const settings = page.getByRole('dialog', { name: 'Workspace settings' });
   await settings.getByRole('textbox', { name: 'New collection name' }).fill('Empty ideas');
   await settings.getByRole('button', { name: 'Add collection' }).click();
@@ -744,9 +745,13 @@ test('sprint shell, type scale, dashboard layout and contrast hold in light and 
     expect(metrics.headerHeight, `${label} header`).toBe(homeShell.headerHeight);
     expect(metrics.headerBg, `${label} header bg`).toBe(homeShell.headerBg);
     expect(metrics.asideCount, `${label} sidebar`).toBe(0);
-    expect(metrics.activeBg, `${label} active top bar icon`).not.toBe('rgba(0, 0, 0, 0)');
-    expect(metrics.activeBg, `${label} active top bar icon set`).not.toBeNull();
-    if (label === 'Inbox') lightInboxActiveBg = metrics.activeBg;
+    await expect(page.locator('header').getByRole('button', { name: 'Workspace menu' })).toBeVisible();
+    await expect(page.locator('header').getByRole('button', { name: /Open profile menu/ })).toBeVisible();
+    if (label === 'Inbox') {
+      const inboxButton = page.locator('header').getByRole('button', { name: /Open inbox and digest/ });
+      lightInboxActiveBg = await inboxButton.evaluate((el) => getComputedStyle(el).backgroundColor);
+      expect(lightInboxActiveBg).not.toBe('rgba(0, 0, 0, 0)');
+    }
     await expectReadable(page, `${label.toLowerCase()} light`);
   }
 
@@ -845,10 +850,9 @@ test('sprint shell, type scale, dashboard layout and contrast hold in light and 
   const darkPlanner = await shellMetrics(page);
   expect(darkPlanner.headerHeight).toBe(darkHome.headerHeight);
   expect(darkPlanner.asideCount).toBe(0);
-  expect(darkPlanner.activeBg).toBe(darkInbox.activeBg);
   await expectReadable(page, 'planner dark');
 
-  await page.getByRole('button', { name: 'Open settings. Local profile: You' }).click();
+  await openSettingsFromAvatar(page);
   const settings = page.getByRole('dialog');
   await expect(settings).toBeVisible();
   await expectReadable(page, 'settings dark');

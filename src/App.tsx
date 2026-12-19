@@ -50,7 +50,6 @@ import {
   getBoardCardCount,
   makeId,
   moveCardToBoard,
-  renameBoard,
   restoreBoard,
   setBoardBackground,
   setBoardView,
@@ -992,12 +991,6 @@ export default function App() {
     setWorkspaceDialogOpen(true);
   };
 
-  const handleRenameBoard = (title: string) => {
-    if (!currentBoard) return;
-    const boardId = currentBoard.id;
-    commit((state) => renameBoard(state, boardId, title), 'Rename board');
-  };
-
   const handleFiltersChange = (filters: BoardFilters) => {
     if (!currentBoard) return;
     setFiltersByBoard((previous) => ({ ...previous, [currentBoard.id]: filters }));
@@ -1180,6 +1173,14 @@ export default function App() {
     addListCounterRef.current += 1;
     setAddListRequest({ nonce: addListCounterRef.current });
   };
+
+  // Keep the highlighted workspace pane in step with route navigation.
+  useEffect(() => {
+    if (!widePanes) return;
+    if (route.name === 'inbox') paneLayout.setPaneOpen('inbox', true);
+    else if (route.name === 'planner') paneLayout.setPaneOpen('planner', true);
+    else if (route.name === 'board') paneLayout.setPaneOpen('board', true);
+  }, [route.name, widePanes, paneLayout.setPaneOpen]);
 
   const handlePaneToggle = (pane: PaneId) => {
     if (widePanes) {
@@ -1831,7 +1832,6 @@ export default function App() {
         onSelectSearchResult={handleSelectSearchResult}
         onOpenSettings={() => setSettingsOpen(true)}
         onNewBoard={() => setCreateOpen(true)}
-        onRenameBoard={handleRenameBoard}
         onUndo={undo}
         onRedo={redo}
         onOpenQuickCapture={openQuickCapture}
@@ -1931,6 +1931,7 @@ export default function App() {
                     ? 'planner'
                     : 'board'
               }
+              activePane={paneLayout.layout.active ?? 'board'}
               open={paneLayout.layout.open}
               inboxCount={inboxCount}
               onToggle={handlePaneToggle}
@@ -2052,10 +2053,7 @@ export default function App() {
               onRequestReset={isDemoBuild() ? () => setResetOpen(true) : undefined}
               appVersion={APP_VERSION}
               showDemoReset={isDemoBuild()}
-              onOpenArchive={() => setArchiveDialogOpen(true)}
               onExportCsv={exportBoardCsv}
-              onOpenWorkspaceSettings={openWorkspaceSettings}
-              onOpenMyCards={navigateMyCards}
               onOpenTrelloImport={() => setTrelloImportOpen(true)}
               canUsePortfolios={featureOn('portfolios')}
               canExportCsv={featureOn('advanced-export')}

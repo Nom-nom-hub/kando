@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { pickWorkspaceMenu } from './helpers';
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -270,7 +271,7 @@ test('reports page changes range, filters by board, jumps to overdue card, expor
   const errors = collectErrors(page);
   await page.goto('/');
   await openBoard(page, 'Product launch');
-  await page.getByRole('button', { name: 'Open reports' }).click();
+  await pickWorkspaceMenu(page, 'Reports');
 
   await expect(page).toHaveURL(/#\/reports/);
   await expect(page.getByRole('heading', { name: 'Reports', level: 1 })).toBeVisible();
@@ -308,7 +309,7 @@ test('reports page changes range, filters by board, jumps to overdue card, expor
   );
   await page.keyboard.press('Escape');
   await expect(cardDialog).toBeHidden();
-  await page.getByRole('button', { name: 'Open reports' }).click();
+  await pickWorkspaceMenu(page, 'Reports');
   await expect(page.getByRole('heading', { name: 'Reports', level: 1 })).toBeVisible();
   await board.selectOption({ label: 'Product launch' });
   await range.selectOption('0');
@@ -390,7 +391,7 @@ test('workspace activity lists events across boards, filters and jumps to a card
   test.setTimeout(120_000);
   const errors = collectErrors(page);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open workspace activity' }).click();
+  await pickWorkspaceMenu(page, 'Activity');
 
   await expect(page).toHaveURL(/#\/activity/);
   await expect(page.getByRole('heading', { name: 'Activity', level: 1 })).toBeVisible();
@@ -422,7 +423,7 @@ test('workspace activity lists events across boards, filters and jumps to a card
   await expect(dialog.getByRole('textbox', { name: 'Card title' })).toHaveValue('Run launch retro');
   await page.keyboard.press('Escape');
 
-  await page.getByRole('button', { name: 'Open workspace activity' }).click();
+  await pickWorkspaceMenu(page, 'Activity');
   await expect(page.getByRole('heading', { name: 'Activity', level: 1 })).toBeVisible();
   await expect(boardFilter).toHaveValue('all');
   await expect(memberFilter).toHaveValue('all');

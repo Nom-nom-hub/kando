@@ -54,7 +54,6 @@ interface ListColumnProps {
   onOpenCopyCard: (cardId: string) => void;
   onCopyCardLink: (cardId: string) => void;
   onToggleComplete: (cardId: string) => void;
-  onRemoveCover: (cardId: string) => void;
   onArchiveCard: (cardId: string) => void;
   onShiftCard: (cardId: string, direction: MoveDirection) => void;
   onSetListColor: (listId: string, color: string | null) => void;
@@ -89,7 +88,6 @@ interface CardListProps {
   onOpenCopyCard: (cardId: string) => void;
   onCopyCardLink: (cardId: string) => void;
   onToggleComplete: (cardId: string) => void;
-  onRemoveCover: (cardId: string) => void;
   onArchiveCard: (cardId: string) => void;
   onShiftCard: (cardId: string, direction: MoveDirection) => void;
 }
@@ -115,7 +113,6 @@ function CardList({
   onOpenCopyCard,
   onCopyCardLink,
   onToggleComplete,
-  onRemoveCover,
   onArchiveCard,
   onShiftCard,
 }: CardListProps) {
@@ -127,7 +124,7 @@ function CardList({
   return (
     <div
       ref={setNodeRef}
-      className={`kando-card-list kando-scroll min-h-[72px] flex-1 space-y-2.5 overflow-y-auto rounded-xl px-2.5 pb-2 pt-1 transition ${
+      className={`kando-card-list kando-scroll flex min-h-[72px] flex-1 flex-col gap-2.5 overflow-y-auto rounded-xl px-2.5 pb-2 pt-1 transition ${
         isOver && !readOnly ? 'bg-ember-soft/40' : ''
       }`}
     >
@@ -158,7 +155,6 @@ function CardList({
             onOpenCopyCard={onOpenCopyCard}
             onCopyCardLink={onCopyCardLink}
             onToggleComplete={onToggleComplete}
-            onRemoveCover={onRemoveCover}
             onArchive={onArchiveCard}
             onShift={onShiftCard}
           />
@@ -236,7 +232,6 @@ export function ListColumn({
   onOpenCopyCard,
   onCopyCardLink,
   onToggleComplete,
-  onRemoveCover,
   onArchiveCard,
   onShiftCard,
   onSetListColor,
@@ -449,14 +444,14 @@ export function ListColumn({
         list.collapsed ? 'w-[min(72vw,220px)] sm:w-[220px]' : 'w-[min(84vw,300px)] sm:w-[300px]'
       } ${isDragging ? 'opacity-40' : ''} ${className}`}
     >
-      <header className="kando-list-header flex flex-none items-start justify-between gap-1 px-3 pb-1 pt-3">
-        <div className="flex min-w-0 flex-1 items-start gap-1">
+      <header className="kando-list-header flex flex-none flex-col gap-1 px-3 pb-1 pt-2.5">
+        <div className="flex h-7 min-w-0 items-center gap-1">
           <button
             type="button"
             onClick={() => onToggleCollapsed(list.id)}
             aria-label={list.collapsed ? `Expand list ${list.title}` : `Collapse list ${list.title}`}
             aria-expanded={!list.collapsed}
-            className="mt-0.5 grid h-7 w-6 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-surface hover:text-ink"
+            className="grid h-7 w-6 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-surface hover:text-ink"
           >
             {list.collapsed ? (
               <ChevronRight size={15} aria-hidden="true" />
@@ -470,31 +465,31 @@ export function ListColumn({
               {...attributes}
               {...listeners}
               aria-label={`Drag list ${list.title}`}
-              className="mt-0.5 grid h-7 w-6 shrink-0 touch-none place-items-center rounded-lg text-muted transition hover:bg-surface hover:text-ink active:cursor-grabbing"
+              className="grid h-7 w-6 shrink-0 touch-none place-items-center rounded-lg text-muted transition hover:bg-surface hover:text-ink active:cursor-grabbing"
             >
               <GripVertical size={15} aria-hidden="true" />
             </button>
           ) : null}
-          <div className="flex min-w-0 flex-1 items-start gap-1.5">
-            {list.color ? (
-              <span
-                className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white/70"
-                style={{ backgroundColor: list.color }}
-                aria-hidden="true"
-              />
-            ) : null}
-            <EditableTitle
-              ref={titleRef}
-              as="h3"
-              value={list.title}
-              onSave={(title) => onRenameList(list.id, title)}
-              ariaLabel={`list title: ${list.title}`}
-              maxLength={60}
-              className="min-w-0 font-display text-[18px] font-semibold leading-tight tracking-[-0.015em] text-ink"
-              viewClassName="break-words"
+          {list.color ? (
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white/70"
+              style={{ backgroundColor: list.color }}
+              aria-hidden="true"
             />
-          </div>
-          <span className="mt-1 inline-flex h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded-full bg-surface px-1.5 text-[11px] font-bold text-ink-soft shadow-sm">
+          ) : null}
+          <EditableTitle
+            ref={titleRef}
+            as="h3"
+            value={list.title}
+            onSave={(title) => onRenameList(list.id, title)}
+            ariaLabel={`list title: ${list.title}`}
+            maxLength={60}
+            tooltip={list.title}
+            allowEllipsis
+            className="min-w-0 flex-1 font-display text-[18px] font-semibold leading-tight tracking-[-0.015em] text-ink"
+            viewClassName="block truncate"
+          />
+          <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-surface px-1.5 text-[10.5px] font-bold text-ink-soft shadow-sm">
             {list.cards.length}
           </span>
           {!readOnly ? (
@@ -507,61 +502,107 @@ export function ListColumn({
                 if (list.collapsed) onToggleCollapsed(list.id);
                 setComposerOpen(true);
               }}
-              className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-surface hover:text-ink"
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-surface hover:text-ink"
             >
               <Plus size={15} aria-hidden="true" />
             </button>
           ) : null}
+          {!readOnly ? (
+            <ActionMenu
+              label={`List actions for ${list.title}`}
+              actions={actions}
+              buttonClassName="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-surface hover:text-ink"
+            />
+          ) : null}
         </div>
-        {!readOnly ? (
-          <ActionMenu
-            label={`List actions for ${list.title}`}
-            actions={actions}
-            buttonClassName="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted transition hover:bg-surface hover:text-ink"
-          />
-        ) : null}
+        <div
+          data-list-meta
+          className="kando-list-meta flex h-5 min-w-0 items-center gap-1.5 overflow-hidden px-1 text-[10.5px] leading-none text-muted"
+        >
+          {list.description ? (
+            <span
+              data-allow-ellipsis
+              title={list.description}
+              className="min-w-0 flex-1 truncate text-[11px] font-semibold"
+            >
+              {list.description}
+            </span>
+          ) : (
+            <span className="min-w-0 flex-1" aria-hidden="true" />
+          )}
+          {list.wipLimit !== null ? (
+            <span
+              className={`inline-flex h-5 shrink-0 items-center rounded-full px-2 text-[10px] font-bold ${
+                overWip
+                  ? 'bg-[#FBF0D2] text-[#71500A] ring-1 ring-inset ring-[#F0D79A]'
+                  : 'bg-surface text-ink-soft'
+              }`}
+              title={overWip ? 'Over the WIP limit' : 'Work in progress limit'}
+            >
+              {overWip ? `Over WIP · ${list.cards.length}/${list.wipLimit}` : `WIP ${list.cards.length}/${list.wipLimit}`}
+            </span>
+          ) : null}
+          {list.sort ? (
+            <span
+              title={`Sorted by ${LIST_SORT_LABELS[list.sort]}`}
+              className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full bg-surface px-2 text-[10px] font-bold text-ink-soft"
+            >
+              Sorted by {LIST_SORT_LABELS[list.sort]}
+              {!readOnly ? (
+                <button
+                  type="button"
+                  aria-label={`Clear sort on ${list.title}`}
+                  onClick={() => onSortList(list.id, null)}
+                  className="grid h-4 w-4 place-items-center rounded-full text-muted transition hover:bg-canvas hover:text-ink"
+                >
+                  <X size={10} aria-hidden="true" />
+                </button>
+              ) : null}
+            </span>
+          ) : null}
+          {list.isDoneList ? (
+            <span className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full bg-fern-soft px-2 text-[10px] font-bold text-fern">
+              <Check size={11} strokeWidth={3} aria-hidden="true" />
+              Done list
+            </span>
+          ) : null}
+        </div>
       </header>
 
       {!list.collapsed ? (
         <>
-          {list.description || editingDescription ? (
-            <div className="flex-none px-3 pb-1">
-              {editingDescription ? (
-                <div className="rounded-xl border border-line bg-surface p-2">
-                  <label htmlFor={`list-description-${list.id}`} className="sr-only">
-                    List description for {list.title}
-                  </label>
-                  <textarea
-                    id={`list-description-${list.id}`}
-                    value={descriptionDraft}
-                    onChange={(event) => setDescriptionDraft(event.target.value)}
-                    rows={2}
-                    maxLength={200}
-                    placeholder="What is this list for?"
-                    className="w-full resize-none rounded-lg border border-line bg-paper px-2.5 py-1.5 text-[12px] leading-relaxed text-ink focus:border-ember-strong"
-                  />
-                  <div className="mt-1.5 flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={saveDescription}
-                      className="h-7 rounded-full bg-ink px-3 text-[11px] font-bold text-paper transition hover:bg-[#2b352f]"
-                    >
-                      Save description
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingDescription(false)}
-                      className="h-7 rounded-full px-2.5 text-[11px] font-bold text-muted transition hover:bg-canvas hover:text-ink"
-                    >
-                      Cancel
-                    </button>
-                  </div>
+          {editingDescription ? (
+            <div className="flex-none px-3 pb-1.5">
+              <div className="rounded-xl border border-line bg-surface p-2">
+                <label htmlFor={`list-description-${list.id}`} className="sr-only">
+                  List description for {list.title}
+                </label>
+                <textarea
+                  id={`list-description-${list.id}`}
+                  value={descriptionDraft}
+                  onChange={(event) => setDescriptionDraft(event.target.value)}
+                  rows={2}
+                  maxLength={200}
+                  placeholder="What is this list for?"
+                  className="w-full resize-none rounded-lg border border-line bg-paper px-2.5 py-1.5 text-[12px] leading-relaxed text-ink focus:border-ember-strong"
+                />
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={saveDescription}
+                    className="h-7 rounded-full bg-ink px-3 text-[11px] font-bold text-paper transition hover:bg-[#2b352f]"
+                  >
+                    Save description
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingDescription(false)}
+                    className="h-7 rounded-full px-2.5 text-[11px] font-bold text-muted transition hover:bg-canvas hover:text-ink"
+                  >
+                    Cancel
+                  </button>
                 </div>
-              ) : (
-                <p className="break-words text-[11.5px] leading-relaxed text-muted">
-                  {list.description}
-                </p>
-              )}
+              </div>
             </div>
           ) : null}
 
@@ -597,44 +638,6 @@ export function ListColumn({
             </div>
           ) : null}
 
-          {list.wipLimit !== null || list.sort || list.isDoneList ? (
-            <div className="flex flex-none flex-wrap items-center gap-1.5 px-3 pb-1.5">
-              {list.wipLimit !== null ? (
-                <span
-                  className={`inline-flex h-6 items-center rounded-full px-2 text-[10.5px] font-bold ${
-                    overWip
-                      ? 'bg-[#FBF0D2] text-[#71500A] ring-1 ring-inset ring-[#F0D79A]'
-                      : 'bg-surface text-ink-soft'
-                  }`}
-                  title={overWip ? 'Over the WIP limit' : 'Work in progress limit'}
-                >
-                  {overWip ? `Over WIP · ${list.cards.length}/${list.wipLimit}` : `WIP ${list.cards.length}/${list.wipLimit}`}
-                </span>
-              ) : null}
-              {list.sort ? (
-                <span className="inline-flex h-6 items-center gap-1 rounded-full bg-surface px-2 text-[10.5px] font-bold text-ink-soft">
-                  Sorted by {LIST_SORT_LABELS[list.sort]}
-                  {!readOnly ? (
-                    <button
-                      type="button"
-                      aria-label={`Clear sort on ${list.title}`}
-                      onClick={() => onSortList(list.id, null)}
-                      className="grid h-4 w-4 place-items-center rounded-full text-muted transition hover:bg-canvas hover:text-ink"
-                    >
-                      <X size={10} aria-hidden="true" />
-                    </button>
-                  ) : null}
-                </span>
-              ) : null}
-              {list.isDoneList ? (
-                <span className="inline-flex h-6 items-center gap-1 rounded-full bg-fern-soft px-2 text-[10.5px] font-bold text-fern">
-                  <Check size={11} strokeWidth={3} aria-hidden="true" />
-                  Done list
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-
           <CardList
             list={list}
             board={board}
@@ -656,7 +659,6 @@ export function ListColumn({
             onOpenCopyCard={onOpenCopyCard}
             onCopyCardLink={onCopyCardLink}
             onToggleComplete={onToggleComplete}
-            onRemoveCover={onRemoveCover}
             onArchiveCard={onArchiveCard}
             onShiftCard={onShiftCard}
           />

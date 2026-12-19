@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { goHome, openSettingsFromAvatar, pickWorkspaceMenu } from './helpers';
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -23,7 +24,7 @@ function cardByTitle(page: Page, title: string) {
 
 async function openBoard(page: Page, title: string) {
   await page.getByRole('button', { name: `Open board: ${title}` }).click();
-  await expect(page.getByRole('button', { name: 'All boards' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open profile menu. Local profile: You' })).toBeVisible();
 }
 
 async function openCard(page: Page, title: string, which: 'first' | 'last' = 'first') {
@@ -57,7 +58,7 @@ test('workspace switcher, collections, recent boards and My cards jump', async (
 
   // Viewing a board records it under Recently viewed boards.
   await openBoard(page, 'Product launch');
-  await page.getByRole('button', { name: 'All boards' }).click();
+  await goHome(page);
   await expect(page.getByRole('heading', { name: 'Recently viewed boards' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open recent board: Product launch' })).toBeVisible();
 
@@ -78,7 +79,7 @@ test('workspace switcher, collections, recent boards and My cards jump', async (
   await expect(page.getByRole('button', { name: 'Open board: Product launch' })).toBeVisible();
 
   // Workspace settings: add a member, add and delete a collection.
-  await page.getByRole('button', { name: 'Workspace settings' }).click();
+  await pickWorkspaceMenu(page, 'Workspace settings');
   const settings = page.getByRole('dialog', { name: 'Workspace settings' });
   await settings.getByRole('textbox', { name: 'New workspace member name' }).fill('Alex');
   await settings.getByRole('combobox', { name: 'New workspace member role' }).selectOption('Member');
@@ -92,7 +93,7 @@ test('workspace switcher, collections, recent boards and My cards jump', async (
   await settings.getByRole('button', { name: 'Done' }).click();
 
   // My cards opens the workspace page and jumps straight to the card on its board.
-  await page.locator('header').getByRole('button', { name: 'My cards' }).click();
+  await pickWorkspaceMenu(page, 'My cards');
   await expect(page.getByRole('heading', { name: 'My cards' })).toBeVisible();
   const jump = page.getByRole('button', { name: 'Open card: Design the onboarding checklist' }).first();
   await expect(jump).toBeVisible();
@@ -128,9 +129,11 @@ test('adds a custom field, sets its value in card detail and filters by it', asy
   await budget.fill('1200');
   await budget.press('Enter');
   await page.getByRole('button', { name: 'Close card' }).click();
-  await expect(cardByTitle(page, 'Refresh the pricing page')).toContainText('Budget:');
+  // Custom field values stay in card detail and views, not as card-front badges.
+  await expect(cardByTitle(page, 'Refresh the pricing page')).not.toContainText('Budget:');
 
   // Filter through the Fields panel.
+  await page.getByRole('button', { name: 'Filter cards' }).click();
   await page.getByRole('button', { name: /^Fields/ }).click();
   await page.getByLabel('Filter by Budget').fill('1200');
   await expect(cardByTitle(page, 'Refresh the pricing page')).toBeVisible();
@@ -139,6 +142,7 @@ test('adds a custom field, sets its value in card detail and filters by it', asy
   await expect(cardByTitle(page, 'Draft customer interview guide')).toBeVisible();
 
   // Priority filter.
+  await page.getByRole('button', { name: 'Filter cards' }).click();
   await page.getByRole('combobox', { name: 'Filter by priority' }).selectOption('high');
   await expect(cardByTitle(page, 'Refresh the pricing page')).toBeVisible();
   await expect(cardByTitle(page, 'Draft customer interview guide')).toHaveCount(0);
@@ -286,6 +290,7 @@ test('bulk moves and archives from list view with undo, and saved filters persis
   await expect(page.getByRole('checkbox', { name: 'Select card Draft customer interview guide' })).toBeVisible();
 
   // Save a filter, apply it, keep it across a reload, then delete it.
+  await page.getByRole('button', { name: 'Filter cards' }).click();
   await page.getByRole('combobox', { name: 'Filter by priority' }).selectOption('high');
   await page.getByRole('button', { name: 'Save this filter' }).click();
   await page.getByRole('textbox', { name: 'Saved filter name' }).fill('High priority only');
@@ -295,11 +300,12 @@ test('bulk moves and archives from list view with undo, and saved filters persis
   await expect(page.getByRole('combobox', { name: 'Filter by priority' })).toHaveValue('high');
 
   await page.reload();
-  await expect(page.getByRole('button', { name: 'All boards' })).toBeVisible();
-  await page.getByRole('button', { name: /Saved filters/ }).click();
+  await expect(page.getByRole('button', { name: 'Open profile menu. Local profile: You' })).toBeVisible();
+  await page.getByRole('button', { name: 'Filter cards' }).click();
+  await page.getByRole('button', { name: /^Saved filters/ }).click();
   await page.getByRole('button', { name: 'Apply saved filter High priority only' }).click();
   await expect(page.getByRole('combobox', { name: 'Filter by priority' })).toHaveValue('high');
-  await page.getByRole('button', { name: /Saved filters/ }).click();
+  await page.getByRole('button', { name: /^Saved filters/ }).click();
   await page.getByRole('button', { name: 'Delete saved filter High priority only' }).click();
   await expect(page.getByRole('button', { name: 'Apply saved filter High priority only' })).toHaveCount(0);
 
@@ -364,7 +370,7 @@ test('View as Observer makes a board read-only and hides editing controls', asyn
   const errors = collectErrors(page);
   await page.goto('/');
 
-  await page.getByRole('button', { name: /Open settings/ }).first().click();
+  await openSettingsFromAvatar(page);
   const settings = page.getByRole('dialog', { name: 'Make Kando yours' });
   await settings.getByRole('combobox', { name: 'View as member' }).selectOption({ label: 'Riley (Observer)' });
   await settings.getByRole('button', { name: 'Cancel' }).click();
@@ -385,7 +391,7 @@ test('View as Observer makes a board read-only and hides editing controls', asyn
   await page.getByRole('button', { name: 'Close card' }).click();
 
   // Switch back to the local Admin and editing returns.
-  await page.getByRole('button', { name: /Open settings/ }).first().click();
+  await openSettingsFromAvatar(page);
   const settings2 = page.getByRole('dialog', { name: 'Make Kando yours' });
   await settings2.getByRole('combobox', { name: 'View as member' }).selectOption({ label: 'You (current user, Admin)' });
   await settings2.getByRole('button', { name: 'Cancel' }).click();

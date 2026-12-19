@@ -59,7 +59,7 @@ export function BoardListView({
       {/* Desktop table */}
       <div className="hidden overflow-hidden rounded-[24px] border border-ink/[0.08] bg-surface shadow-card md:block">
         <div className="kando-scroll overflow-x-auto">
-        <table className="w-full min-w-[1040px] border-collapse text-left">
+        <table className="kando-list-table w-full min-w-[1040px] border-collapse text-left">
           <caption className="sr-only">All cards on {board.title}</caption>
           <thead>
             <tr className="border-b border-line bg-canvas/70 text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
@@ -91,7 +91,7 @@ export function BoardListView({
                 <tr
                   key={row.cardId}
                   onClick={() => onOpenCard(row.cardId)}
-                  className={`cursor-pointer border-b border-line/70 transition last:border-b-0 hover:bg-canvas/60 ${
+                  className={`kando-list-row cursor-pointer border-b border-line/70 transition last:border-b-0 hover:bg-canvas/60 ${
                     selected ? 'bg-ember-soft/40' : ''
                   }`}
                 >
@@ -218,14 +218,14 @@ export function BoardListView({
       </div>
 
       {/* Phone and small tablet cards */}
-      <ul className="space-y-2.5 md:hidden" aria-label={`All cards on ${board.title}`}>
+      <ul className="kando-list-cards space-y-2.5 md:hidden" aria-label={`All cards on ${board.title}`}>
         {rows.map((row) => {
           const badge = getDueBadgeState(row.dueDate, row.dueDone, now);
           const selected = selectedIds.has(row.cardId);
           return (
             <li key={row.cardId}>
               <div
-                className={`flex items-start gap-2.5 rounded-[20px] border border-ink/[0.08] bg-surface p-4 shadow-card transition ${
+                className={`kando-list-card flex items-start gap-2.5 rounded-[20px] border border-ink/[0.08] bg-surface p-4 shadow-card transition ${
                   selected ? 'ring-2 ring-ember-strong' : ''
                 }`}
               >

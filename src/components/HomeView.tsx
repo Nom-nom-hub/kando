@@ -18,7 +18,6 @@ import {
   PencilLine,
   Plus,
   RotateCcw,
-  Settings2,
   Sparkles,
   Star,
   StickyNote,
@@ -38,7 +37,6 @@ import { toISODate } from '../lib/date';
 import { APP_VERSION } from '../lib/appVersion';
 import { setBoardCollection } from '../lib/pro';
 import { getActiveWorkspace, getWorkspaceBoards } from '../lib/roles';
-import { getArchivedCards, getArchivedLists } from '../lib/views';
 import { ActionMenu, type MenuAction } from './ActionMenu';
 import { BoardArt, EmptyWorkspaceIllustration } from './Brand';
 import { EditableTitle, type EditableTitleHandle } from './EditableTitle';
@@ -61,10 +59,7 @@ interface HomeViewProps {
   onRequestReset?: () => void;
   appVersion?: string;
   showDemoReset?: boolean;
-  onOpenArchive: () => void;
   onExportCsv: (board: Board) => void;
-  onOpenWorkspaceSettings: () => void;
-  onOpenMyCards: () => void;
   canUsePortfolios?: boolean;
   canExportCsv?: boolean;
 }
@@ -114,8 +109,6 @@ function BoardCard({
   const background = getBackground(board.background);
   const cardCount = getBoardCardCount(board);
   const listCount = board.lists.filter((list) => !list.archived).length;
-  const collection = collections.find((item) => item.id === board.collectionId) ?? null;
-
   const toggleStar = () =>
     onUpdate((state) => toggleBoardStar(state, board.id), board.starred ? 'Unstar board' : 'Star board');
 
@@ -200,34 +193,26 @@ function BoardCard({
   ];
 
   return (
-    <article data-board-card={board.id} className="group min-w-0">
-      <div className="relative overflow-hidden rounded-[26px] shadow-card transition duration-300 group-hover:-translate-y-1 group-hover:shadow-lift">
+    <article data-board-card={board.id} className="group flex h-full min-w-0 flex-col">
+      <div className="relative flex-none overflow-hidden rounded-[26px] shadow-card transition duration-300 group-hover:-translate-y-1 group-hover:shadow-lift">
         <div
           role="presentation"
           data-board-cover
           onClick={onOpen}
-          className="relative block aspect-[16/4.3] w-full cursor-pointer overflow-hidden text-left sm:aspect-[16/9]"
+          className="relative block aspect-[16/6.5] w-full cursor-pointer overflow-hidden text-left sm:aspect-[16/9]"
           style={{ background: background.css }}
         >
           <BoardArt
             art={background.art}
             className="absolute inset-0 h-full w-full scale-100 text-white/85 transition-transform duration-500 group-hover:scale-[1.04]"
           />
-          <span className="absolute inset-0 bg-gradient-to-t from-black/30 via-black/0 to-white/10" aria-hidden="true" />
+          <span className="absolute inset-0 bg-gradient-to-t from-black/25 via-black/0 to-white/10" aria-hidden="true" />
           <span
             data-board-badge="background"
-            className="absolute left-4 top-4 hidden max-w-[calc(100%-8rem)] items-center gap-1.5 rounded-full bg-black/60 px-3 py-1.5 text-left text-[10.5px] font-bold uppercase leading-tight tracking-[0.14em] text-white backdrop-blur-md sm:inline-flex"
+            title={background.name}
+            className="absolute left-3 top-3 inline-flex max-w-[calc(100%-7.5rem)] items-start rounded-xl bg-black/60 px-2.5 py-1 text-left text-[9.5px] font-bold uppercase leading-tight tracking-[0.12em] text-white backdrop-blur-md sm:left-4 sm:top-4 sm:max-w-[calc(100%-8rem)] sm:rounded-full sm:px-3 sm:py-1.5 sm:text-[10.5px] sm:tracking-[0.14em]"
           >
-            {background.name}
-          </span>
-          <span
-            data-board-badge="counts"
-            className="absolute bottom-2 left-2 inline-flex max-w-[calc(100%-2rem)] items-center gap-2 rounded-full bg-black/65 px-3 py-1.5 text-left text-[11.5px] font-semibold leading-tight text-white backdrop-blur-md sm:bottom-4 sm:left-4"
-          >
-            <Columns3 size={13} aria-hidden="true" />
-            {pluralize(listCount, 'list')}
-            <span className="h-1 w-1 rounded-full bg-white/50" aria-hidden="true" />
-            {pluralize(cardCount, 'card')}
+            <span className="min-w-0 whitespace-normal break-words">{background.name}</span>
           </span>
         </div>
         <div
@@ -259,7 +244,7 @@ function BoardCard({
         </div>
       </div>
 
-      <div className="mt-2 flex items-start gap-2 px-0.5 sm:mt-4">
+      <div className="mt-auto flex items-start gap-2 px-0.5 pt-2 sm:pt-4">
         <div className="min-w-0 flex-1">
           <div data-board-title>
             <EditableTitle
@@ -273,34 +258,26 @@ function BoardCard({
               viewClassName="block break-words"
             />
           </div>
-          <p className="mt-0.5 hidden break-words text-[13px] leading-relaxed text-muted sm:mt-1 sm:block sm:text-[13.5px]">
+          <p
+            title={board.description || undefined}
+            className="mt-0.5 hidden break-words text-[13px] leading-relaxed text-muted line-clamp-2 sm:mt-1 sm:block sm:text-[13.5px]"
+          >
             {board.description || 'A fresh board, ready when you are.'}
           </p>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] font-semibold text-ink-soft sm:mt-2.5 sm:gap-x-3 sm:text-[12px]">
+          <div
+            data-board-meta="counts"
+            className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] font-semibold text-ink-soft sm:mt-2.5 sm:gap-x-3 sm:text-[12px]"
+          >
             <span className="inline-flex items-center gap-1.5">
               <Columns3 size={13} aria-hidden="true" className="text-muted" />
               {pluralize(listCount, 'list')}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <StickyNote size={13} aria-hidden="true" className="text-muted" />
+              <span aria-hidden="true" className="text-muted/70">·</span>
               {pluralize(cardCount, 'card')}
             </span>
             <span className="hidden items-center gap-1.5 sm:inline-flex">
               <VisibilityIcon visibility={board.visibility} />
               {VISIBILITY_LABELS[board.visibility]}
             </span>
-            {collection ? (
-              <span className="hidden items-center gap-1.5 text-ink-soft sm:inline-flex">
-                <FolderKanban size={13} aria-hidden="true" className="text-muted" />
-                {collection.name}
-              </span>
-            ) : null}
-            {board.starred ? (
-              <span className="inline-flex items-center gap-1 text-ember-strong">
-                <Star size={12} aria-hidden="true" fill="currentColor" />
-                Starred
-              </span>
-            ) : null}
             {board.importedFrom === 'trello' ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-canvas px-2 py-0.5 text-[10.5px] font-bold text-ink-soft">
                 <Import size={11} aria-hidden="true" />
@@ -333,10 +310,7 @@ export function HomeView({
   onRequestReset,
   appVersion = APP_VERSION,
   showDemoReset = false,
-  onOpenArchive,
   onExportCsv,
-  onOpenWorkspaceSettings,
-  onOpenMyCards,
   canUsePortfolios = true,
   canExportCsv = true,
 }: HomeViewProps) {
@@ -348,14 +322,6 @@ export function HomeView({
   const collections = activeWorkspace.collections;
   const workspaceBoards = getWorkspaceBoards(workspace, activeWorkspace.id);
   const activeBoards = workspaceBoards.filter((board) => !board.archived);
-  const archivedBoards = workspaceBoards.filter((board) => board.archived);
-  const archivedItems = workspaceBoards.reduce(
-    (total, board) =>
-      total +
-      (board.archived ? 0 : getArchivedCards(board).length + getArchivedLists(board).length),
-    0,
-  );
-  const archiveCount = archivedBoards.length + archivedItems;
 
   const totalCards = activeBoards.reduce((sum, board) => sum + getBoardCardCount(board), 0);
   const starredCount = activeBoards.filter((board) => board.starred).length;
@@ -442,8 +408,6 @@ export function HomeView({
               <p className="inline-flex flex-wrap items-center gap-2 text-[13px] font-bold uppercase tracking-[0.12em] text-ink-soft sm:text-[11px] sm:tracking-[0.16em]">
                 <span className="h-1.5 w-1.5 rounded-full bg-ember" aria-hidden="true" />
                 {activeWorkspace.name}
-                <span className="hidden h-1 w-1 rounded-full bg-ink/25 sm:inline-block" aria-hidden="true" />
-                <span className="hidden text-muted sm:inline">Local-first workspace</span>
               </p>
               <h1 className="mt-0.5 font-display text-[22px] font-semibold leading-[1.08] tracking-[-0.025em] text-ink sm:mt-1 sm:text-[30px]">
                 Make room for{' '}
@@ -482,14 +446,6 @@ export function HomeView({
                 <span className="sm:hidden">Import</span>
                 <span className="hidden sm:inline">Import from Trello</span>
               </button>
-              <button
-                type="button"
-                onClick={onOpenMyCards}
-                className="hidden h-10 shrink-0 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-[13.5px] font-bold text-ink transition hover:bg-canvas sm:inline-flex"
-              >
-                <LayoutGrid size={15} aria-hidden="true" />
-                My cards
-              </button>
             </div>
           </div>
 
@@ -526,8 +482,11 @@ export function HomeView({
                 {stepsDone}/{stepsTotal}
               </span>
             </span>
-            <span className="ml-auto hidden items-center gap-1.5 rounded-full bg-fern-soft px-2.5 py-1 text-[11px] font-bold text-fern sm:inline-flex">
-              <span className="h-1.5 w-1.5 rounded-full bg-fern-soft ring-2 ring-fern" aria-hidden="true" />
+            <span
+              data-testid="saved-locally"
+              className="ml-auto hidden items-center gap-1.5 text-[11px] font-semibold text-muted sm:inline-flex"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-fern" aria-hidden="true" />
               Saved locally
             </span>
           </div>
@@ -658,29 +617,6 @@ export function HomeView({
                 </button>
               </div>
             ) : null}
-            <button
-              type="button"
-              onClick={onOpenWorkspaceSettings}
-              aria-label="Workspace settings"
-              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line bg-surface/70 px-3.5 text-[12.5px] font-bold text-ink-soft transition hover:bg-surface hover:text-ink"
-            >
-              <Settings2 size={14} aria-hidden="true" />
-              Workspace settings
-            </button>
-            <button
-              type="button"
-              onClick={onOpenArchive}
-              aria-label="Open archive"
-              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-line bg-surface/70 px-3.5 text-[12.5px] font-bold text-ink-soft transition hover:bg-surface hover:text-ink"
-            >
-              <Archive size={14} aria-hidden="true" />
-              Archive
-              {archiveCount > 0 ? (
-                <span className="rounded-full bg-ink/[0.08] px-1.5 text-[10px] leading-4 text-ink-soft">
-                  {archiveCount}
-                </span>
-              ) : null}
-            </button>
           </div>
           <div className="md:hidden">
             <MobileFilterButton
@@ -769,7 +705,7 @@ export function HomeView({
             </button>
           </div>
         ) : useCollections ? (
-          <div className="mt-5 grid grid-cols-1 items-start gap-5 md:grid-cols-2 xl:grid-cols-3">
+          <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
             {collectionSections.map((section) => {
               const collapsed = Boolean(collapsedSections[section.id]);
               return (
@@ -809,7 +745,7 @@ export function HomeView({
                         (⋯ → Move to collection).
                       </p>
                     ) : (
-                      <div className="mt-2 grid grid-cols-1 gap-x-4 gap-y-3 min-[480px]:grid-cols-2 sm:mt-3 sm:gap-y-5 xl:grid-cols-1 2xl:grid-cols-2">
+                      <div className="mt-2 grid grid-cols-1 gap-x-4 gap-y-3 sm:mt-3 sm:gap-y-5">
                         {section.boards.map(renderBoardCard)}
                       </div>
                     )

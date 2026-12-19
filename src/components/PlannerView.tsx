@@ -162,8 +162,12 @@ export function PlannerView({
                         >
                           {card.cardTitle}
                         </span>
-                        <span className="mt-0.5 block break-words text-[13px] font-semibold text-muted">
-                          {card.boardTitle} · {card.listTitle}
+                        <span
+                          title={`${card.boardTitle} · ${card.listTitle}`}
+                          className="mt-0.5 block min-w-0 text-[11.5px] font-semibold leading-tight text-muted"
+                        >
+                          <span className="block break-words">{card.boardTitle}</span>
+                          <span className="mt-0.5 block break-words text-muted/90">{card.listTitle}</span>
                         </span>
                         {card.priority !== 'none' ? (
                           <span
@@ -339,8 +343,12 @@ export function PlannerView({
                         >
                           {card.cardTitle}
                         </span>
-                        <span className="mt-1 block break-words text-[10.5px] font-semibold text-muted">
-                          {card.boardTitle} · {card.listTitle}
+                        <span
+                          title={`${card.boardTitle} · ${card.listTitle}`}
+                          className="mt-1 block min-w-0 text-[10px] font-semibold leading-tight text-muted"
+                        >
+                          <span className="block break-words">{card.boardTitle}</span>
+                          <span className="mt-0.5 block break-words text-muted/90">{card.listTitle}</span>
                         </span>
                         {card.priority !== 'none' ? (
                           <span

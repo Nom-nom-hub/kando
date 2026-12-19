@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { goHome } from './helpers';
 
 const SAMPLE = 'e2e/fixtures/trello-sample.json';
 
@@ -132,7 +133,7 @@ test('trello import: preview, import, board data, card details and marker', asyn
   await expect(card).toBeHidden();
 
   // Home shows the imported marker on the board card.
-  await page.getByRole('button', { name: 'All boards' }).click();
+  await goHome(page);
   await expect(page.getByRole('button', { name: 'Open board: Trello sample board' })).toBeVisible();
   await expect(page.getByText('Imported from Trello').first()).toBeVisible();
 
@@ -228,7 +229,7 @@ test('trello import: board menu, command palette and name conflict', async ({ pa
   );
 
   // Importing the same file again adds " (Trello)" to the new board name.
-  await page.getByRole('button', { name: 'All boards' }).click();
+  await goHome(page);
   const secondDialog = await openImportDialog(page);
   await pickSample(secondDialog);
   await expect(secondDialog.getByText(/already exists/)).toContainText(

@@ -1,4 +1,4 @@
-import { CalendarDays, Columns3, Inbox, LayoutGrid } from 'lucide-react';
+import { CalendarDays, Columns3, Home, Inbox } from 'lucide-react';
 import type { AppView } from '../types';
 
 interface MobileNavProps {
@@ -69,13 +69,13 @@ export function MobileNav({
         </button>
         <button
           type="button"
-          aria-label="Switch boards"
+          aria-label="Home"
           aria-current={activeView === 'home' ? 'page' : undefined}
           onClick={onSwitchBoards}
           className={itemClass(activeView === 'home')}
         >
-          <LayoutGrid size={18} aria-hidden="true" />
-          Switch boards
+          <Home size={18} aria-hidden="true" />
+          Home
         </button>
       </div>
     </nav>

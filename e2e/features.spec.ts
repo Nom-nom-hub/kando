@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { goHome, openSettingsFromAvatar, pickWorkspaceMenu } from './helpers';
 import { readFileSync } from 'node:fs';
 
 const PNG_1X1 = Buffer.from(
@@ -76,6 +77,7 @@ test('templates, views, filters, cover, attachments, members, archive and undo/r
   await expect(cardByTitle(page, 'Build the new onboarding flow')).toBeVisible();
 
   // Filters: text filter, active chip, clear all.
+  await page.getByRole('button', { name: 'Filter cards' }).click();
   await page.getByLabel('Filter cards by text').fill('onboarding');
   await expect(cardByTitle(page, 'Build the new onboarding flow')).toBeVisible();
   await expect(cardByTitle(page, 'Review the settings page copy')).toHaveCount(0);
@@ -152,11 +154,11 @@ test('templates, views, filters, cover, attachments, members, archive and undo/r
   await page.getByRole('tab', { name: 'Board view' }).click();
   await expect(listByTitle(page, 'Review')).toBeVisible();
 
-  // Undo and redo with toolbar buttons and keyboard shortcuts.
+  // Undo and redo from the workspace menu and keyboard shortcuts.
   await addCardToList(page, 'In progress', 'Undo me');
-  await page.getByRole('button', { name: /^Undo:/ }).click();
+  await pickWorkspaceMenu(page, /^Undo:/);
   await expect(cardByTitle(page, 'Undo me')).toHaveCount(0);
-  await page.getByRole('button', { name: /^Redo:/ }).click();
+  await pickWorkspaceMenu(page, /^Redo:/);
   await expect(cardByTitle(page, 'Undo me')).toBeVisible();
   await page.keyboard.press('Control+z');
   await expect(cardByTitle(page, 'Undo me')).toHaveCount(0);
@@ -241,7 +243,7 @@ test('appearance, board settings, backup export/import, CSV and board archive', 
   await expect(cardDialog).toBeHidden();
 
   // Appearance: theme and density persist after reload.
-  await page.getByRole('button', { name: /Open settings/ }).click();
+  await openSettingsFromAvatar(page);
   const settings = page.getByRole('dialog', { name: 'Make Kando yours' });
   await settings.getByRole('button', { name: 'Theme: Dark' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -253,7 +255,7 @@ test('appearance, board settings, backup export/import, CSV and board archive', 
   await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
 
   // CSV export from the board menu.
-  await page.getByRole('button', { name: 'All boards' }).click();
+  await goHome(page);
   await page.getByRole('button', { name: 'Board actions for Product launch' }).click();
   const [csvDownload] = await Promise.all([
     page.waitForEvent('download'),
@@ -266,7 +268,7 @@ test('appearance, board settings, backup export/import, CSV and board archive', 
   expect(csv).toContain('Refresh the pricing page');
 
   // JSON export, merge import, then replace import.
-  await page.getByRole('button', { name: /Open settings/ }).click();
+  await openSettingsFromAvatar(page);
   const settings2 = page.getByRole('dialog', { name: 'Make Kando yours' });
   const [jsonDownload] = await Promise.all([
     page.waitForEvent('download'),
@@ -292,7 +294,7 @@ test('appearance, board settings, backup export/import, CSV and board archive', 
   await expect(settings2).toBeHidden();
   await expect(page.locator('article')).toHaveCount(6);
 
-  await page.getByRole('button', { name: /Open settings/ }).click();
+  await openSettingsFromAvatar(page);
   const settings3 = page.getByRole('dialog', { name: 'Make Kando yours' });
   await settings3
     .locator('input[aria-label="Choose backup file"]')
@@ -310,7 +312,7 @@ test('appearance, board settings, backup export/import, CSV and board archive', 
   await page.getByRole('button', { name: 'Board actions for Reading shelf' }).click();
   await page.getByRole('menuitem', { name: 'Archive board' }).click();
   await expect(page.locator('article')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Open archive' }).click();
+  await pickWorkspaceMenu(page, 'Archive');
   const archive = page.getByRole('dialog', { name: 'Archived boards & items' });
   await expect(archive).toContainText('Reading shelf');
   await archive.getByRole('button', { name: 'Restore' }).click();
@@ -320,7 +322,7 @@ test('appearance, board settings, backup export/import, CSV and board archive', 
 
   await page.getByRole('button', { name: 'Board actions for Reading shelf' }).click();
   await page.getByRole('menuitem', { name: 'Archive board' }).click();
-  await page.getByRole('button', { name: 'Open archive' }).click();
+  await pickWorkspaceMenu(page, 'Archive');
   await archive.getByRole('button', { name: 'Delete forever' }).click();
   const confirm = page.getByRole('dialog', { name: 'Delete this board forever?' });
   await confirm.getByRole('button', { name: 'Delete forever' }).click();
@@ -410,7 +412,7 @@ test('shortcuts, command palette, quick capture and inbox digest', async ({ page
   await expect(capture).toBeHidden();
   await expect(page.getByRole('status', { name: 'Notification' })).toContainText('Captured “Quick idea”');
 
-  await page.getByRole('button', { name: 'All boards' }).click();
+  await goHome(page);
   await page.getByRole('button', { name: 'Open board: Studio ops' }).click();
   await expect(cardByTitle(page, 'Quick idea')).toBeVisible();
 

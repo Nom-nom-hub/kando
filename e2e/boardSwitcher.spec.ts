@@ -228,14 +228,10 @@ test('board switcher works on a phone at 390px and the footer shows the real app
   await expect(footer.getByRole('button', { name: 'Reset sample data' })).toHaveCount(0);
   await expect(footer.getByRole('button', { name: /Reset sample data/i })).toHaveCount(0);
 
-  // Phone home trigger.
-  await expect(page.locator('header').getByRole('button', { name: 'Switch board: Boards' })).toBeVisible();
-  const homeSwitcher = await openSwitcher(page);
-  const homeBox = await homeSwitcher.panel.boundingBox();
-  expect(homeBox).not.toBeNull();
-  expect(homeBox!.x).toBeGreaterThanOrEqual(0);
-  expect(homeBox!.x + homeBox!.width).toBeLessThanOrEqual(390);
-  await homeSwitcher.panel.getByRole('option', { name: 'Product launch', exact: true }).click();
+  // Phone home has no duplicate boards switcher; open a board from its card.
+  await expect(page.locator('header').getByRole('button', { name: 'Switch board: Boards' })).toHaveCount(0);
+  await expect(page.getByTestId('mobile-workspace-name')).toHaveText('My workspace');
+  await page.getByRole('button', { name: 'Open board: Product launch' }).click();
   await expect(page).toHaveURL(/#\/board\/board-product-launch/);
   await expect(page.locator('[data-list-id]').first()).toBeVisible();
 

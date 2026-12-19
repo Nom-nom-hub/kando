@@ -224,7 +224,8 @@ async function scanLayout(page: Page, label: string) {
       }
       if (
         el.scrollWidth > el.clientWidth + 2 &&
-        !['input', 'textarea', 'select'].includes(tag)
+        !['input', 'textarea', 'select'].includes(tag) &&
+        !el.closest('[data-allow-ellipsis]')
       ) {
         const style = styleOf(el);
         if (style.overflowX !== 'hidden' && style.overflowX !== 'clip') continue;
@@ -435,8 +436,10 @@ test('long content stays inside dialogs, menus and search panels at 1440, 1280, 
       await search.fill('');
       await page.keyboard.press('Escape');
 
+      await page.getByRole('button', { name: 'Filter cards' }).click();
+      await page.waitForTimeout(200);
       for (const name of [/^Labels/, /^Saved filters/]) {
-        const button = page.getByRole('button', { name }).first();
+        const button = page.getByRole('button', { name }).last();
         if (await button.count()) {
           await button.click();
           await page.waitForTimeout(200);
@@ -444,9 +447,11 @@ test('long content stays inside dialogs, menus and search panels at 1440, 1280, 
           await button.click();
         }
       }
+      await expectNoLayoutOverflow(page, `filter-panel-open-${width}`);
       await page.locator('#board-filter-text').fill(LONG_WORD.slice(0, 24));
       await expectNoLayoutOverflow(page, `active-filter-chips-${width}`);
       await page.locator('#board-filter-text').fill('');
+      await page.getByRole('button', { name: 'Filter cards' }).click();
     } else {
       await page.getByTestId('mobile-search-button').click();
       const search = page.getByRole('combobox', { name: 'Search cards' });

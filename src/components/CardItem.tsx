@@ -40,12 +40,10 @@ import {
   Trash2,
   Undo2,
   Volume2,
-  X,
 } from 'lucide-react';
 import type { Board, Card, LabelDef, Member } from '../types';
 import type { MoveDirection } from '../lib/boardState';
 import { getChecklistProgress } from '../lib/boardState';
-import { hasCustomFieldValue } from '../lib/customFields';
 import {
   describeDueDate,
   formatDueDate,
@@ -63,7 +61,7 @@ import {
   toggleAudioPlayback,
 } from '../lib/audioPlayer';
 import { ActionMenu, type MenuAction } from './ActionMenu';
-import { CardFieldChips, priorityBadgeClass } from './CardExtras';
+import { priorityBadgeClass } from './CardExtras';
 import { EditableTitle, type EditableTitleHandle } from './EditableTitle';
 import { MemberAvatar } from './MemberAvatar';
 
@@ -76,14 +74,14 @@ export function LabelChips({
 }) {
   if (labels.length === 0) return null;
   return (
-    <div className="flex min-w-0 flex-wrap gap-1">
+    <div className="kando-label-chips flex min-w-0 flex-wrap gap-1">
       {labels.map((labelId) => {
         const label = getLabel(boardLabels, labelId);
         const style = getLabelStyle(label.color);
         return (
           <span
             key={labelId}
-            className="inline-flex min-h-[22px] max-w-full items-start gap-1.5 rounded-full border px-2 py-0.5 text-left text-[10.5px] font-bold leading-tight"
+            className="kando-label-chip inline-flex min-h-[22px] max-w-full items-start gap-1.5 rounded-full border px-2 py-0.5 text-left text-[10.5px] font-bold leading-tight"
             style={{ backgroundColor: style.bg, color: style.text, borderColor: style.border }}
           >
             <span
@@ -104,7 +102,7 @@ export function MemberAvatars({ members }: { members: readonly Member[] }) {
   const shown = members.slice(0, 4);
   const extra = members.length - shown.length;
   return (
-    <span className="flex -space-x-1.5">
+    <span className="kando-member-avatars flex -space-x-1.5">
       {shown.map((member) => (
         <MemberAvatar key={member.id} member={member} size="sm" />
       ))}
@@ -152,174 +150,159 @@ export function CardBadges({
   const blocked = isCardBlocked(board, card);
   const blocking = isCardBlocking(board, card);
   const overtime = isOvertime(card, now);
-  const hasFields = board.customFields.some((field) =>
-    hasCustomFieldValue(card.customFields[field.id]),
-  );
   const repeating = card.recurrence.frequency !== 'none';
+  const hasPrimary = Boolean(
+    (card.dueDate && dueState) || card.priority !== 'none' || blocked || blocking || overtime,
+  );
+  const hasSecondary = Boolean(
+    repeating ||
+      subtaskProgress.total > 0 ||
+      card.votes.length > 0 ||
+      card.watchers.length > 0 ||
+      progress.total > 0 ||
+      card.comments.length > 0 ||
+      card.attachments.length > 0 ||
+      hasDescription,
+  );
 
-  if (
-    !card.dueDate &&
-    progress.total === 0 &&
-    subtaskProgress.total === 0 &&
-    card.comments.length === 0 &&
-    card.attachments.length === 0 &&
-    !hasDescription &&
-    card.priority === 'none' &&
-    !hasFields &&
-    card.votes.length === 0 &&
-    card.watchers.length === 0 &&
-    !repeating &&
-    !blocked &&
-    !blocking &&
-    !overtime
-  ) {
-    return null;
-  }
+  if (!hasPrimary && !hasSecondary) return null;
 
   return (
-    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-      {card.dueDate && dueState ? (
-        <span
-          title={describeDueDate(card.dueDate, now).label}
-          className={`inline-flex h-6 items-center gap-1 rounded-lg px-1.5 text-[11px] font-bold ${duePillClasses(dueState)}`}
-        >
-          {dueState === 'done' ? (
-            <Check size={12} strokeWidth={3} aria-hidden="true" />
-          ) : (
-            <CalendarDays size={12} aria-hidden="true" />
-          )}
-          {dueLabel}
-        </span>
-      ) : null}
-
-      {card.priority !== 'none' ? (
-        <span
-          title={`Priority: ${PRIORITY_LABELS[card.priority]}`}
-          className={`inline-flex h-6 items-center gap-1 rounded-lg px-1.5 text-[11px] font-bold ${priorityBadgeClass(card.priority)}`}
-        >
-          <Flag size={11} aria-hidden="true" />
-          {PRIORITY_LABELS[card.priority]}
-        </span>
-      ) : null}
-
-      {blocked ? (
-        <span
-          title="Blocked by another card"
-          className="inline-flex h-6 items-center gap-1 rounded-lg bg-[#FCE5DF] px-1.5 text-[11px] font-bold text-[#9F2C16] ring-1 ring-inset ring-[#F3C0B3]"
-        >
-          <Ban size={11} aria-hidden="true" />
-          Blocked
-        </span>
-      ) : blocking ? (
-        <span
-          title="This card blocks another card"
-          className="inline-flex h-6 items-center gap-1 rounded-lg bg-[#FBF0D2] px-1.5 text-[11px] font-bold text-[#71500A] ring-1 ring-inset ring-[#F0D79A]"
-        >
-          <Ban size={11} aria-hidden="true" />
-          Blocking
-        </span>
-      ) : null}
-
-      {repeating ? (
-        <span
-          title={`Repeats ${card.recurrence.frequency}`}
-          className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-canvas text-ink-soft"
-        >
-          <Repeat size={12} aria-hidden="true" />
-          <span className="sr-only">Repeats {card.recurrence.frequency}</span>
-        </span>
-      ) : null}
-
-      {subtaskProgress.total > 0 ? (
-        <span
-          title={`Subtasks: ${subtaskProgress.done} of ${subtaskProgress.total} done`}
-          className={`inline-flex h-6 items-center gap-1.5 rounded-lg px-1.5 text-[11px] font-bold ${
-            subtaskProgress.done === subtaskProgress.total
-              ? 'bg-fern-soft text-fern'
-              : 'bg-canvas text-ink-soft'
-          }`}
-        >
-          <ListTree size={12} aria-hidden="true" />
-          {subtaskProgress.done}/{subtaskProgress.total}
-          <span className="h-1 w-8 overflow-hidden rounded-full bg-ink/10" aria-hidden="true">
+    <div className="kando-card-meta mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+      {hasPrimary ? (
+        <div className="card-meta-primary flex flex-wrap items-center gap-1">
+          {card.dueDate && dueState ? (
             <span
-              className="block h-full rounded-full bg-fern"
-              style={{ width: `${(subtaskProgress.done / subtaskProgress.total) * 100}%` }}
-            />
-          </span>
-        </span>
+              title={describeDueDate(card.dueDate, now).label}
+              className={`inline-flex h-5 items-center gap-1 rounded-md px-1.5 text-[10.5px] font-bold ${duePillClasses(dueState)}`}
+            >
+              {dueState === 'done' ? (
+                <Check size={11} strokeWidth={3} aria-hidden="true" />
+              ) : (
+                <CalendarDays size={11} aria-hidden="true" />
+              )}
+              {dueLabel}
+            </span>
+          ) : null}
+
+          {card.priority !== 'none' ? (
+            <span
+              title={`Priority: ${PRIORITY_LABELS[card.priority]}`}
+              className={`inline-flex h-5 items-center gap-1 rounded-md px-1.5 text-[10.5px] font-bold ${priorityBadgeClass(card.priority)}`}
+            >
+              <Flag size={10} aria-hidden="true" />
+              {PRIORITY_LABELS[card.priority]}
+            </span>
+          ) : null}
+
+          {blocked ? (
+            <span
+              title="Blocked by another card"
+              className="inline-flex h-5 items-center gap-1 rounded-md bg-[#FCE5DF] px-1.5 text-[10.5px] font-bold text-[#9F2C16] ring-1 ring-inset ring-[#F3C0B3]"
+            >
+              <Ban size={10} aria-hidden="true" />
+              Blocked
+            </span>
+          ) : blocking ? (
+            <span
+              title="This card blocks another card"
+              className="inline-flex h-5 items-center gap-1 rounded-md bg-[#FBF0D2] px-1.5 text-[10.5px] font-bold text-[#71500A] ring-1 ring-inset ring-[#F0D79A]"
+            >
+              <Ban size={10} aria-hidden="true" />
+              Blocking
+            </span>
+          ) : null}
+
+          {overtime ? (
+            <span
+              title="Tracked time is over the estimate"
+              className="inline-flex h-5 items-center gap-1 rounded-md bg-[#FCE5DF] px-1.5 text-[10.5px] font-bold text-[#9F2C16]"
+            >
+              <Timer size={10} aria-hidden="true" />
+              Over estimate
+            </span>
+          ) : null}
+        </div>
       ) : null}
 
-      {card.votes.length > 0 ? (
-        <span
-          title={`${card.votes.length} ${card.votes.length === 1 ? 'vote' : 'votes'}`}
-          className="inline-flex h-6 items-center gap-1 rounded-lg bg-canvas px-1.5 text-[11px] font-bold text-ink-soft"
-        >
-          <ThumbsUp size={11} aria-hidden="true" />
-          {card.votes.length}
-        </span>
-      ) : null}
+      {hasSecondary ? (
+        <div className="card-meta-secondary flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] font-bold text-ink-soft">
+          {repeating ? (
+            <span title={`Repeats ${card.recurrence.frequency}`} className="inline-flex h-5 items-center">
+              <Repeat size={12} aria-hidden="true" />
+              <span className="sr-only">Repeats {card.recurrence.frequency}</span>
+            </span>
+          ) : null}
 
-      {card.watchers.length > 0 ? (
-        <span
-          title="Watching"
-          className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-canvas text-ink-soft"
-        >
-          <Eye size={12} aria-hidden="true" />
-          <span className="sr-only">Watching</span>
-        </span>
-      ) : null}
+          {subtaskProgress.total > 0 ? (
+            <span
+              title={`Subtasks: ${subtaskProgress.done} of ${subtaskProgress.total} done`}
+              className={`inline-flex h-5 items-center gap-1 ${
+                subtaskProgress.done === subtaskProgress.total ? 'text-fern' : ''
+              }`}
+            >
+              <ListTree size={12} aria-hidden="true" />
+              {subtaskProgress.done}/{subtaskProgress.total}
+            </span>
+          ) : null}
 
-      {overtime ? (
-        <span
-          title="Tracked time is over the estimate"
-          className="inline-flex h-6 items-center gap-1 rounded-lg bg-[#FCE5DF] px-1.5 text-[11px] font-bold text-[#9F2C16]"
-        >
-          <Timer size={11} aria-hidden="true" />
-          Over estimate
-        </span>
-      ) : null}
+          {card.votes.length > 0 ? (
+            <span
+              title={`${card.votes.length} ${card.votes.length === 1 ? 'vote' : 'votes'}`}
+              className="inline-flex h-5 items-center gap-1"
+            >
+              <ThumbsUp size={11} aria-hidden="true" />
+              {card.votes.length}
+            </span>
+          ) : null}
 
-      {progress.total > 0 ? (
-        <span
-          title={`Checklists: ${progress.done} of ${progress.total} steps done`}
-          className={`inline-flex h-6 items-center gap-1 rounded-lg px-1.5 text-[11px] font-bold ${
-            allStepsDone ? 'bg-fern-soft text-fern' : 'bg-canvas text-ink-soft'
-          }`}
-        >
-          <ListChecks size={13} aria-hidden="true" />
-          {progress.done}/{progress.total}
-        </span>
-      ) : null}
+          {card.watchers.length > 0 ? (
+            <span title="Watching" className="inline-flex h-5 items-center">
+              <Eye size={12} aria-hidden="true" />
+              <span className="sr-only">Watching</span>
+            </span>
+          ) : null}
 
-      {card.comments.length > 0 ? (
-        <span
-          title={`${card.comments.length} ${card.comments.length === 1 ? 'comment' : 'comments'}`}
-          className="inline-flex h-6 items-center gap-1 rounded-lg bg-canvas px-1.5 text-[11px] font-bold text-ink-soft"
-        >
-          <MessageSquare size={12} aria-hidden="true" />
-          {card.comments.length}
-        </span>
-      ) : null}
+          {progress.total > 0 ? (
+            <span
+              title={`Checklists: ${progress.done} of ${progress.total} steps done`}
+              className={`inline-flex h-5 items-center gap-1 ${allStepsDone ? 'text-fern' : ''}`}
+            >
+              <ListChecks size={12} aria-hidden="true" />
+              {progress.done}/{progress.total}
+            </span>
+          ) : null}
 
-      {card.attachments.length > 0 ? (
-        <span
-          title={`${card.attachments.length} ${card.attachments.length === 1 ? 'attachment' : 'attachments'}`}
-          className="inline-flex h-6 items-center gap-1 rounded-lg bg-canvas px-1.5 text-[11px] font-bold text-ink-soft"
-        >
-          <Paperclip size={12} aria-hidden="true" />
-          {card.attachments.length}
-        </span>
-      ) : null}
+          {card.comments.length > 0 ? (
+            <span
+              title={`${card.comments.length} ${card.comments.length === 1 ? 'comment' : 'comments'}`}
+              className="inline-flex h-5 items-center gap-1"
+            >
+              <MessageSquare size={12} aria-hidden="true" />
+              {card.comments.length}
+            </span>
+          ) : null}
 
-      {hasDescription ? (
-        <span
-          title="This card has a description"
-          className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-canvas text-ink-soft"
-        >
-          <AlignLeft size={13} aria-hidden="true" />
-          <span className="sr-only">Has description</span>
-        </span>
+          {card.attachments.length > 0 ? (
+            <span
+              title={`${card.attachments.length} ${card.attachments.length === 1 ? 'attachment' : 'attachments'}`}
+              className="inline-flex h-5 items-center gap-1"
+            >
+              <Paperclip size={12} aria-hidden="true" />
+              {card.attachments.length}
+            </span>
+          ) : null}
+
+          {hasDescription ? (
+            <span
+              title="This card has a description"
+              className="inline-flex h-5 w-5 items-center justify-center"
+            >
+              <AlignLeft size={12} aria-hidden="true" />
+              <span className="sr-only">Has description</span>
+            </span>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
@@ -327,11 +310,9 @@ export function CardBadges({
 
 export function CardCoverStrip({
   card,
-  onRemoveCover,
   onOpen,
 }: {
   card: Card;
-  onRemoveCover?: (cardId: string) => void;
   onOpen?: (cardId: string) => void;
 }) {
   if (!card.cover) return null;
@@ -340,22 +321,6 @@ export function CardCoverStrip({
     cover.type === 'video' ||
     card.attachments.some((file) => file.mime.startsWith('video/')) ||
     Object.keys(card.linkPreviews ?? {}).length > 0;
-  const removeButton = onRemoveCover ? (
-    <button
-      type="button"
-      data-card-control
-      aria-label={`Remove cover from ${card.title}`}
-      title="Remove cover"
-      onClick={(event) => {
-        event.stopPropagation();
-        onRemoveCover(card.id);
-      }}
-      onDoubleClick={(event) => event.stopPropagation()}
-      className="absolute right-2 top-2 z-10 grid h-6 w-6 place-items-center rounded-full bg-black/50 text-white shadow-sm backdrop-blur transition hover:bg-black/75"
-    >
-      <X size={12} aria-hidden="true" />
-    </button>
-  ) : null;
 
   if (cover.type === 'image') {
     return (
@@ -383,7 +348,6 @@ export function CardCoverStrip({
             </span>
           </button>
         ) : null}
-        {removeButton}
       </div>
     );
   }
@@ -430,16 +394,11 @@ export function CardCoverStrip({
             {cover.title}
           </span>
         ) : null}
-        {removeButton}
       </div>
     );
   }
 
-  return (
-    <div className="relative h-10 w-full" style={{ background: cover.value }}>
-      {removeButton}
-    </div>
-  );
+  return <div className="relative h-10 w-full" style={{ background: cover.value }} />;
 }
 
 /** Non-interactive card used inside the drag overlay. */
@@ -470,11 +429,10 @@ export function CardOverlayPreview({
           {card.title}
         </h4>
         {members.length > 0 ? (
-          <div className="mt-2.5">
+          <div className="kando-card-members mt-2">
             <MemberAvatars members={members} />
           </div>
         ) : null}
-        <CardFieldChips board={board} card={card} />
         <CardBadges card={card} board={board} />
       </div>
     </article>
@@ -505,7 +463,6 @@ interface SortableCardProps {
   onOpenCopyCard: (cardId: string) => void;
   onCopyCardLink: (cardId: string) => void;
   onToggleComplete: (cardId: string) => void;
-  onRemoveCover: (cardId: string) => void;
   onArchive: (cardId: string) => void;
   onShift: (cardId: string, direction: MoveDirection) => void;
 }
@@ -534,7 +491,6 @@ export function SortableCard({
   onOpenCopyCard,
   onCopyCardLink,
   onToggleComplete,
-  onRemoveCover,
   onArchive,
   onShift,
 }: SortableCardProps) {
@@ -747,9 +703,9 @@ export function SortableCard({
           selected ? 'ring-2 ring-ember-strong ring-offset-2 ring-offset-canvas' : ''
         }`}
       >
-        <CardCoverStrip card={card} onRemoveCover={onRemoveCover} onOpen={onOpen} />
+        <CardCoverStrip card={card} onOpen={onOpen} />
         <div className="kando-card-body px-3.5 pb-3.5 pt-2.5">
-          <div className="mb-0.5 flex min-h-[28px] items-start gap-1">
+          <div className="mb-0.5 flex items-start gap-1">
             {showSelect ? (
               <button
                 type="button"
@@ -787,7 +743,7 @@ export function SortableCard({
                   aria-label={`Drag card ${card.title}`}
                   onClick={(event) => event.stopPropagation()}
                   onDoubleClick={(event) => event.stopPropagation()}
-                  className="grid h-8 w-8 touch-none place-items-center rounded-lg text-muted opacity-100 transition hover:bg-canvas hover:text-ink active:cursor-grabbing"
+                  className="grid h-7 w-7 touch-none place-items-center rounded-lg text-muted opacity-100 transition hover:bg-canvas hover:text-ink active:cursor-grabbing"
                 >
                   <GripVertical size={15} aria-hidden="true" />
                 </button>
@@ -817,11 +773,10 @@ export function SortableCard({
           />
 
           {members.length > 0 ? (
-            <div className="mt-2.5">
+            <div className="kando-card-members mt-2">
               <MemberAvatars members={members} />
             </div>
           ) : null}
-          <CardFieldChips board={board} card={card} />
           <CardBadges card={card} board={board} />
           {audioAttachment ? (
             <div className="mt-2.5 flex items-center gap-2">
@@ -860,7 +815,7 @@ export function SortableCard({
         </div>
         {!readOnly ? (
           <div
-            className="card-quick-actions absolute bottom-2 right-2 z-10 items-center gap-0.5 rounded-full border border-ink/10 bg-surface/95 p-1 shadow-card backdrop-blur"
+            className="card-quick-actions kando-card-quick-actions mx-3.5 mb-3 items-center gap-0.5 border-t border-line/70 pt-2"
             data-card-control
             onClick={(event) => event.stopPropagation()}
             onDoubleClick={(event) => event.stopPropagation()}
