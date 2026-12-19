@@ -63,7 +63,7 @@ export function BoardTimelineView({ board, filters, now, onOpenCard }: BoardTime
   }, [zoom, data.range.days, data.range.dayWidth]);
 
   return (
-    <div className="mx-auto w-full max-w-[1260px] space-y-4">
+    <div className="w-full space-y-4">
       <p className="sr-only">{summary}</p>
 
       <div

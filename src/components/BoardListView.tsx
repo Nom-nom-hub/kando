@@ -55,7 +55,7 @@ export function BoardListView({
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1240px]">
+    <div className="w-full">
       {/* Desktop table */}
       <div className="hidden overflow-hidden rounded-[24px] border border-ink/[0.08] bg-surface shadow-card md:block">
         <div className="kando-scroll overflow-x-auto">

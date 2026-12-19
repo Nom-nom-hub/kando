@@ -2146,7 +2146,7 @@ export default function App() {
       {storageError ? (
         <div
           role="alert"
-          className="flex flex-none items-center justify-center gap-2 border-b border-[#F0D79A] bg-[#FBF0D2] px-4 py-2 text-center text-xs font-semibold text-[#71500A]"
+          className="flex flex-none items-center justify-center gap-2 border-b border-[#F0D79A] bg-[#FBF0D2] px-4 py-2 text-center text-xs font-semibold text-[#71500A] sm:px-6 lg:px-8 2xl:px-12"
         >
           <TriangleAlert size={14} aria-hidden="true" />
           Kando could not save to this browser. Your latest changes may be lost on reload. Check
@@ -2175,7 +2175,7 @@ export default function App() {
             <div
               role="alert"
               data-testid="inline-banner"
-              className="flex flex-none items-start gap-2.5 border-b border-[#F0D79A] bg-[#FBF0D2] px-4 py-2.5 text-[13px] font-bold text-[#71500A] sm:px-6"
+              className="flex flex-none items-start gap-2.5 border-b border-[#F0D79A] bg-[#FBF0D2] px-4 py-2.5 text-[13px] font-bold text-[#71500A] sm:px-6 lg:px-8 2xl:px-12"
             >
               <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
               <span className="min-w-0 flex-1">{inlineBanner}</span>

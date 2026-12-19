@@ -144,7 +144,7 @@ export function PricingPage() {
   return (
     <div data-testid="pricing-page" className="min-h-dvh bg-canvas text-ink">
       <header className="border-b border-ink/[0.06] bg-surface/70 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 w-full max-w-[1200px] items-center justify-between gap-3 px-5 sm:px-8">
+        <div className="flex h-16 w-full items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 2xl:px-12">
           <a href="/" className="flex items-center gap-2.5 no-underline" aria-label="Kando home">
             <Wordmark />
           </a>
@@ -166,7 +166,7 @@ export function PricingPage() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1200px] px-5 pb-16 pt-10 sm:px-8 sm:pt-14">
+      <main className="w-full px-4 pb-16 pt-10 sm:px-6 sm:pt-14 lg:px-8 2xl:px-12">
         <div className="mx-auto max-w-[760px] text-center">
           <p className="text-[11.5px] font-bold uppercase tracking-[0.2em] text-ember-strong">
             Pricing
@@ -289,7 +289,7 @@ export function PricingPage() {
       </main>
 
       <footer className="border-t border-ink/[0.06] py-6">
-        <div className="mx-auto flex w-full max-w-[1200px] flex-wrap items-center justify-between gap-2 px-5 text-[12px] font-semibold text-muted sm:px-8">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 px-4 text-[12px] font-semibold text-muted sm:px-6 lg:px-8 2xl:px-12">
           <span>Kando · Boards for small teams</span>
           <span className="flex items-center gap-4">
             <a href="/" className="text-ink-soft no-underline hover:text-ink">

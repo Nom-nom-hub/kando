@@ -1027,7 +1027,7 @@ export function BoardView({
           {displayLists.length > 0 ? (
             <div
               data-testid="mobile-list-tabs"
-              className="kando-chip-row flex flex-none items-center gap-1.5 overflow-x-auto border-b border-line/70 bg-surface/90 px-3 py-1.5 sm:hidden"
+              className="kando-chip-row flex flex-none items-center gap-1.5 overflow-x-auto border-b border-line/70 bg-surface/90 px-4 py-1.5 sm:hidden"
             >
               {displayLists.map((list) => {
                 const selected = mobileListId === list.id;
@@ -1058,7 +1058,7 @@ export function BoardView({
             </div>
           ) : null}
           {filtered && visibleCardCount === 0 ? (
-            <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface/95 px-4 py-3 text-xs font-semibold text-ink-soft shadow-card sm:mx-6">
+            <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface/95 px-4 py-3 text-xs font-semibold text-ink-soft shadow-card sm:mx-6 lg:mx-8 2xl:mx-12">
               <span>No cards match these filters.</span>
               <button
                 type="button"
@@ -1071,7 +1071,7 @@ export function BoardView({
           ) : null}
           <div
             ref={scrollRef}
-            className="board-scroll relative flex h-full min-h-0 flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden px-4 pb-24 pt-5 sm:gap-5 sm:px-6 md:pb-5"
+            className="board-scroll relative flex h-full min-h-0 flex-1 items-start gap-4 overflow-x-auto overflow-y-hidden px-4 pb-24 pt-5 sm:gap-5 sm:px-6 md:pb-5 lg:px-8 2xl:px-12"
           >
             <SortableContext
               items={displayLists.map((list) => list.id)}
@@ -1215,7 +1215,7 @@ export function BoardView({
     <>
       <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper">
         {/* Board pane heading: the single editable board title lives here. */}
-        <div className="flex flex-none flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line/70 bg-paper px-3 pb-1.5 pt-2 sm:px-4 md:px-6">
+        <div className="flex flex-none flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line/70 bg-paper px-4 pb-1.5 pt-2 sm:px-6 lg:px-8 2xl:px-12">
           <div className="flex min-w-0 flex-1 basis-52 items-center gap-2">
             <span className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-canvas px-2 text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted">
               <Columns3 size={12} aria-hidden="true" />
@@ -1324,7 +1324,7 @@ export function BoardView({
         </div>
 
         {/* One toolbar: view tabs and compact Filter/Sort controls sit together. */}
-        <div className="relative z-20 flex flex-none flex-nowrap items-center gap-2 border-b border-line/80 bg-paper px-2.5 py-1.5 sm:px-4 md:px-6">
+        <div className="relative z-20 flex flex-none flex-wrap items-center gap-2 border-b border-line/80 bg-paper px-4 py-1.5 sm:flex-nowrap sm:px-6 lg:px-8 2xl:px-12">
           <button
             type="button"
             data-testid="mobile-view-button"
@@ -1436,7 +1436,7 @@ export function BoardView({
         {readOnly ? (
           <div
             role="status"
-            className="relative z-10 mx-4 mt-3 flex flex-none flex-wrap items-center gap-2 rounded-2xl border border-[#F0D79A] bg-[#FBF0D2] px-4 py-2.5 text-[12.5px] font-bold text-[#71500A] shadow-card sm:mx-6"
+            className="relative z-10 mx-4 mt-3 flex flex-none flex-wrap items-center gap-2 rounded-2xl border border-[#F0D79A] bg-[#FBF0D2] px-4 py-2.5 text-[12.5px] font-bold text-[#71500A] shadow-card sm:mx-6 lg:mx-8 2xl:mx-12"
           >
             <Eye size={15} aria-hidden="true" />
             View only — you are viewing as {readOnlyName ?? 'an observer'}. Editing controls are
@@ -1447,7 +1447,7 @@ export function BoardView({
         {infoOpen ? (
           <section
             aria-label="Board info panel"
-            className="anim-pop relative z-10 mx-4 mt-3 flex-none rounded-2xl border border-line bg-surface/95 p-4 shadow-card backdrop-blur-md sm:mx-6"
+            className="anim-pop relative z-10 mx-4 mt-3 flex-none rounded-2xl border border-line bg-surface/95 p-4 shadow-card backdrop-blur-md sm:mx-6 lg:mx-8 2xl:mx-12"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
@@ -1483,7 +1483,7 @@ export function BoardView({
           {board.view === 'board' ? renderBoardCanvas() : null}
 
           {board.view === 'list' ? (
-            <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5">
+            <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5 lg:px-8 2xl:px-12">
               <BoardListView
                 board={board}
                 filters={filters}
@@ -1498,7 +1498,7 @@ export function BoardView({
           ) : null}
 
           {board.view === 'calendar' ? (
-            <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5">
+            <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5 lg:px-8 2xl:px-12">
               <BoardCalendarView
                 board={board}
                 displayName={displayName}
@@ -1514,7 +1514,7 @@ export function BoardView({
           ) : null}
 
           {board.view === 'dashboard' ? (
-            <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5">
+            <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5 lg:px-8 2xl:px-12">
               <BoardDashboardView
                 board={board}
                 filters={filters}
@@ -1526,13 +1526,13 @@ export function BoardView({
           ) : null}
 
           {board.view === 'timeline' ? (
-            <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5">
+            <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5 lg:px-8 2xl:px-12">
               <BoardTimelineView board={board} filters={filters} now={now} onOpenCard={handleOpenCard} />
             </div>
           ) : null}
 
           {board.view === 'archive' ? (
-            <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5">
+            <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5 lg:px-8 2xl:px-12">
               <BoardArchiveView
                 board={board}
                 onRestoreCard={(cardId) =>

@@ -219,7 +219,7 @@ export function PlannerView({
       data-testid="planner-view"
       className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-10"
     >
-      <div className="mx-auto w-full max-w-[1320px] px-4 pt-3 sm:px-6 sm:pt-5 lg:px-8">
+      <div className="w-full px-4 pt-3 sm:px-6 sm:pt-5 lg:px-8 2xl:px-12">
         <div className="flex items-center justify-between gap-2 md:items-end md:gap-4">
           <div className="min-w-0">
             <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft">

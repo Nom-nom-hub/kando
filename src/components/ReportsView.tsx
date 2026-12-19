@@ -287,7 +287,7 @@ export function ReportsView({
   if (boards.length === 0) {
     return (
       <main className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas">
-        <div className="report-page mx-auto w-full max-w-[1180px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:py-8 lg:px-8">
+        <div className="report-page w-full px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:py-8 lg:px-8 2xl:px-12">
           <div>
             <p className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft">
               <span className="h-1.5 w-1.5 rounded-full bg-ember" aria-hidden="true" />
@@ -357,7 +357,7 @@ export function ReportsView({
 
   return (
     <main className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas">
-      <div className="report-page mx-auto w-full max-w-[1180px] px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:py-8 lg:px-8">
+      <div className="report-page w-full px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:py-8 lg:px-8 2xl:px-12">
         <div className="flex items-start justify-between gap-2 md:items-end md:gap-4">
           <div className="min-w-0">
             <p className="hidden flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft sm:inline-flex">

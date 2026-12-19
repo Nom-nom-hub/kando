@@ -40,7 +40,7 @@ export function BillingPage() {
   return (
     <div data-testid="billing-page" className="min-h-dvh bg-canvas text-ink">
       <header className="border-b border-ink/[0.06] bg-surface/70 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 w-full max-w-[1040px] items-center justify-between gap-3 px-5 sm:px-8">
+        <div className="flex h-16 w-full items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 2xl:px-12">
           <a href="/" className="flex items-center gap-2.5 no-underline" aria-label="Kando home">
             <Wordmark />
           </a>
@@ -54,7 +54,7 @@ export function BillingPage() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1040px] px-5 pb-16 pt-8 sm:px-8 sm:pt-10">
+      <main className="w-full px-4 pb-16 pt-8 sm:px-6 sm:pt-10 lg:px-8 2xl:px-12">
         <p className="flex items-center gap-2 text-[11.5px] font-bold uppercase tracking-[0.18em] text-ember-strong">
           <ShieldCheck size={14} aria-hidden="true" />
           Plan &amp; billing

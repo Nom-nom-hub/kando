@@ -408,7 +408,7 @@ export function HomeView({
     >
       {/* Compact header: boards stay above the fold on laptop screens. */}
       <section className="relative flex-none border-b border-line/70 bg-surface/55">
-        <div className="mx-auto w-full max-w-[1360px] px-4 py-2.5 sm:px-6 sm:py-3 lg:px-8">
+        <div className="w-full px-4 py-2.5 sm:px-6 sm:py-3 lg:px-8 2xl:px-12">
           <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2">
             <div className="hidden min-w-0 flex-1 basis-[320px] sm:block">
               <p className="inline-flex flex-wrap items-center gap-2 text-[13px] font-bold uppercase tracking-[0.12em] text-ink-soft sm:text-[11px] sm:tracking-[0.16em]">
@@ -500,7 +500,7 @@ export function HomeView({
       </section>
 
       {/* Boards */}
-      <section className="relative mx-auto w-full max-w-[1360px] flex-1 px-4 pb-5 pt-2 sm:px-6 sm:pt-4 lg:px-8">
+      <section className="relative w-full flex-1 px-4 pb-5 pt-2 sm:px-6 sm:pt-4 lg:px-8 2xl:px-12">
         <button
           type="button"
           data-testid="home-learn-entry"
@@ -806,8 +806,8 @@ export function HomeView({
       </section>
 
       {/* Footer */}
-      <footer className="px-4 pb-7 sm:px-6 lg:px-8">
-        <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-3 border-t border-ink/10 pb-4 pt-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
+      <footer className="px-4 pb-7 sm:px-6 lg:px-8 2xl:px-12">
+        <div className="flex w-full flex-col gap-3 border-t border-ink/10 pb-4 pt-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
           {teamMode ? (
             <p className="inline-flex items-center gap-2" data-testid="home-mode-note">
               <CloudCheck size={14} aria-hidden="true" />

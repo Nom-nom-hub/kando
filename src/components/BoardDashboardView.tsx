@@ -743,7 +743,7 @@ export function BoardDashboardView({
   }, [board, filteredActive, filters, now]);
 
   return (
-    <div className="mx-auto w-full max-w-[1180px] space-y-5" data-testid="board-dashboard">
+    <div className="w-full space-y-5" data-testid="board-dashboard">
       {/* The dashboard sits over the board background, so give the header its own theme surface. */}
       <div
         className="relative isolate flex flex-wrap items-end justify-between gap-3"

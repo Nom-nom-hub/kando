@@ -290,7 +290,7 @@ export function LearnView({ onTry }: LearnViewProps) {
       data-testid="learn-view"
       className="kando-scroll relative min-h-0 flex-1 overflow-y-auto overflow-x-clip bg-canvas pb-[calc(6.75rem+env(safe-area-inset-bottom))] md:pb-12"
     >
-      <div className="mx-auto w-full max-w-[1320px] px-4 pb-4 pt-4 sm:px-6 sm:pt-6 lg:px-8">
+      <div className="w-full px-4 pb-4 pt-4 sm:px-6 sm:pt-6 lg:px-8 2xl:px-12">
         {/* Hero */}
         <section
           aria-labelledby="learn-title"

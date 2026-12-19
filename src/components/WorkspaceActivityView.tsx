@@ -273,7 +273,7 @@ export function WorkspaceActivityView({ workspace, now, onJump }: WorkspaceActiv
 
   return (
     <main className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-0">
-      <div className="mx-auto w-full max-w-[1000px] px-4 pb-6 pt-4 sm:px-6 sm:py-8 lg:px-8">
+      <div className="w-full px-4 pb-6 pt-4 sm:px-6 sm:py-8 lg:px-8 2xl:px-12">
         <header>
           <p className="inline-flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.17em] text-ink-soft">
             <span className="h-1.5 w-1.5 rounded-full bg-ember" aria-hidden="true" />

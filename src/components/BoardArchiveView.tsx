@@ -30,7 +30,7 @@ export function BoardArchiveView({
   const empty = archivedCards.length === 0 && archivedLists.length === 0;
 
   return (
-    <div className="mx-auto w-full max-w-[900px]">
+    <div className="w-full">
       <div className="rounded-[24px] border border-ink/[0.08] bg-surface p-5 shadow-card sm:p-6">
         <div className="flex items-center gap-2.5">
           <span className="grid h-9 w-9 place-items-center rounded-xl bg-canvas text-ink-soft">

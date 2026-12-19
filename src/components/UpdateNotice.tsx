@@ -245,7 +245,7 @@ export function UpdateBanner({ updates, hidden = false, onOpenWhatsNew }: Update
       <div
         data-testid="update-applying-banner"
         role="status"
-        className="flex flex-none items-center justify-center gap-2 border-b border-[#E7C77A] bg-[#FBF0D2] px-4 py-2.5 text-xs font-bold text-[#71500A]"
+        className="flex flex-none items-center justify-center gap-2 border-b border-[#E7C77A] bg-[#FBF0D2] px-4 py-2.5 text-xs font-bold text-[#71500A] sm:px-6 lg:px-8 2xl:px-12"
       >
         <RefreshCw size={14} className="animate-spin" aria-hidden="true" />
         Updating Kando{status.applyingVersion ? ` to ${status.applyingVersion}` : ''}… Kando will
@@ -259,9 +259,9 @@ export function UpdateBanner({ updates, hidden = false, onOpenWhatsNew }: Update
       data-testid="update-banner"
       role="region"
       aria-label="Kando update available"
-      className="flex-none border-b border-[#E7C77A] bg-[#FBF0D2] px-4 py-2.5 text-[#71500A] sm:px-6 lg:px-8"
+      className="flex-none border-b border-[#E7C77A] bg-[#FBF0D2] px-4 py-2.5 text-[#71500A] sm:px-6 lg:px-8 2xl:px-12"
     >
-      <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-2">
         <span className="inline-flex items-center gap-1.5 text-[12.5px] font-bold">
           <Sparkles size={15} aria-hidden="true" />
           Kando {latest.version} is available

@@ -659,7 +659,7 @@ export function InboxView({
       data-testid="inbox-view"
       className="kando-scroll min-h-0 flex-1 overflow-y-auto bg-canvas pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-8"
     >
-      <div className="mx-auto w-full max-w-[1320px] px-4 pt-3 sm:px-6 sm:pt-5 lg:px-8">
+      <div className="w-full px-4 pt-3 sm:px-6 sm:pt-5 lg:px-8 2xl:px-12">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <p className="inline-flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-ink-soft">

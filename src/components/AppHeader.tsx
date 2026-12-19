@@ -539,7 +539,7 @@ export function AppHeader({
         {status ? <StatusChip toast={status} onDismiss={onDismissStatus} /> : null}
 
         {/* Phone and tablet header: one compact row. */}
-        <div className="kando-mobile-header flex h-16 w-full items-center gap-1 px-3 sm:gap-1.5 sm:px-5 xl:hidden">
+        <div className="kando-mobile-header flex h-16 w-full items-center gap-1 px-4 sm:gap-1.5 sm:px-6 lg:px-8 2xl:px-12 xl:hidden">
           <button
             type="button"
             onClick={onGoHome}
@@ -585,7 +585,7 @@ export function AppHeader({
         </div>
 
         {/* Desktop header: one compact row with core actions only. */}
-        <div className="mx-auto hidden w-full max-w-[1440px] items-center gap-2 px-4 xl:flex xl:h-14 2xl:px-6">
+        <div className="hidden w-full items-center gap-2 px-4 sm:px-6 lg:px-8 xl:flex xl:h-14 2xl:px-12">
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <button
               type="button"

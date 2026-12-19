@@ -30,7 +30,7 @@ export function WorkspaceBar({
   return (
     <div
       data-testid="workspace-bar"
-      className="flex h-9 flex-none items-center justify-between gap-3 border-b border-line bg-paper px-4 sm:px-6"
+      className="flex h-9 flex-none items-center justify-between gap-3 border-b border-line bg-paper px-4 sm:px-6 lg:px-8 2xl:px-12"
     >
       <div
         role="group"

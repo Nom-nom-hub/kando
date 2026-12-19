@@ -86,7 +86,7 @@ export function TestCheckoutPage() {
   return (
     <div data-testid="test-checkout-page" className="min-h-dvh bg-canvas text-ink">
       <header className="border-b border-ink/[0.06] bg-surface/70 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 w-full max-w-[960px] items-center justify-between gap-3 px-5 sm:px-8">
+        <div className="flex h-16 w-full items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 2xl:px-12">
           <span className="flex items-center gap-2.5">
             <LogoMark size={28} />
             <span className="font-display text-[22px] font-bold tracking-[-0.03em]">Kando</span>
