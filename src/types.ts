@@ -26,7 +26,8 @@ export type AppView =
   | 'planner'
   | 'my-cards'
   | 'reports'
-  | 'activity';
+  | 'activity'
+  | 'learn';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 

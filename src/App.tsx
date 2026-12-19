@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Archive,
+  BookOpen,
   CalendarDays,
   Columns3,
   Download,
@@ -69,6 +70,7 @@ import { toISODate } from './lib/date';
 import { buildDigest, digestBadgeCount } from './lib/digest';
 import { EMPTY_FILTERS } from './lib/filters';
 import { buildInbox } from './lib/inbox';
+import type { LearnAction } from './lib/learn';
 import {
   emptyHistory,
   recordHistory,
@@ -127,6 +129,7 @@ import { CommandPalette, type CommandAction } from './components/CommandPalette'
 import { HomeView } from './components/HomeView';
 import { InboxDialog } from './components/InboxDialog';
 import { InboxView } from './components/InboxView';
+import { LearnView } from './components/LearnView';
 import { MobileNav } from './components/MobileNav';
 import { PlannerView } from './components/PlannerView';
 import { ConfirmDialog } from './components/Modal';
@@ -168,12 +171,14 @@ type Route =
   | { name: 'planner' }
   | { name: 'my-cards' }
   | { name: 'reports' }
-  | { name: 'activity' };
+  | { name: 'activity' }
+  | { name: 'learn' };
 
 function parseHash(hash: string): Route {
   if (/^#\/my-cards\/?$/.test(hash)) return { name: 'my-cards' };
   if (/^#\/reports\/?$/.test(hash)) return { name: 'reports' };
   if (/^#\/activity\/?$/.test(hash)) return { name: 'activity' };
+  if (/^#\/learn\/?$/.test(hash)) return { name: 'learn' };
   if (/^#\/inbox\/?$/.test(hash)) return { name: 'inbox' };
   if (/^#\/planner\/?$/.test(hash)) return { name: 'planner' };
   const match = /^#\/board\/([^/?#]+)(?:\?([^#]*))?/.exec(hash);
@@ -291,6 +296,7 @@ export default function App() {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [trelloImportOpen, setTrelloImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<'ai' | 'density' | 'backup' | null>(null);
   const [coverBoardId, setCoverBoardId] = useState<string | null>(null);
   const [deleteBoardId, setDeleteBoardId] = useState<string | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
@@ -354,6 +360,14 @@ export default function App() {
     }
   }, []);
 
+  const navigateCard = useCallback((boardId: string, cardId: string) => {
+    setRoute({ name: 'board', boardId, cardId });
+    const nextHash = `#/board/${encodeURIComponent(boardId)}?card=${encodeURIComponent(cardId)}`;
+    if (window.location.hash !== nextHash) {
+      window.location.hash = `/board/${encodeURIComponent(boardId)}?card=${encodeURIComponent(cardId)}`;
+    }
+  }, []);
+
   const navigateInbox = useCallback(() => {
     setFocusRequest(null);
     setRoute({ name: 'inbox' });
@@ -391,6 +405,14 @@ export default function App() {
     setRoute({ name: 'activity' });
     if (window.location.hash !== '#/activity') {
       window.location.hash = '/activity';
+    }
+  }, []);
+
+  const navigateLearn = useCallback(() => {
+    setFocusRequest(null);
+    setRoute({ name: 'learn' });
+    if (window.location.hash !== '#/learn') {
+      window.location.hash = '/learn';
     }
   }, []);
 
@@ -550,7 +572,9 @@ export default function App() {
               ? 'Reports · Kando'
               : route.name === 'activity'
                 ? 'Activity · Kando'
-                : 'Kando — Make room for the work that matters';
+                : route.name === 'learn'
+                  ? 'Learn Kando · Kando'
+                  : 'Kando — Make room for the work that matters';
   }, [currentBoard, route.name]);
 
   // Remember recently viewed boards without adding an undo step.
@@ -1362,7 +1386,9 @@ export default function App() {
             ? 'reports'
             : route.name === 'activity'
               ? 'activity'
-              : 'home';
+              : route.name === 'learn'
+                ? 'learn'
+                : 'home';
 
   if (teamServed && pathPage === 'pricing') return <PricingPage />;
   if (teamServed && pathPage === 'billing') return <BillingPage />;
@@ -1478,6 +1504,135 @@ export default function App() {
     if (!currentBoard || currentBoard.id !== target.id) navigateBoard(target.id);
     automationCounterRef.current += 1;
     setAutomationRequest({ nonce: automationCounterRef.current });
+  };
+
+  const openSettings = (focus: 'ai' | 'density' | 'backup' | null = null) => {
+    setSettingsSection(focus);
+    setSettingsOpen(true);
+  };
+
+  const findLearnCard = (flavor?: 'labels' | 'checklist') => {
+    const state = workspaceRef.current;
+    if (!state) return null;
+    const cards = state.boards
+      .filter((board) => !board.archived && board.workspaceId === state.activeWorkspaceId)
+      .flatMap((board) =>
+        board.lists
+          .filter((list) => !list.archived)
+          .flatMap((list) =>
+            list.cards
+              .filter((card) => !card.archived)
+              .map((card) => ({ boardId: board.id, cardId: card.id, card })),
+          ),
+      );
+    if (flavor === 'checklist') {
+      return (
+        cards.find((entry) =>
+          entry.card.checklists.some((checklist) => checklist.items.length > 0),
+        ) ??
+        cards[0] ??
+        null
+      );
+    }
+    if (flavor === 'labels') {
+      return (
+        cards.find((entry) => entry.card.labels.length > 0 && entry.card.dueDate) ??
+        cards.find((entry) => entry.card.labels.length > 0 || entry.card.dueDate) ??
+        cards[0] ??
+        null
+      );
+    }
+    return cards[0] ?? null;
+  };
+
+  // Every Learn Kando lesson opens a real place in the app, or the closest
+  // real screen when the current workspace has no data for that lesson yet.
+  const handleLearnTry = (action: LearnAction) => {
+    switch (action.kind) {
+      case 'home':
+        goHome();
+        return;
+      case 'board-view':
+        openViewForBoard(action.mode);
+        return;
+      case 'open-card': {
+        const target = findLearnCard(action.flavor);
+        if (!target) {
+          goHome();
+          return;
+        }
+        navigateCard(target.boardId, target.cardId);
+        return;
+      }
+      case 'planner':
+        navigatePlanner();
+        return;
+      case 'inbox':
+        navigateInbox();
+        return;
+      case 'activity':
+        navigateActivity();
+        return;
+      case 'my-cards':
+        navigateMyCards();
+        return;
+      case 'reports':
+        navigateReports();
+        return;
+      case 'quick-capture':
+        if (readOnly) {
+          goHome();
+          showBanner(
+            'Quick capture is hidden for read-only accounts. Open a board you can edit to add cards.',
+          );
+          return;
+        }
+        openQuickCapture();
+        return;
+      case 'filters': {
+        const target = findTargetBoard();
+        if (!target) {
+          goHome();
+          return;
+        }
+        if (target.view === 'archive') {
+          commit((state) => setBoardView(state, target.id, 'board'), 'Switch to Board view');
+        }
+        if (!currentBoard || currentBoard.id !== target.id) navigateBoard(target.id);
+        filterFocusCounterRef.current += 1;
+        setFilterFocusRequest({ nonce: filterFocusCounterRef.current });
+        return;
+      }
+      case 'settings':
+        openSettings(action.focus ?? null);
+        return;
+      case 'shortcuts':
+        setShortcutsOpen(true);
+        return;
+      case 'automation':
+        openAutomationPanel();
+        return;
+      case 'templates':
+        setTemplatesOpen(true);
+        return;
+      case 'trello':
+        setTrelloImportOpen(true);
+        return;
+      case 'cover': {
+        const target = findTargetBoard();
+        goHome();
+        if (target) setCoverBoardId(target.id);
+        return;
+      }
+      case 'admin':
+        if (teamServed && teamSnap?.role === 'Admin') {
+          setAdminInitialTab('members');
+          setAdminOpen(true);
+        } else {
+          openSettings('backup');
+        }
+        return;
+    }
   };
 
   const commandActions: CommandAction[] = [];
@@ -1715,11 +1870,18 @@ export default function App() {
         commit((state) => setDensity(state, nextDensity), `Switch to ${nextDensity} density`),
     },
     {
+      id: 'learn-kando',
+      label: 'Learn Kando',
+      keywords: 'learn guide tutorial help lessons tips walkthrough',
+      icon: <BookOpen size={15} />,
+      run: navigateLearn,
+    },
+    {
       id: 'settings',
       label: 'Open settings',
       keywords: 'appearance backup import export name',
       icon: <Settings2 size={15} />,
-      run: () => setSettingsOpen(true),
+      run: () => openSettings(null),
     },
     {
       id: 'shortcuts',
@@ -1830,7 +1992,8 @@ export default function App() {
         digestCount={digestCount}
         onGoHome={goHome}
         onSelectSearchResult={handleSelectSearchResult}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => openSettings(null)}
+        onOpenLearn={navigateLearn}
         onNewBoard={() => setCreateOpen(true)}
         onUndo={undo}
         onRedo={redo}
@@ -2041,10 +2204,13 @@ export default function App() {
                 commit((state) => setViewAsMember(state, memberId), 'Change view as member')
               }
             />
+          ) : route.name === 'learn' ? (
+            <LearnView onTry={handleLearnTry} />
           ) : (
             <HomeView
               workspace={workspace}
               onOpenBoard={handleOpenBoard}
+              onOpenLearn={navigateLearn}
               onNewBoard={() => setCreateOpen(true)}
               onNewFromTemplate={() => setTemplatesOpen(true)}
               onUpdate={commit}
@@ -2104,7 +2270,11 @@ export default function App() {
       {settingsOpen ? (
         <SettingsDialog
           workspace={workspace}
-          onClose={() => setSettingsOpen(false)}
+          focusSection={settingsSection}
+          onClose={() => {
+            setSettingsOpen(false);
+            setSettingsSection(null);
+          }}
           onSaveName={(name) => commit((state) => setDisplayName(state, name), 'Change display name')}
           onSetTheme={(next) => {
             if (!featureOn('custom-themes') && next !== 'light') {

@@ -3,6 +3,7 @@ import {
   Activity,
   Archive,
   Bell,
+  BookOpen,
   CalendarDays,
   Check,
   ChevronDown,
@@ -105,7 +106,15 @@ interface AppHeaderProps {
   board: Board | null;
   boards: Board[];
   currentBoardId: string | null;
-  activeView: 'home' | 'board' | 'inbox' | 'planner' | 'my-cards' | 'reports' | 'activity';
+  activeView:
+    | 'home'
+    | 'board'
+    | 'inbox'
+    | 'planner'
+    | 'my-cards'
+    | 'reports'
+    | 'activity'
+    | 'learn';
   readOnly: boolean;
   canUndo: boolean;
   canRedo: boolean;
@@ -113,6 +122,7 @@ interface AppHeaderProps {
   redoLabel: string | null;
   digestCount: number;
   onGoHome: () => void;
+  onOpenLearn: () => void;
   onSelectSearchResult: (result: CardSearchResult) => void;
   onOpenSettings: () => void;
   onNewBoard: () => void;
@@ -152,6 +162,7 @@ export function AppHeader({
   redoLabel,
   digestCount,
   onGoHome,
+  onOpenLearn,
   onSelectSearchResult,
   onOpenSettings,
   onNewBoard,
@@ -242,6 +253,11 @@ export function AppHeader({
       onSelect: onGoHome,
     },
     {
+      label: 'Learn Kando',
+      icon: activeView === 'learn' ? <Check size={15} strokeWidth={3} /> : <BookOpen size={15} />,
+      onSelect: onOpenLearn,
+    },
+    {
       label: 'Inbox',
       icon: activeView === 'inbox' ? <Check size={15} strokeWidth={3} /> : <Inbox size={15} />,
       onSelect: onOpenInboxPage,
@@ -326,6 +342,11 @@ export function AppHeader({
 
   const profileActions: MenuAction[] = [
     {
+      label: 'Learn Kando',
+      icon: <BookOpen size={15} />,
+      onSelect: onOpenLearn,
+    },
+    {
       label: 'Settings',
       icon: <Settings2 size={15} />,
       onSelect: onOpenSettings,
@@ -408,7 +429,7 @@ export function AppHeader({
             <LogoMark />
           </button>
           <div className="flex min-w-0 flex-1 items-center">
-            {activeView === 'home' ? (
+            {activeView === 'home' || activeView === 'learn' ? (
               <span
                 className="flex min-w-0 items-center gap-1.5 px-1 text-[13px] font-bold text-ink-soft"
                 title={activeWorkspace.name}

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   Archive,
   ArrowUpRight,
+  BookOpen,
   CalendarClock,
   ChevronDown,
   ChevronRight,
@@ -50,6 +51,7 @@ import {
 interface HomeViewProps {
   workspace: KandoState;
   onOpenBoard: (boardId: string) => void;
+  onOpenLearn: () => void;
   onNewBoard: () => void;
   onNewFromTemplate: () => void;
   onOpenTrelloImport: () => void;
@@ -301,6 +303,7 @@ function BoardCard({
 export function HomeView({
   workspace,
   onOpenBoard,
+  onOpenLearn,
   onNewBoard,
   onNewFromTemplate,
   onOpenTrelloImport,
@@ -495,6 +498,44 @@ export function HomeView({
 
       {/* Boards */}
       <section className="relative mx-auto w-full max-w-[1360px] flex-1 px-4 pb-5 pt-2 sm:px-6 sm:pt-4 lg:px-8">
+        <button
+          type="button"
+          data-testid="home-learn-entry"
+          onClick={onOpenLearn}
+          className="group relative mb-3 flex w-full items-center gap-3 overflow-hidden rounded-[22px] border border-line bg-paper/85 p-3 text-left shadow-card transition hover:-translate-y-0.5 hover:border-line-strong hover:bg-paper hover:shadow-lift sm:mb-4 sm:gap-4 sm:p-3.5"
+        >
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-1/2 bg-[radial-gradient(circle_at_80%_20%,rgba(212,82,45,0.12),transparent_55%)]"
+          />
+          <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-ember-soft text-ember-strong sm:h-12 sm:w-12">
+            <BookOpen size={20} aria-hidden="true" />
+          </span>
+          <span className="relative min-w-0 flex-1">
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="font-display text-[19px] font-semibold leading-tight tracking-[-0.015em] text-ink sm:text-[21px]">
+                Learn Kando
+              </span>
+              <span className="rounded-full bg-ember-soft px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.14em] text-ember-strong">
+                Guide
+              </span>
+            </span>
+            <span className="mt-0.5 block text-[12px] font-semibold leading-snug text-muted sm:text-[12.5px]">
+              Short lessons, real clips and practical tips for every part of Kando.
+            </span>
+          </span>
+          <span className="relative hidden shrink-0 items-center gap-1.5 rounded-full bg-surface px-3.5 py-2 text-[12px] font-bold text-ink shadow-sm sm:inline-flex">
+            Open guide
+            <ArrowUpRight
+              size={14}
+              aria-hidden="true"
+              className="text-ember-strong transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+            />
+          </span>
+          <span className="relative grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface text-ember-strong shadow-sm sm:hidden">
+            <ArrowUpRight size={16} aria-hidden="true" />
+          </span>
+        </button>
         {recentBoards.length > 0 && filter === 'all' ? (
           <div className="mb-3 hidden md:block">
             <h2 className="text-[11.5px] font-bold uppercase tracking-[0.14em] text-muted">

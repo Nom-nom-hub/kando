@@ -22,6 +22,7 @@ export function MobileNav({
     `relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[10.5px] font-bold transition ${
       active ? 'bg-ember-soft text-ember-strong' : 'text-ink-soft hover:bg-canvas'
     }`;
+  const homeActive = activeView === 'home' || activeView === 'learn';
 
   return (
     <nav
@@ -70,9 +71,9 @@ export function MobileNav({
         <button
           type="button"
           aria-label="Home"
-          aria-current={activeView === 'home' ? 'page' : undefined}
+          aria-current={homeActive ? 'page' : undefined}
           onClick={onSwitchBoards}
-          className={itemClass(activeView === 'home')}
+          className={itemClass(homeActive)}
         >
           <Home size={18} aria-hidden="true" />
           Home

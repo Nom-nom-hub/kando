@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Check,
   Download,
@@ -22,6 +22,7 @@ import { Modal } from './Modal';
 
 interface SettingsDialogProps {
   workspace: KandoState;
+  focusSection?: 'ai' | 'density' | 'backup' | null;
   onClose: () => void;
   onSaveName: (name: string) => void;
   onSetTheme: (theme: ThemeMode) => void;
@@ -58,6 +59,7 @@ const DENSITIES: Array<{ id: Density; label: string; hint: string }> = [
 
 export function SettingsDialog({
   workspace,
+  focusSection = null,
   onClose,
   onSaveName,
   onSetTheme,
@@ -97,6 +99,31 @@ export function SettingsDialog({
   const currentUser = getCurrentUserMember(workspace);
   const viewAsId = workspace.settings.viewAsMemberId ?? '';
   const viewAsOptions = activeWorkspace.members.filter((member) => member.id !== currentUser?.id);
+
+  useEffect(() => {
+    if (!focusSection) return;
+    const frame = window.requestAnimationFrame(() => {
+      const targetId =
+        focusSection === 'ai'
+          ? teamMode
+            ? 'settings-tokens-heading'
+            : 'settings-team-heading'
+          : focusSection === 'density'
+            ? 'settings-appearance-heading'
+            : 'settings-backup-heading';
+      const target = document.getElementById(targetId);
+      if (!target) return;
+      const scroller = target.closest<HTMLElement>('.kando-scroll');
+      if (!scroller) {
+        target.scrollIntoView({ block: 'start', behavior: 'auto' });
+        return;
+      }
+      const top =
+        target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      scroller.scrollTop = Math.max(0, top - 8);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusSection, teamMode]);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

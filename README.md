@@ -23,6 +23,8 @@ Kando is a calm, local-first workspace for teams who want boards as good as anyt
 
 One Go binary embeds the whole app and its SQLite database. Every view, card tool, automation, report and agent hook is included. No telemetry, no CDN fonts, no external database, no per-seat math.
 
+A built-in **Learn Kando** guide at `#/learn` teaches the app with 28 short lessons, real screenshots and short looping clips, live search and **Try it** buttons that open the real screen.
+
 ---
 
 ## Why teams choose Kando
@@ -105,6 +107,15 @@ Fresh captures of every screen are being retaken from the cleaned-up build and w
 - Warm, original design system with locally bundled Fraunces and Manrope fonts.
 - Full mobile layout from 360 px: one list at a time with list tabs, bottom bar, filter sheet, full-screen card detail and 44 px touch targets.
 - Installable PWA that keeps working offline after the first load.
+
+</details>
+
+<details open>
+<summary><strong>Learn Kando</strong></summary>
+
+- Built-in guide at `#/learn` with 28 short lessons in four sections: Start here, Organise, Views and Power features.
+- Every lesson has plain copy, a practical tip, a real screenshot or short muted looping clip from the current build, and a **Try it** button that opens the real screen.
+- Live search, a sticky section index on desktop, stacked cards with section chips on phones, and entry from Home, the workspace menu, the avatar menu, the command palette or `#/learn`. Works signed in and in local mode with no account.
 
 </details>
 
@@ -268,7 +279,6 @@ cd server && go test ./...   # Go server tests
 ## What's next
 
 - A real Windows desktop app with its own window, tray icon and Start menu entry.
-- **Learn Kando**, a built-in illustrated guide with short animated lessons.
 - The public open-source release under AGPL-3.0, plus the hosted cloud.
 - Integrations: webhooks and API keys, a calendar feed, Slack, GitHub, email-to-board and Zapier or Make.
 
