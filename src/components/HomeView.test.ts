@@ -19,7 +19,7 @@ function renderHome(teamMode: boolean): string {
       onChangeCover: noop,
       onRequestDeleteBoard: noop,
       onExportCsv: noop,
-      appVersion: '1.2.5',
+      appVersion: '1.2.6',
       teamMode,
     }),
   );
@@ -30,13 +30,13 @@ describe('HomeView footer', () => {
     const html = renderHome(false);
     expect(html).toContain('Local-first. Your boards stay in this browser.');
     expect(html).not.toContain('Your boards sync to your workspace.');
-    expect(html).toContain('Kando · v1.2.5');
+    expect(html).toContain('Kando · v1.2.6');
   });
 
   it('uses the sync line in hosted team mode', () => {
     const html = renderHome(true);
     expect(html).toContain('Your boards sync to your workspace.');
     expect(html).not.toContain('Local-first. Your boards stay in this browser.');
-    expect(html).toContain('Kando · v1.2.5');
+    expect(html).toContain('Kando · v1.2.6');
   });
 });

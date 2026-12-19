@@ -1,6 +1,6 @@
 {
   "name": "kando-desktop",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "private": true,
   "description": "Kando desktop app for Windows",
   "main": "main.cjs",
