@@ -54,7 +54,8 @@ function resolveDataDir(options = {}) {
 function resolveModeFile(options = {}) {
   const userData = options.userData;
   if (!userData) throw new Error('The desktop user data folder is missing.');
-  const join = options.platform === 'win32' ? path.win32.join : path.posix.join;
+  const platform = options.platform ?? process.platform;
+  const join = platform === 'win32' ? path.win32.join : path.posix.join;
   return join(userData, MODE_FILE);
 }
 
