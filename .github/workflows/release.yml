@@ -19,6 +19,7 @@ on:
         default: 'v1.1.0'
 
 permissions:
+  actions: read
   contents: write
 
 jobs:
@@ -145,11 +146,59 @@ jobs:
           pattern: kando-*
           path: dist-release
           merge-multiple: true
+      - name: Download Windows desktop installer artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          ARTIFACT_ID=""
+          for attempt in $(seq 1 120); do
+            ARTIFACT_ID=$(curl -fsSL \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts?name=Kando-Setup-windows-x64&per_page=100" \
+              | TARGET_SHA="${TARGET_SHA}" python3 -c 'import json, os, sys
+data = json.load(sys.stdin)
+sha = os.environ["TARGET_SHA"]
+items = [a for a in data.get("artifacts", []) if not a.get("expired") and a.get("workflow_run", {}).get("head_sha") == sha]
+items.sort(key=lambda a: a.get("created_at", ""))
+print(items[-1]["id"] if items else "")')
+            if [ -n "$ARTIFACT_ID" ]; then
+              echo "Found Kando-Setup-windows-x64 artifact ${ARTIFACT_ID} for commit ${TARGET_SHA}"
+              break
+            fi
+            echo "Waiting for Kando-Setup-windows-x64 artifact for commit ${TARGET_SHA} (${attempt}/120)..."
+            sleep 15
+          done
+          if [ -z "$ARTIFACT_ID" ]; then
+            echo "No Kando-Setup-windows-x64 artifact appeared for commit ${TARGET_SHA}."
+            exit 1
+          fi
+          curl -fsSL \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/${ARTIFACT_ID}/zip" \
+            -o /tmp/desktop-installer.zip
+          rm -rf /tmp/desktop-installer
+          mkdir -p /tmp/desktop-installer
+          unzip -q /tmp/desktop-installer.zip -d /tmp/desktop-installer
+          INSTALLER=$(find /tmp/desktop-installer -type f -name "Kando-Setup-${VERSION}.exe" -print -quit)
+          if [ -z "$INSTALLER" ]; then
+            echo "Artifact ${ARTIFACT_ID} does not contain Kando-Setup-${VERSION}.exe."
+            find /tmp/desktop-installer -type f
+            exit 1
+          fi
+          cp "$INSTALLER" "dist-release/Kando-Setup-${VERSION}.exe"
+          ls -lh "dist-release/Kando-Setup-${VERSION}.exe"
+
       - name: Write checksums
         run: |
           set -euo pipefail
           cd dist-release
-          sha256sum kando-* > SHA256SUMS.txt
+          sha256sum kando-* Kando-Setup-*.exe > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Publish GitHub release
         env:
@@ -159,7 +208,7 @@ jobs:
           set -euo pipefail
           VERSION="${TAG#v}"
           sed -e "s/{{VERSION}}/${VERSION}/g" -e "s/{{TAG}}/${TAG}/g" RELEASE_NOTES.md > /tmp/release-notes.md
-          FILES=(dist-release/kando-* dist-release/SHA256SUMS.txt)
+          FILES=(dist-release/kando-* dist-release/Kando-Setup-*.exe dist-release/SHA256SUMS.txt)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "Kando ${VERSION}" --notes-file /tmp/release-notes.md
             gh release upload "$TAG" "${FILES[@]}" --clobber
