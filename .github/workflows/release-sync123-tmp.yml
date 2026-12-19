@@ -19,8 +19,8 @@ jobs:
       - name: Download and apply release bundle
         run: |
           set -euo pipefail
-          curl -fsSL -A 'Mozilla/5.0' 'https://tmpfiles.org/dl/1797654910.801a2e0506a26afc/wlARB2uOLSv9/kando-123-source.tar.xz' -o /tmp/bundle.tar.xz
-          echo '507b02db6d219389ef8d31ed1427885d0da4e08f6c27ee3c16116e18204d8d6f  /tmp/bundle.tar.xz' | sha256sum -c -
+          curl -fsSL -A 'Mozilla/5.0' 'https://tmpfiles.org/dl/1797655045.c42660370e572c3e/wRAeBCurd6DF/kando-123-source2.tar.xz' -o /tmp/bundle.tar.xz
+          echo '43b215c2a1b7db72a5495aa12ff3d66e366af4526b0476f32dc4987c230df941  /tmp/bundle.tar.xz' | sha256sum -c -
           rm -rf dist server/web
           tar -xJf /tmp/bundle.tar.xz -C .
           git config user.name 'Kando Release Bot'
