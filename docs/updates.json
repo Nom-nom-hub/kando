@@ -2,6 +2,98 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.3",
+      "date": "2026-12-19",
+      "title": "Learn Kando, a cleaner UI, the Windows desktop app and unlimited free self-hosting",
+      "summary": "Kando 1.2.3 adds a built-in Learn Kando guide with 28 lessons, a visual cleanup pass across the app, a Windows desktop app, and unlimited free self-hosting with no user cap. It also adds an Admin update check toggle, a configurable update feed, the Kando MCP server and several fixes.",
+      "changes": [
+        {
+          "heading": "Learn Kando",
+          "items": [
+            "A built-in guide at #/learn has 28 short lessons in four sections: Start here, Organise, Views and Power features.",
+            "Every lesson has plain copy, a practical tip, a real screenshot or short muted looping clip from this build, and a Try it button that opens the real screen.",
+            "Live search, a sticky section index on desktop, stacked cards with section chips on phones, and entry points from Home, the workspace menu, the avatar menu, the command palette and #/learn.",
+            "It works signed in and in local mode with no account, with no internet needed after the app loads."
+          ]
+        },
+        {
+          "heading": "Visual cleanup and UI fixes",
+          "items": [
+            "A visual cleanup and simplification pass tightens spacing, type hierarchy, borders and control styles across the app, with less visual noise and more consistent actions.",
+            "Inbox activity now scrolls inside its panel.",
+            "The pane close hint shows clearly while a divider is dragged, and long text wraps without overflowing its layout."
+          ]
+        },
+        {
+          "heading": "Windows desktop app",
+          "items": [
+            "Kando for Windows opens in its own window, not a browser tab. It starts a bundled Kando Go server on 127.0.0.1 with a free port, so it does not collide with a server on port 8080.",
+            "Your data lives in %APPDATA%\\Kando. The bundled server listens on localhost only.",
+            "Closing the window keeps Kando in the notification area (tray). The tray menu has Open Kando, Start Kando when I sign in and Quit. Quit stops the local server cleanly.",
+            "The app uses the normal update feed and shows the usual update notice to the workspace Admin.",
+            "The installer is a per-user NSIS installer (Kando-Setup-1.2.3.exe). It needs no Administrator rights, adds Start Menu and desktop shortcuts, and includes an uninstaller that asks whether to remove your Kando data.",
+            "The Windows installer is not code-signed. Windows SmartScreen may show “Windows protected your PC” on a new PC. Choose More info, then Run anyway. Code signing is not included in this release."
+          ]
+        },
+        {
+          "heading": "Self-hosted is free with no user cap",
+          "items": [
+            "Self-hosted Kando is free with no active-user limit on any server. Any number of people can use one server without a license key, account or card.",
+            "The active-user count is shown for information only. Members, invites, sign-ups and sign-ins work above any count.",
+            "A Team license key at the same flat $30 per month adds Team features for every member. Expiry or removal of a key pauses only those features; boards stay readable and exportable, active users stay unlimited, and no data is deleted.",
+            "Hosted Free stays at 3 active users, local use stays unlimited, and Guests stay free and read-only."
+          ]
+        },
+        {
+          "heading": "Admin update controls and custom feed",
+          "items": [
+            "Admin → Updates now has a Check for updates toggle, on by default. Switch it off and Kando makes no update checks and shows no update banner or notice for anyone; switch it on to resume. The setting is saved in the data folder.",
+            "Set KANDO_UPDATE_FEED=off to turn update checks off on the server. Kando then makes no checks, shows no update notice, and the Admin toggle stays off.",
+            "Set KANDO_UPDATE_FEED to any http:// or https:// URL to use your own feed with the same JSON format, such as a mirror or fork. The default feed is unchanged.",
+            "The update notice, What's new, Later, and Update now with checksum check, backup and rollback keep working as before."
+          ]
+        },
+        {
+          "heading": "Other changes and fixes",
+          "items": [
+            "Kando MCP server: kando mcp is a built-in Model Context Protocol server with workspace tokens, scoped permissions, last-use tracking and rate limits. Setup guides cover Claude Code, Codex, Cursor and Freebuff.",
+            "Password reset: Forgot password? sends a single-use reset link by email when SMTP is configured, or prints the link in the server console when it is not. Reset signs out other sessions.",
+            "Per-card sync and disk attachments: card sync is more reliable under concurrent edits, and uploaded attachments are stored as individual files next to the database instead of inline in board data.",
+            "Update notice tests: end-to-end coverage for the update banner, What's new, Later, and update failure handling.",
+            "License and docs: the repository now includes the GNU AGPL-3.0 license, and the README is rewritten as a product front page with a fresh screenshot gallery.",
+            "Self-hosting docs: README and SELF-HOSTING.md explain the no-limit free plan, the update toggle, KANDO_UPDATE_FEED and the feed JSON fields."
+          ]
+        }
+      ],
+      "downloads": {
+        "windows-amd64": {
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.3/kando-1.2.3-windows-amd64.zip",
+          "sha256": "12b323f54a11b9c2d51d45031d2c1bf811666a3bb9e70e42820a25b2f86737ef",
+          "size": 8890617
+        },
+        "linux-amd64": {
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.3/kando-1.2.3-linux-amd64.tar.gz",
+          "sha256": "1f25bc3ab4e81a8ea3a9b157f25559a221fb1b7433c046f3ef573e6cd6ab0d12",
+          "size": 8773042
+        },
+        "linux-arm64": {
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.3/kando-1.2.3-linux-arm64.tar.gz",
+          "sha256": "71b887bbd672b459c94dd2928eef9c33a412f6274aa2c19455c29c5c55fec078",
+          "size": 8310391
+        },
+        "darwin-arm64": {
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.3/kando-1.2.3-macos-arm64.tar.gz",
+          "sha256": "b5d2274d22d7f37b16f1c3a59c9433064a6d2122b2d278c7d5c2cadb9b1beb72",
+          "size": 8531137
+        },
+        "darwin-amd64": {
+          "url": "https://nom-nom-hub.github.io/kando-landing/updates/v1.2.3/kando-1.2.3-macos-amd64.tar.gz",
+          "sha256": "a2d2e543aa39b3fcfbf5ab388bb78e25334b5ecf274bf54612bbcf97eb74698a",
+          "size": 8859838
+        }
+      }
+    },
+    {
       "version": "1.2.2",
       "date": "2026-12-18",
       "title": "Full mobile redesign, no-sidebar workspace and searchable board switcher",
@@ -140,9 +232,9 @@
           "heading": "Plans and pricing",
           "items": [
             "Kando has three plans: Free, Pro and Team. There is no Business plan.",
-            "Free includes the full local app, hosted workspaces up to 3 active users, and self-hosted servers with no active-user limit.",
+            "Free includes the full local app, hosted workspaces up to 3 active users, and self-hosted servers up to 10 active users.",
             "Pro is $39 per year for one person and adds advanced automation, time tracking, dependencies, workload, portfolios, saved filters, advanced export and custom themes.",
-            "Team is $30 per month flat for the whole workspace and adds unlimited active users hosted and every Pro feature for every member."
+            "Team is $30 per month flat for the whole workspace and adds unlimited active users and every Pro feature for every member."
           ]
         },
         {
