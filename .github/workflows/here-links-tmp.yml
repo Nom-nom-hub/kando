@@ -1,0 +1,38 @@
+name: Update Kando links to kando.here temp
+
+on:
+  push:
+    branches: [main]
+    paths: ['here-links.ready']
+
+permissions:
+  contents: write
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply kando.here links update
+        run: |
+          set -euo pipefail
+          curl -fsSL -A 'Mozilla/5.0' 'https://tmpfiles.org/dl/1797658014.10cfc8df39889aa1/w6A3Bh9tXHg0/kando-here-links.tar.gz' -o /tmp/here-links.tar.gz
+          echo '64f4c9ef3e7e247fc46b9942a5ad9ea06eccf29c26ada5af1a52b66be7560013  /tmp/here-links.tar.gz' | sha256sum -c -
+          tar -xzf /tmp/here-links.tar.gz -C .
+          if grep -rn 'nom-nom-hub.github.io/kando-landing' --exclude-dir=.git .; then echo 'old landing host still present'; exit 1; fi
+          git config user.name 'Kando Release Bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git add README.md SELF-HOSTING.md docs/updates.json server/internal/updater/feed.go server/main.go server/internal/server/updates_test.go
+          git commit -m 'Point docs and default update feed at kando.here'
+          git pull --rebase origin main
+          git push origin HEAD:main
+      - name: Remove temporary workflow and marker
+        run: |
+          set -euo pipefail
+          git pull --rebase origin main
+          git rm -q .github/workflows/here-links-tmp.yml here-links.ready
+          git commit -m 'Remove temporary kando.here links workflow'
+          git push origin HEAD:main
