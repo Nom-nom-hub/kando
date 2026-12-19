@@ -2,16 +2,6 @@ name: Merge MCP branch into main
 
 on:
   workflow_dispatch:
-    inputs:
-      bundle_url:
-        description: URL of the git bundle
-        required: true
-      bundle_sha:
-        description: SHA-256 of the git bundle
-        required: true
-      expected_sha:
-        description: Expected main commit SHA
-        required: true
 
 permissions:
   contents: write
@@ -34,16 +24,18 @@ jobs:
           go-version-file: server/go.mod
           cache-dependency-path: server/go.sum
 
-      - name: Download and verify bundle
+      - name: Merge MCP branch and apply CSV fix
         run: |
           set -euo pipefail
-          curl -fsSL "${{ inputs.bundle_url }}" -o /tmp/main.bundle
-          echo "${{ inputs.bundle_sha }}  /tmp/main.bundle" | sha256sum -c -
-          git bundle verify /tmp/main.bundle
-          git fetch /tmp/main.bundle main:merged-main
-          test "$(git rev-parse merged-main)" = "${{ inputs.expected_sha }}"
-          git merge-base --is-ancestor HEAD merged-main
-          git checkout merged-main
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin feat/mcp-full-tools
+          git merge --no-ff origin/feat/mcp-full-tools -m "Merge feat/mcp-full-tools into main"
+          git apply .github/csv-toast.patch
+          git add src/App.tsx src/components/CsvImportPanel.tsx src/components/TrelloImportDialog.tsx
+          git commit -m "Fix CSV import toast source"
+          git rm .github/workflows/merge-main-tmp.yml .github/csv-toast.patch
+          git commit -m "Remove temporary merge workflow"
           git log --oneline -6
 
       - name: Install web dependencies

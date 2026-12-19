@@ -1,0 +1,27 @@
+diff --git a/src/App.tsx b/src/App.tsx
+index 2aae151..a780534 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -905,6 +905,7 @@ export default function App() {
+     raw: TrelloBoard,
+     options: TrelloImportOptions,
+     onProgress: (done: number, total: number) => void,
++    source: 'trello' | 'csv' = 'trello',
+   ) => {
+     const current = workspaceRef.current;
+     if (!current) throw new Error('Your workspace is not ready yet. Try again.');
+@@ -925,12 +926,12 @@ export default function App() {
+       onProgress,
+     );
+     const board = result.board;
+-    commit((state) => addBoard(state, board), 'Import from Trello');
++    commit((state) => addBoard(state, board), source === 'csv' ? 'Import from CSV' : 'Import from Trello');
+     setTrelloImportOpen(false);
+     setFocusRequest(null);
+     navigateBoard(board.id);
+     showToast(
+-      `Imported “${truncate(board.title, 34)}” from Trello.`,
++      `Imported “${truncate(board.title, 34)}” from ${source === 'csv' ? 'CSV' : 'Trello'}.`,
+       { label: 'Undo', onAction: undo },
+       8000,
+     );
