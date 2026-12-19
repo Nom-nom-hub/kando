@@ -161,6 +161,7 @@ import {
 } from './components/UpdateNotice';
 import { ConnectServerDialog } from './components/TeamDialog';
 import { NotificationsDialog } from './components/NotificationsDialog';
+import { IntegrationsDialog } from './components/IntegrationsDialog';
 import { SetupWizard } from './components/SetupWizard';
 import { TeamAuthScreen } from './components/TeamAuthScreen';
 import { TeamBar } from './components/TeamBar';
@@ -281,6 +282,7 @@ export default function App() {
   const [setupChecked, setSetupChecked] = useState(!teamServed);
   const [connectOpen, setConnectOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [integrationsOpen, setIntegrationsOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminInitialTab, setAdminInitialTab] = useState<AdminTab>('members');
   const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
@@ -696,6 +698,7 @@ export default function App() {
         setHistory(emptyHistory());
         setConnectOpen(false);
         setNotificationsOpen(false);
+        setIntegrationsOpen(false);
         setAdminOpen(false);
         setWhatsNewMode(null);
         setSettingsOpen(false);
@@ -2057,21 +2060,49 @@ export default function App() {
         searchFocusRef={searchFocusRef}
         status={toast}
         onDismissStatus={dismissToast}
+        team={
+          teamServed && teamSnap
+            ? {
+                unread: teamSnap.unread,
+                onOpenNotifications: () => setNotificationsOpen(true),
+                onOpenBilling: () => window.location.assign('/billing'),
+                onOpenIntegrations:
+                  teamSnap.role === 'Admin' ? () => setIntegrationsOpen(true) : undefined,
+                onOpenAdmin:
+                  teamSnap.role === 'Admin'
+                    ? () => {
+                        setAdminInitialTab('members');
+                        setAdminOpen(true);
+                      }
+                    : undefined,
+                onOpenOwner: teamSnap.user.operator
+                  ? () => window.location.assign('/owner')
+                  : undefined,
+                onSignOut: desktopApp ? undefined : handleTeamSignOut,
+              }
+            : null
+        }
+        teamBar={
+          teamServed && teamSnap ? (
+            <TeamBar snapshot={teamSnap} boardId={currentBoardId} />
+          ) : null
+        }
+        verify={
+          teamServed &&
+          teamSnap &&
+          teamSnap.server.mode === 'hosted' &&
+          teamSnap.user.emailVerified === false &&
+          !verifyDismissed
+            ? {
+                email: teamSnap.user.email,
+                notice: verifyNotice,
+                busy: verifyBusy,
+                onResend: () => void resendVerification(),
+                onDismiss: () => setVerifyDismissed(true),
+              }
+            : null
+        }
       />
-
-      {teamServed && teamSnap ? (
-        <TeamBar
-          snapshot={teamSnap}
-          boardId={currentBoardId}
-          onOpenNotifications={() => setNotificationsOpen(true)}
-          onOpenAdmin={() => {
-            setAdminInitialTab('members');
-            setAdminOpen(true);
-          }}
-          onOpenBilling={() => window.location.assign('/billing')}
-          onSignOut={desktopApp ? undefined : handleTeamSignOut}
-        />
-      ) : null}
 
       {adminSelfHosted ? (
         <UpdateBanner
@@ -2079,38 +2110,6 @@ export default function App() {
           hidden={whatsNewMode !== null}
           onOpenWhatsNew={(mode) => setWhatsNewMode(mode)}
         />
-      ) : null}
-
-      {teamServed &&
-      teamSnap &&
-      teamSnap.server.mode === 'hosted' &&
-      teamSnap.user.emailVerified === false &&
-      !verifyDismissed ? (
-        <div
-          data-testid="verify-banner"
-          className="flex flex-none flex-wrap items-center justify-center gap-x-3 gap-y-1.5 border-b border-[#F0D79A] bg-[#FBF0D2] px-4 py-2 text-center text-xs font-semibold text-[#71500A]"
-        >
-          <span>
-            Verify your email — we sent a link to{' '}
-            <span className="font-bold">{teamSnap.user.email}</span>.
-          </span>
-          {verifyNotice ? <span className="font-bold">{verifyNotice}</span> : null}
-          <button
-            type="button"
-            onClick={() => void resendVerification()}
-            disabled={verifyBusy}
-            className="font-bold underline decoration-[#B07D2B]/60 decoration-2 underline-offset-2 disabled:opacity-50"
-          >
-            {verifyBusy ? 'Sending…' : 'Resend email'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setVerifyDismissed(true)}
-            className="font-bold underline decoration-[#B07D2B]/60 decoration-2 underline-offset-2"
-          >
-            Dismiss
-          </button>
-        </div>
       ) : null}
 
       {storageError ? (
@@ -2552,6 +2551,10 @@ export default function App() {
           onClose={() => setNotificationsOpen(false)}
           onJump={handleDigestJump}
         />
+      ) : null}
+
+      {teamServed && teamSnap?.role === 'Admin' && integrationsOpen ? (
+        <IntegrationsDialog onClose={() => setIntegrationsOpen(false)} />
       ) : null}
 
       {teamServed && adminOpen && teamSnap?.role === 'Admin' && teamRef.current ? (

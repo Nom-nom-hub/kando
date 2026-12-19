@@ -684,8 +684,8 @@ test('sprint shell, type scale, dashboard layout and contrast hold in light and 
   expect(Number.parseFloat(bodySize)).toBeGreaterThanOrEqual(15);
   const homeShell = await shellMetrics(page);
   expect(homeShell.asideCount).toBe(0);
-  expect(homeShell.headerHeight).toBeGreaterThanOrEqual(68);
-  expect(homeShell.headerHeight).toBeLessThanOrEqual(70);
+  expect(homeShell.headerHeight).toBeGreaterThanOrEqual(56);
+  expect(homeShell.headerHeight).toBeLessThanOrEqual(58);
   const homeBox = await rectOf(page.getByTestId('home-view'));
   expect(homeBox.x).toBeLessThanOrEqual(1);
   expect(homeBox.width).toBeGreaterThanOrEqual(1439);

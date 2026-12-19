@@ -30,12 +30,12 @@ export function WorkspaceBar({
   return (
     <div
       data-testid="workspace-bar"
-      className="flex h-11 flex-none items-center justify-between gap-3 border-b border-line bg-paper px-4 sm:px-6"
+      className="flex h-9 flex-none items-center justify-between gap-3 border-b border-line bg-paper px-4 sm:px-6"
     >
       <div
         role="group"
         aria-label="Workspace panes"
-        className="flex shrink-0 items-center gap-1 rounded-full border border-line bg-surface p-1"
+        className="flex shrink-0 items-center gap-1 rounded-full border border-line bg-surface p-0.5"
       >
         {PANE_ORDER.map((pane) => {
           const meta = PANE_META[pane];
@@ -55,7 +55,7 @@ export function WorkspaceBar({
               aria-keyshortcuts={meta.shortcut}
               title={title}
               onClick={() => onToggle(pane)}
-              className={`pane-toggle inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-bold transition ${
+              className={`pane-toggle inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[13px] font-bold transition ${
                 pressed
                   ? 'bg-ink text-paper'
                   : 'text-ink-soft hover:bg-canvas hover:text-ink'
@@ -77,11 +77,6 @@ export function WorkspaceBar({
           );
         })}
       </div>
-      {wide ? (
-        <p className="hidden break-words text-[12px] font-semibold text-muted lg:block">
-          Drag a divider to resize · Double-click to reset
-        </p>
-      ) : null}
     </div>
   );
 }

@@ -165,12 +165,14 @@ function PaneDivider({
   onKeyDown,
   onDoubleClick,
 }: DividerProps) {
+  const tipId = `pane-divider-tip-${id}`;
   return (
     <div className="flex h-full min-h-0 min-w-0 items-stretch justify-center">
       <div
         role="separator"
         aria-orientation="vertical"
         aria-label={label}
+        aria-describedby={tipId}
         aria-valuenow={Math.round(value)}
         aria-valuemin={Math.round(min)}
         aria-valuemax={Math.round(max)}
@@ -192,6 +194,13 @@ function PaneDivider({
               : 'bg-line-strong group-hover:w-[3px] group-hover:bg-ember-strong'
           }`}
         />
+        <span
+          id={tipId}
+          role="tooltip"
+          className="pointer-events-none absolute left-1/2 top-2 z-30 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-[12px] font-semibold text-paper shadow-lift group-hover:block group-focus-visible:block"
+        >
+          Drag to resize · Double-click to reset
+        </span>
       </div>
     </div>
   );

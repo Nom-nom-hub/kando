@@ -68,7 +68,8 @@ test('updates: Admin can switch Check for updates off and on; off shows no banne
   const banner = adminPage.getByTestId('update-banner');
   await expect(banner).toBeVisible({ timeout: 15_000 });
 
-  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  await adminPage.locator('header').getByRole('button', { name: /Open profile menu/ }).click();
+  await adminPage.getByRole('menuitem', { name: 'Admin', exact: true }).click();
   let adminDialog = adminPage.getByRole('dialog');
   await adminDialog.getByTestId('entitlements-card').waitFor();
   await adminDialog.getByRole('tab', { name: 'Updates', exact: true }).click();
@@ -89,7 +90,8 @@ test('updates: Admin can switch Check for updates off and on; off shows no banne
   await expect(adminPage.getByTestId('update-banner')).toHaveCount(0);
 
   // Switch it back on: the stored release notice returns.
-  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  await adminPage.locator('header').getByRole('button', { name: /Open profile menu/ }).click();
+  await adminPage.getByRole('menuitem', { name: 'Admin', exact: true }).click();
   adminDialog = adminPage.getByRole('dialog');
   await adminDialog.getByTestId('entitlements-card').waitFor();
   await adminDialog.getByRole('tab', { name: 'Updates', exact: true }).click();
@@ -153,7 +155,9 @@ test('updates: admin sees the banner, reads What\'s new, Later hides it, and a m
   await memberPage.waitForTimeout(700);
   await expect(memberPage.getByTestId('update-banner')).toHaveCount(0);
   await expect(memberPage.getByTestId('update-applying-banner')).toHaveCount(0);
-  await expect(memberPage.getByRole('button', { name: 'Admin', exact: true })).toHaveCount(0);
+  await memberPage.locator('header').getByRole('button', { name: /Open profile menu/ }).click();
+  await expect(memberPage.getByRole('menuitem', { name: 'Admin', exact: true })).toHaveCount(0);
+  await memberPage.keyboard.press('Escape');
 
   expect(adminErrors).toEqual([]);
   expect(memberErrors).toEqual([]);
@@ -172,7 +176,8 @@ test('updates: Admin Updates section shows current version, feed URL, Check for 
   const errors = collectErrors(adminPage);
   await signIn(adminPage, 'ada@example.com', 'password-ada-1');
 
-  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  await adminPage.locator('header').getByRole('button', { name: /Open profile menu/ }).click();
+  await adminPage.getByRole('menuitem', { name: 'Admin', exact: true }).click();
   const adminDialog = adminPage.getByRole('dialog');
   await adminDialog.getByTestId('entitlements-card').waitFor();
   await adminDialog.getByRole('tab', { name: 'Updates', exact: true }).click();
@@ -209,7 +214,8 @@ test('updates: failed apply shows failure and Try again opens the confirm box wi
   const errors = collectErrors(adminPage);
   await signIn(adminPage, 'ada@example.com', 'password-ada-1');
 
-  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  await adminPage.locator('header').getByRole('button', { name: /Open profile menu/ }).click();
+  await adminPage.getByRole('menuitem', { name: 'Admin', exact: true }).click();
   const adminDialog = adminPage.getByRole('dialog');
   await adminDialog.getByTestId('entitlements-card').waitFor();
   await adminDialog.getByRole('tab', { name: 'Updates', exact: true }).click();
@@ -249,7 +255,8 @@ test('updates: failed apply shows failure and Try again opens the confirm box wi
   await expect(whatsNew).toHaveCount(0);
 
   // Admin > Updates also shows the failed result and keeps it in history.
-  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  await adminPage.locator('header').getByRole('button', { name: /Open profile menu/ }).click();
+  await adminPage.getByRole('menuitem', { name: 'Admin', exact: true }).click();
   const refreshed = adminPage.getByRole('dialog');
   await refreshed.getByRole('tab', { name: 'Updates', exact: true }).click();
   const refreshedPanel = refreshed.getByTestId('updates-panel');
@@ -335,7 +342,8 @@ test('updates: stale failed result is hidden after install and a fresh check cle
     });
   });
   await signIn(adminPage, 'ada@example.com', 'password-ada-1');
-  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  await adminPage.locator('header').getByRole('button', { name: /Open profile menu/ }).click();
+  await adminPage.getByRole('menuitem', { name: 'Admin', exact: true }).click();
   const adminDialog = adminPage.getByRole('dialog');
   await adminDialog.getByTestId('entitlements-card').waitFor();
   await adminDialog.getByRole('tab', { name: 'Updates', exact: true }).click();

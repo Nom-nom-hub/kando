@@ -124,7 +124,8 @@ test('team mode: two accounts share a board, cards sync live, and a mention crea
   await expect(adminPage.getByTestId('team-status')).toContainText('Online');
 
   // 2. Admin creates a second account from the Admin area.
-  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  await adminPage.locator('header').getByRole('button', { name: /Open profile menu/ }).click();
+  await adminPage.getByRole('menuitem', { name: 'Admin', exact: true }).click();
   const adminDialog = adminPage.getByRole('dialog');
   await expect(adminDialog.getByTestId('entitlements-card')).toBeVisible();
   await expect(adminDialog.getByTestId('entitlements-card')).toContainText('Free self-hosted plan');
@@ -237,7 +238,8 @@ test('self-hosted get your team in: copy an invite, switch sign-up, see the free
   await adminPage.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(adminPage.getByTestId('team-bar')).toBeVisible();
 
-  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  await adminPage.locator('header').getByRole('button', { name: /Open profile menu/ }).click();
+  await adminPage.getByRole('menuitem', { name: 'Admin', exact: true }).click();
   const adminDialog = adminPage.getByRole('dialog');
   await adminDialog.getByRole('tab', { name: 'Get your team in' }).click();
   await expect(adminDialog.getByTestId('get-team-in-panel')).toBeVisible();
@@ -310,7 +312,8 @@ test('admin access panel shows LAN addresses, QR, localhost-only warning and rem
   await adminPage.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(adminPage.getByTestId('team-bar')).toBeVisible();
 
-  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  await adminPage.locator('header').getByRole('button', { name: /Open profile menu/ }).click();
+  await adminPage.getByRole('menuitem', { name: 'Admin', exact: true }).click();
   const adminDialog = adminPage.getByRole('dialog');
   await adminDialog.getByTestId('entitlements-card').waitFor();
   await adminDialog.getByRole('tab', { name: 'Access', exact: true }).click();
