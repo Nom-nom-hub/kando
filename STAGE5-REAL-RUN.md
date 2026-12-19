@@ -21,7 +21,7 @@ Server: http://127.0.0.1:18082 (temp data folder, KANDO_MODE=hosted, KANDO_BILLI
   ok   billing: provider=test, testMode=true
   ok   signup: mode=open
   ok   plans: Free, Pro, Team
-  ok   Free: $0, hosted limit 3, self-hosted limit 10 active users
+  ok   Free: $0, hosted limit 3, self-hosted unlimited active users
   ok   Pro: $39 / year, does not raise the workspace cap
   ok   Team: $30 / month flat, unlimited users
   ok   Business is removed from the plan table

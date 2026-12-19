@@ -328,7 +328,7 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
               <span>
                 {hostedMode
                   ? 'One private workspace per team, with roles for Admins, Members and Guests.'
-                  : 'Local accounts and roles for a team of 5 to 15 people.'}
+                  : 'Local accounts and roles for a team of any size.'}
               </span>
             </li>
             <li className="flex items-start gap-3">
@@ -340,7 +340,7 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
               <span>
                 {hostedMode
                   ? 'Free for up to 3 active users. Pro $39 a year for one person, Team $30 a month flat for the whole workspace.'
-                  : 'Free for up to 10 active users. Team license $30 a month flat for unlimited active users.'}
+                  : 'Free with no active-user limit. A Team license $30 a month flat adds Team features for everyone.'}
               </span>
             </li>
           </ul>

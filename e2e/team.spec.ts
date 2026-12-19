@@ -128,7 +128,7 @@ test('team mode: two accounts share a board, cards sync live, and a mention crea
   const adminDialog = adminPage.getByRole('dialog');
   await expect(adminDialog.getByTestId('entitlements-card')).toBeVisible();
   await expect(adminDialog.getByTestId('entitlements-card')).toContainText('Free self-hosted plan');
-  await expect(adminDialog.getByTestId('entitlements-card')).toContainText('of 10');
+  await expect(adminDialog.getByTestId('entitlements-card')).toContainText('of unlimited');
   await adminDialog.getByLabel('New member display name').fill('Bob Member');
   await adminDialog.getByLabel('New member email').fill('bob@example.com');
   await adminDialog.getByLabel('New member password').fill('password-bob-1');
@@ -245,10 +245,10 @@ test('self-hosted get your team in: copy an invite, switch sign-up, see the free
     'http://127.0.0.1:8080',
   );
   await expect(adminDialog.getByTestId('get-team-in-free-note')).toContainText(
-    'Free for up to 10 active users',
+    'Free with no active-user limit',
   );
   await expect(adminDialog.getByTestId('get-team-in-free-note')).toContainText(
-    'More than 10 active users needs a Team license key at the same flat $30 per month for unlimited active users.',
+    'A Team license key at the same flat $30 per month adds Team features for everyone; you never need a key to add more people.',
   );
   await expect(adminDialog.getByTestId('get-team-in-free-note')).toContainText(
     'Expiry never locks or deletes your data.',

@@ -196,8 +196,8 @@ func TestPlanTableIsExact(t *testing.T) {
 		selfCap   int
 		avail     bool
 	}{
-		{"free", 0, "", 3, 10, true},
-		{"pro", 3900, "year", 3, 10, true},
+		{"free", 0, "", 3, 0, true},
+		{"pro", 3900, "year", 3, 0, true},
 		{"team", 3000, "month", 0, 0, true},
 	}
 	for _, tc := range cases {
@@ -1490,8 +1490,8 @@ foundDelivery:
 		Keys       []store.LicenseKey   `json:"keys"`
 	}](t, admin.must("GET", "/api/owner/overview", nil, http.StatusOK))
 	if selfOv.Mode != ModeSelfHosted || len(selfOv.Workspaces) != 1 || selfOv.Workspaces[0].Plan != "selfhosted" ||
-		selfOv.Workspaces[0].Limit != licensing.FreeSelfHostedActiveUserLimit {
-		t.Fatalf("self-hosted owner overview wrong: %+v", selfOv)
+		selfOv.Workspaces[0].Limit != 0 {
+		t.Fatalf("self-hosted owner overview should have no user limit: %+v", selfOv)
 	}
 	selfKey := decode[struct {
 		Key store.LicenseKey `json:"key"`
@@ -1516,11 +1516,11 @@ foundDelivery:
 	member.signup("member@self.test", "Member")
 	member.must("GET", "/api/owner/overview", nil, http.StatusForbidden)
 	member.must("POST", "/api/owner/keys", map[string]any{"customer": "Nope"}, http.StatusForbidden)
-	// A self-hosted buyer can apply the key in Admin → Server for unlimited active users.
+	// A self-hosted buyer can apply the key in Admin → Server to unlock Team features.
 	admin.must("PUT", "/api/admin/settings", map[string]any{"licenseKey": selfKey.Key.Key}, http.StatusOK)
 	ent := decode[SyncResponse](t, admin.must("GET", "/api/sync", nil, http.StatusOK)).Entitlements
 	if !ent.Licensed || ent.Limit != 0 || ent.Customer != "Self Hosted Co" || !ent.HasFeature("unlimited-users") {
-		t.Fatalf("self-hosted key did not unlock unlimited users: %+v", ent)
+		t.Fatalf("self-hosted key did not unlock Team features: %+v", ent)
 	}
 	// Hosted admins cannot change license settings on the server.
 	envA := hostedTestEnv(t, nil)

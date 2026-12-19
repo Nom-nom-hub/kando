@@ -2,7 +2,7 @@
 
 Command: `node scripts/selfhost-real-run.mjs` (Linux x86_64 test machine, Go 1.24.6, Node 22, Chromium from Playwright, no external accounts or network services).
 
-What it does: cross-builds the five release binaries, starts the Linux release binary on its own (embedded web app, no `dist/`, no `KANDO_*` settings), walks the first-run setup wizard in a real browser, checks Copy buttons and the backup download, uses **Admin → Get your team in** to check the free plan note (free up to 10 active users, Team license key at $30 per month flat for unlimited active users), create an invite link, add a second user and switch sign-up, restarts the server on the same data folder, and runs `scripts/install.sh` against a local mock release mirror. PowerShell is not installed on the Linux test machine, so `scripts/install.ps1` and `start-kando.cmd` were not executed here.
+What it does: cross-builds the five release binaries, starts the Linux release binary on its own (embedded web app, no `dist/`, no `KANDO_*` settings), walks the first-run setup wizard in a real browser, checks Copy buttons and the backup download, uses **Admin → Get your team in** to check the free plan note (self-hosted has no active-user limit, a Team license key at $30 per month flat adds Team features), create an invite link, add a second user and switch sign-up, restarts the server on the same data folder, and runs `scripts/install.sh` against a local mock release mirror. PowerShell is not installed on the Linux test machine, so `scripts/install.ps1` and `start-kando.cmd` were not executed here.
 
 Captured output:
 
@@ -53,7 +53,7 @@ Work folder: /tmp/kando-selfhost-realrun-H2OeTy
 == 4. Admin -> Get your team in: invite link, second user, open/close sign-up
   ok   panel shows the server address
   ok   panel lists the server address and 1 network address(es)
-  ok   free plan note: free up to 10 active users, more needs a Team license key at $30/month flat
+  ok   free plan note: self-hosted has no active-user limit; a Team key adds Team features at $30/month flat
   ok   free plan note: expiry never locks or deletes data
   ok   sign-up mode starts at Invite only (from the wizard)
   ok   invite-only: public sign-up is refused -> 403

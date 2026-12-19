@@ -20,10 +20,11 @@ import { Modal } from './Modal';
 export interface AdminUpdatesController {
   status: TeamUpdateStatus | null;
   loading: boolean;
-  busy: 'check' | 'later' | 'apply' | null;
+  busy: 'check' | 'later' | 'apply' | 'toggle' | null;
   checkMessage: string | null;
   error: string | null;
   checkNow: () => Promise<void>;
+  setChecksEnabled: (enabled: boolean) => Promise<void>;
   hideLater: () => Promise<void>;
   applyUpdate: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -49,7 +50,7 @@ function releaseDateLabel(iso: string): string {
 export function useAdminUpdates(enabled: boolean): AdminUpdatesController {
   const [status, setStatus] = useState<TeamUpdateStatus | null>(null);
   const [loading, setLoading] = useState(enabled);
-  const [busy, setBusy] = useState<'check' | 'later' | 'apply' | null>(null);
+  const [busy, setBusy] = useState<'check' | 'later' | 'apply' | 'toggle' | null>(null);
   const [checkMessage, setCheckMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const enabledRef = useRef(enabled);
@@ -161,7 +162,21 @@ export function useAdminUpdates(enabled: boolean): AdminUpdatesController {
     try {
       const res = await teamApi.adminUpdatesCheck();
       setStatus(res);
-      setCheckMessage(res.checkMessage === 'Could not check right now.' ? res.checkMessage : null);
+      setCheckMessage(res.checkMessage || null);
+    } catch (err) {
+      setError(updateErrorText(err));
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const setChecksEnabled = useCallback(async (enabled: boolean) => {
+    setBusy('toggle');
+    setError(null);
+    setCheckMessage(null);
+    try {
+      const res = await teamApi.adminUpdatesSettings(enabled);
+      setStatus(res);
     } catch (err) {
       setError(updateErrorText(err));
     } finally {
@@ -200,7 +215,18 @@ export function useAdminUpdates(enabled: boolean): AdminUpdatesController {
     }
   }, [status?.latest?.version]);
 
-  return { status, loading, busy, checkMessage, error, checkNow, hideLater, applyUpdate, refresh };
+  return {
+    status,
+    loading,
+    busy,
+    checkMessage,
+    error,
+    checkNow,
+    setChecksEnabled,
+    hideLater,
+    applyUpdate,
+    refresh,
+  };
 }
 
 interface UpdateBannerProps {
@@ -212,7 +238,7 @@ interface UpdateBannerProps {
 /** Small banner for the self-hosted workspace Admin when a newer Kando exists. */
 export function UpdateBanner({ updates, hidden = false, onOpenWhatsNew }: UpdateBannerProps) {
   const status = updates.status;
-  if (!status || status.hosted || !status.supported) return null;
+  if (!status || status.hosted || !status.supported || status.checksEnabled === false) return null;
   const latest = status.latest;
   if (status.applying) {
     return (
@@ -286,7 +312,7 @@ export function WhatsNewDialog({ updates, startConfirm = false, onClose }: Whats
   const latest = status?.latest;
   const [closingLater, setClosingLater] = useState(false);
 
-  if (!status || !latest) return null;
+  if (!status || !latest || status.checksEnabled === false) return null;
   const applying = status.applying;
   const currentResult = currentUpdateResult(status);
   const result: TeamUpdateHistoryEntry | null =

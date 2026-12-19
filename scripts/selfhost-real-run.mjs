@@ -370,11 +370,11 @@ try {
   check(lanInputs >= 1 + (lanUrls.length > 0 ? 1 : 0), `panel lists the server address and ${lanUrls.length} network address(es)`);
   const freeNote = await adminDialog.getByTestId('get-team-in-free-note').innerText();
   check(
-    freeNote.includes('Free for up to 10 active users') &&
+    freeNote.includes('Free with no active-user limit') &&
       freeNote.includes(
-        'More than 10 active users needs a Team license key at the same flat $30 per month for unlimited active users.',
+        'A Team license key at the same flat $30 per month adds Team features for everyone; you never need a key to add more people.',
       ),
-    'free plan note: free up to 10 active users, more needs a Team license key at $30/month flat',
+    'free plan note: self-hosted has no active-user limit; a Team key adds Team features at $30/month flat',
   );
   check(freeNote.includes('Expiry never locks or deletes your data.'), 'free plan note: expiry never locks or deletes data');
   check((await adminDialog.getByTestId('signup-mode-invite').getAttribute('aria-checked')) === 'true', 'sign-up mode starts at Invite only (from the wizard)');

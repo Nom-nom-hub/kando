@@ -16,6 +16,7 @@ function status(overrides: Partial<TeamUpdateStatus> = {}): TeamUpdateStatus {
   return {
     hosted: false,
     supported: true,
+    checksEnabled: true,
     currentVersion: '1.1.0',
     feedUrl: 'https://example.test/updates.json',
     lastCheckedAt: '',

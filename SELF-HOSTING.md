@@ -4,8 +4,8 @@ Kando can run on your own computer, an office computer on your local network, or
 You get one file (`kando` or `kando.exe`) with the web app built in. You do not need Go, Node.js,
 a database, a cloud account, or an internet connection to use it.
 
-Self-hosted Kando is free for your whole team, with **no user limit**. See
-[Free self-hosting](#free-self-hosting).
+Self-hosted Kando is free with **no active-user limit**. See
+[Free plan and license keys](#free-plan-and-license-keys).
 
 ## What you need
 
@@ -152,8 +152,9 @@ same-Wi-Fi and remote access (see the next sections).
   invite link**, then **Copy link**. Send the link to one person. It works once and expires after
   7 days. You can copy or revoke pending links at any time. Invites are not emailed; password
   reset links can be sent when SMTP is configured (see [Password reset by email](#password-reset-by-email)).
-- **Free plan note:** shows that self-hosted Kando is free with no user limit, that guests are
-  free and read-only, and that expiry or downgrades never lock or delete data.
+- **Free plan note:** shows how many active users you have (there is no limit), explains that a
+  Team license key at the same flat $30 per month adds Team features for everyone, and that
+  expiry never locks or deletes data.
 
 ## Where your data lives
 
@@ -277,6 +278,7 @@ steps with checkable boxes.
 
 > **Security warning:** exposing a port to the internet needs a strong Admin password, HTTPS,
 > and a kept-up-to-date Kando server. Do not use UPnP. Forward only the ports you need.
+
 
 ## Custom domain and HTTPS
 
@@ -466,14 +468,27 @@ Self-hosted Kando can tell the workspace Admin when a new version is available a
 
 ### The update feed
 
-Kando reads a small public JSON feed. The default is `https://nom-nom-hub.github.io/kando-landing/updates.json`; set `KANDO_UPDATE_FEED` to use a mirror or your own feed. The document has a top-level `schemaVersion` (`1`) and `releases` newest first. Each release has `version` (semver), `date` (ISO date), `title`, `summary`, `changes` (plain sentences or grouped `{ "heading", "items" }` sections), optional `migrations`, and `downloads` for `windows-amd64`, `linux-amd64`, `darwin-arm64` and `darwin-amd64`, each with `url`, `sha256` and `size`. See the sample [`docs/updates.json`](docs/updates.json) for 1.2.2; replace its placeholder checksums and download URLs with the public links when the feed is published.
+Kando reads a small public JSON feed. The default is `https://nom-nom-hub.github.io/kando-landing/updates.json`. Set `KANDO_UPDATE_FEED` to an `http://` or `https://` URL to point at a mirror, your own fork, or your own release feed. The format is the same. Set `KANDO_UPDATE_FEED=off` to disable update checks completely: Kando then makes no checks, shows no update banner or notice for anyone, and the Admin toggle is locked off. The value is read at server start, so restart Kando after changing it.
+
+The feed is a JSON document with these fields:
+
+- Top level: `schemaVersion` (must be `1`) and `releases` (a list, newest first).
+- Each release: `version` (semver like `1.3.0`), `date` (ISO date like `2027-01-05` or an RFC 3339 timestamp), `title`, `summary`, `changes`, and `downloads`. `migrations` (list of migration step strings) is optional.
+- `changes`: a list of plain sentences (`["One change."]`) or grouped sections (`[{ "heading": "Boards", "items": ["One change."] }]`). At least one change is required.
+- `downloads`: must include `windows-amd64`, `linux-amd64`, `darwin-arm64` and `darwin-amd64`. Each entry needs `url` (an `http` or `https` URL), `sha256` (64 hex characters) and `size` (bytes, a number).
+
+See the sample [`docs/updates.json`](docs/updates.json) for 1.2.2; replace its placeholder checksums and download URLs with the public links when the feed is published. A custom feed is used for the update notice and for the built-in **Update now** flow, so its download archives must contain the right Kando binary for each platform.
 
 Kando checks the feed shortly after start and every 6 hours, plus when an Admin presses **Check for updates** in **Admin → Updates**. Each check is a plain `GET` of the feed URL only: no account, email, installation ID, usage or telemetry is sent. A failed background check is silent. If a manual check fails, the Updates panel says **Could not check right now.** and nothing else changes.
+
+### Turning update checks on or off
+
+In **Admin → Updates** the **Check for updates** toggle is on by default. Switch it off to stop all update checks and hide every update banner and notice for everyone. Kando makes no feed request while it is off, including the manual check button and background timer. Switch it back on to resume checks; the stored release details show again. The choice is saved in the data folder. `KANDO_UPDATE_FEED=off` overrides the toggle and turns checks off at the server level.
 
 ### What the Admin sees
 
 - A small banner at the top of the app says **Kando 1.2.2 is available** (the version comes from the feed). **What's new** opens a panel with the version, date, title, summary and the full change list. **Later** hides the notice for that version for that Admin until a newer version appears. Nothing is installed until the Admin clicks **Update now** and confirms.
-- **Admin → Updates** shows the current version, last checked time, **Check for updates**, the feed URL for transparency, the available release, and a history of applied updates with times and results.
+- **Admin → Updates** shows the current version, last checked time, the **Check for updates** on/off toggle (on by default), the **Check for updates** button, the feed URL for transparency, the available release, and a history of applied updates with times and results.
 
 ### What Update now does
 
@@ -524,30 +539,36 @@ files, writes `SHA256SUMS.txt`, and publishes a GitHub Release with the notes fr
 Developers who want to build from source: see [README.md](README.md#team-server). You need Go 1.24
 or newer and Node.js 22 or newer.
 
-## Free self-hosting
+## Free plan and license keys
 
-- Self-hosted Kando is **free for your whole team, with no user limit**. No account, card or
-  internet connection is needed.
-- **Guests** are free and read-only.
-- The paid plans (**Pro $39 per year** for one person and **Team $30 per month** flat for a whole
-  workspace) are for the hosted cloud and for teams that want a Team license key for an invoice or
-  support. A Team license key is entered in **Admin → Server → License key**, checked offline by
-  the server, and issued with `kando-keygen`.
-- **Expiry and downgrades never lock or delete data.** If a hosted plan ends or a key expires,
-  boards and cards stay readable and exportable, Admins and Guests can still sign in and existing
-  members keep working. Nothing is deleted. A license key with no expiry date lasts until it is
-  removed.
+- Self-hosted Kando is **free with no active-user limit**. Any number of people can use one server.
+  No account, card, license key or internet connection is needed.
+- An **active user** is a non-Guest account that signed in or was active in the last 30 days. Kando
+  shows this count for information. **Guests** are free and read-only. Observers count as active
+  users when they sign in.
+- There is **no user limit on any self-hosted server**. You never need a key to add more people;
+  members, invites, sign-ups and sign-ins work above any count.
+- A **Team license key** at the same flat **$30 per month** adds every Pro/Team feature for every
+  member. Paste it in **Admin → Server → License key**. Keys are checked offline by the server; no
+  activation call is made. The source repository includes `kando-keygen` for whoever issues your
+  keys.
+- **Expiry and downgrades never lock or delete data.** If a key expires or is removed: boards and
+  cards stay readable and exportable, active users stay unlimited, Admins and Guests can still
+  sign in, and existing members keep working. Only the Team features added by the key pause.
+- A license key with no expiry date lasts until it is removed. If you enter an expired or damaged
+  key, the app shows a plain notice; there is still no user limit and nothing is deleted.
 
 ## Owner mode for local testing (`KANDO_OWNER_PRO=1`)
 
 If you run Kando on your own computer and want to test Pro and Team features without a license
 key or billing, start the **self-hosted** server with the owner switch `KANDO_OWNER_PRO=1`.
 
-- It is **off by default**. Without it, self-hosted Kando stays on the free plan, with no user
-  limit.
+- It is **off by default**. Without it, self-hosted Kando stays on the free plan with no
+  active-user limit and free features.
 - When it is on, the whole single self-hosted workspace is treated as licensed **Team (owner)**:
   all Pro/Team features (custom themes, advanced automation, time tracking, dependencies,
   workload, portfolios, saved filters, advanced export), with no billing and no license key.
+  Active users are unlimited either way.
 - It is **self-hosted only**. Hosted mode (`KANDO_MODE=hosted`) ignores it, and regular users
   cannot turn it on from the app. It is a server environment variable for the owner or for local
   testing, not a customer feature.
@@ -604,10 +625,10 @@ KANDO_OWNER_PRO=1 ./kando serve --port 8080 --data-dir ./kando-data
 | `KANDO_SMTP_FROM` | `no-reply@kando.local` | From address on Kando email |
 | `KANDO_BASE_URL` | unset | Public address used in links, for example `https://kando.example.com` |
 | `KANDO_SECURE_COOKIES` | unset | Set to `1` to force Secure cookies behind a TLS proxy |
-| `KANDO_UPDATE_FEED` | `https://nom-nom-hub.github.io/kando-landing/updates.json` | Public JSON update feed used by Admin → Updates; plain GET only |
+| `KANDO_UPDATE_FEED` | `https://nom-nom-hub.github.io/kando-landing/updates.json` | Public JSON update feed used by Admin → Updates; plain GET only. Set an `http://` or `https://` URL for your own fork or release feed, or `off` to disable all update checks and notices |
 | `KANDO_MODE` | `selfhosted` | Leave unset for a self-hosted team server; `hosted` runs many workspaces and hides update controls |
 | `KANDO_PRODUCTION` | unset | Set to `1` to require a real `KANDO_LICENSE_SEED` at start |
-| `KANDO_OWNER_PRO` | unset (off) | Owner/testing switch for a self-hosted server only. Set to `1` to treat the whole single self-hosted workspace as licensed Team (owner) with all Pro/Team features, without billing. Ignored in hosted mode |
+| `KANDO_OWNER_PRO` | unset (off) | Owner/testing switch for a self-hosted server only. Set to `1` to treat the whole single self-hosted workspace as licensed Team (owner) with all Pro/Team features and unlimited active users, without billing. Ignored in hosted mode |
 
 ## Troubleshooting
 
@@ -641,5 +662,5 @@ KANDO_OWNER_PRO=1 ./kando serve --port 8080 --data-dir ./kando-data
 ## Not sure about hosted mode?
 
 Hosted mode is a different mode for running many customer workspaces on one server, with public
-sign-up and billing. It is not needed for a self-hosted team. See [STAGE5-REAL-RUN.md](STAGE5-REAL-RUN.md)
-for the hosted mode real run, or [README.md](README.md) for an overview.
+sign-up and billing. It is not needed for a self-hosted team. See the hosted mode section in
+[README.md](README.md#hosted-mode).

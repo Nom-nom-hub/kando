@@ -310,7 +310,7 @@ export function SetupWizard({ initial, onAuthed, onFinished }: SetupWizardProps)
             </li>
             <li className="flex items-start gap-3">
               <ShieldCheck size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-[#f2b49c]" />
-              <span>Free for up to 10 active users. Your data stays yours.</span>
+              <span>Free with no active-user limit. Your data stays yours.</span>
             </li>
           </ul>
         </div>
@@ -883,10 +883,10 @@ export function SetupWizard({ initial, onAuthed, onFinished }: SetupWizardProps)
                 <p className="flex items-start gap-2 rounded-2xl border border-fern/25 bg-fern-soft px-3.5 py-2.5 text-[12px] font-semibold leading-relaxed text-ink">
                   <KeyRound size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-fern" />
                   <span>
-                    Self-hosted Kando is free for up to 10 active users. If your team grows, add a
-                    Team license key later in Admin → Server for unlimited active users at the same
-                    flat $30 per month. An expired key never locks or deletes your data; boards stay
-                    readable and exportable.
+                    Self-hosted Kando is free with no active-user limit. If you want Team features
+                    for everyone, add a Team license key later in Admin → Server at the same flat
+                    $30 per month. An expired key never locks or deletes your data; boards stay
+                    readable and exportable and active users stay unlimited.
                   </span>
                 </p>
 
@@ -909,7 +909,7 @@ export function SetupWizard({ initial, onAuthed, onFinished }: SetupWizardProps)
           </div>
 
           <p className="mt-6 text-center text-[11.5px] leading-relaxed text-muted">
-            Self-hosted Kando · No cloud account needed · Free for up to 10 active users
+            Self-hosted Kando · No cloud account needed · No active-user limit
           </p>
         </div>
       </main>

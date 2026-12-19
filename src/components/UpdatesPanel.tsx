@@ -37,7 +37,7 @@ export function UpdatesPanel({ updates, currentVersion, onOpenWhatsNew }: Update
       </div>
     );
   }
-  if (status.hosted || !status.supported) {
+  if (status.hosted) {
     return (
       <div data-testid="updates-panel" className="rounded-[22px] border border-line bg-paper p-5">
         <h3 className="text-[13.5px] font-bold text-ink">Kando updates</h3>
@@ -47,11 +47,35 @@ export function UpdatesPanel({ updates, currentVersion, onOpenWhatsNew }: Update
       </div>
     );
   }
+  if (status.feedDisabled) {
+    return (
+      <div data-testid="updates-panel" className="rounded-[22px] border border-line bg-paper p-5">
+        <h3 className="text-[13.5px] font-bold text-ink">Kando updates</h3>
+        <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
+          Update checks are turned off on this server because{' '}
+          <code className="rounded bg-surface px-1 py-0.5">KANDO_UPDATE_FEED=off</code>. Kando
+          makes no update checks and shows no update notices. Remove that setting or set it to an
+          http(s) feed URL, then restart Kando to turn checks back on.
+        </p>
+      </div>
+    );
+  }
+  if (!status.supported) {
+    return (
+      <div data-testid="updates-panel" className="rounded-[22px] border border-line bg-paper p-5">
+        <h3 className="text-[13.5px] font-bold text-ink">Kando updates</h3>
+        <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
+          Update checks are not available on this server.
+        </p>
+      </div>
+    );
+  }
 
   const current = status.currentVersion || currentVersion;
   const latest = status.latest;
   const applying = status.applying;
   const lastResult = currentUpdateResult(status);
+  const checksEnabled = status.checksEnabled !== false;
 
   return (
     <div data-testid="updates-panel" className="space-y-4">
@@ -60,14 +84,15 @@ export function UpdatesPanel({ updates, currentVersion, onOpenWhatsNew }: Update
           <div>
             <h3 className="text-[13.5px] font-bold text-ink">Kando updates</h3>
             <p className="mt-1 max-w-xl text-[12px] leading-relaxed text-muted">
-              Kando checks the public update feed shortly after it starts and every 6 hours. Only
-              an Admin can install an update, and Kando always asks first.
+              {checksEnabled
+                ? 'Kando checks the update feed shortly after it starts and every 6 hours. Only an Admin can install an update, and Kando always asks first.'
+                : 'Update checks are turned off. Kando makes no update checks and shows no update banner or notice for anyone.'}
             </p>
           </div>
           <button
             type="button"
             onClick={() => void updates.checkNow()}
-            disabled={updates.busy !== null || applying}
+            disabled={updates.busy !== null || applying || !checksEnabled}
             className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-line-strong bg-surface px-4 text-[12.5px] font-bold text-ink transition hover:bg-canvas disabled:opacity-40"
           >
             <RefreshCw
@@ -76,6 +101,39 @@ export function UpdatesPanel({ updates, currentVersion, onOpenWhatsNew }: Update
               aria-hidden="true"
             />
             {updates.busy === 'check' ? 'Checking…' : 'Check for updates'}
+          </button>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-canvas/60 px-3.5 py-3">
+          <div>
+            <p id="updates-checks-enabled-label" className="text-[12.5px] font-bold text-ink">
+              Check for updates
+            </p>
+            <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted">
+              {checksEnabled
+                ? 'On by default. Switch off to stop all update checks and hide every update notice.'
+                : 'Off. No update checks run and no update notices show for anyone. Switch on to check again.'}
+            </p>
+          </div>
+          <button
+            id="updates-checks-enabled"
+            data-testid="updates-checks-toggle"
+            type="button"
+            role="switch"
+            aria-checked={checksEnabled}
+            aria-labelledby="updates-checks-enabled-label"
+            onClick={() => void updates.setChecksEnabled(!checksEnabled)}
+            disabled={updates.busy !== null || applying}
+            className={`relative inline-flex h-7 w-12 flex-none items-center rounded-full border transition disabled:opacity-40 ${
+              checksEnabled ? 'border-fern bg-fern' : 'border-line-strong bg-canvas'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`absolute h-5 w-5 rounded-full bg-surface shadow-sm transition ${
+                checksEnabled ? 'left-[24px]' : 'left-[3px]'
+              }`}
+            />
           </button>
         </div>
 
@@ -123,7 +181,9 @@ export function UpdatesPanel({ updates, currentVersion, onOpenWhatsNew }: Update
           <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
             Update checks are a plain GET of this JSON feed. Kando sends no account, usage or
             identifying data. Set <code className="rounded bg-surface px-1 py-0.5">KANDO_UPDATE_FEED</code>{' '}
-            to use another feed.
+            to an http(s) URL to use your own fork or release feed, or to{' '}
+            <code className="rounded bg-surface px-1 py-0.5">off</code> to disable checks
+            completely.
           </p>
         </div>
 
@@ -208,9 +268,11 @@ export function UpdatesPanel({ updates, currentVersion, onOpenWhatsNew }: Update
           </div>
         ) : (
           <p className="mt-1.5 text-[12px] leading-relaxed text-muted">
-            {latest
-              ? `Kando ${current} is up to date. The feed lists ${latest.version}.`
-              : 'No release details yet. Press Check for updates to fetch the feed.'}
+            {!checksEnabled
+              ? 'Update checks are turned off. No release notices will show until you switch them on.'
+              : latest
+                ? `Kando ${current} is up to date. The feed lists ${latest.version}.`
+                : 'No release details yet. Press Check for updates to fetch the feed.'}
           </p>
         )}
       </section>

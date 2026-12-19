@@ -441,7 +441,7 @@ export function GetTeamInPanel({
         </div>
       </section>
 
-      {/* 4. Plain free plan note and the 10 active user limit. */}
+      {/* 4. Plain free plan note: self-hosted has no active-user limit. */}
       <section
         data-testid="get-team-in-free-note"
         className="rounded-[22px] border border-line bg-paper p-4 sm:p-5"
@@ -450,42 +450,32 @@ export function GetTeamInPanel({
           <div>
             <h3 className="flex items-center gap-2 text-[13.5px] font-bold text-ink">
               <ShieldCheck size={16} aria-hidden="true" className="text-fern" />
-              Free for up to {ent.freeLimit} active users
+              Free with no active-user limit
             </h3>
             <p className="mt-1 text-[13px] font-semibold text-ink-soft">
               <Users size={13} aria-hidden="true" className="mr-1 inline-block align-[-2px]" />
-              {ent.activeUsers} of {ent.limit === 0 ? 'unlimited' : ent.limit} active users now
+              {ent.activeUsers} active users now · unlimited
             </p>
           </div>
           <span className="rounded-full border border-line bg-surface px-3 py-1 text-[11.5px] font-bold text-ink-soft">
             {ent.licensed ? `Licensed · ${ent.customer}` : 'Free self-hosted plan'}
           </span>
         </div>
-        {ent.limit > 0 ? (
-          <div className="mt-3 h-2 overflow-hidden rounded-full bg-canvas" aria-hidden="true">
-            <div
-              className={`h-full rounded-full ${ent.overLimit ? 'bg-ember-strong' : 'bg-fern'}`}
-              style={{
-                width: `${Math.min(100, Math.round((ent.activeUsers / Math.max(1, ent.limit)) * 100))}%`,
-              }}
-            />
-          </div>
-        ) : null}
         <p className="mt-3 text-[12.5px] leading-relaxed text-ink-soft">
-          Self-hosted Kando is free for up to {ent.freeLimit} active users. Guests are free and
-          read-only. Active means a non-Guest member who signed in in the last {ent.activeWindowDays}{' '}
-          days. More than {ent.freeLimit} active users needs a Team license key at the same flat $30
-          per month for unlimited active users.
+          Self-hosted Kando is free with no active-user limit. Guests are free and read-only.
+          Active means a non-Guest member who signed in in the last {ent.activeWindowDays} days. A
+          Team license key at the same flat $30 per month adds Team features for everyone; you
+          never need a key to add more people.
         </p>
         <p className="mt-2 rounded-2xl border border-fern/25 bg-fern-soft px-3.5 py-3 text-[12px] font-semibold leading-relaxed text-ink">
-          Expiry never locks or deletes your data. If a license key expires or your team goes over
-          the limit, boards and cards stay readable and exportable. Only new users pause until you
-          free a user or add a Team license key.
+          Expiry never locks or deletes your data. If a license key expires, boards and cards stay
+          readable and exportable, active users stay unlimited, and only the Team features added by
+          the key pause.
         </p>
         {ent.licensed ? (
           <p className="mt-2 text-[12px] leading-relaxed text-muted">
             License: {ent.customer} ·{' '}
-            {ent.limit === 0 ? 'Unlimited active users' : `${ent.limit} active users`}
+            Unlimited active users
             {ent.expires ? ` · valid through ${ent.expires}` : ' · no expiry date'}.
           </p>
         ) : null}

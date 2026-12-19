@@ -593,8 +593,8 @@ export function OwnerConsole() {
                 License keys
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-muted">
-                Offline Team keys for self-hosted Kando buyers: unlimited active users and every
-                Pro feature for every member. Signing uses the server&apos;s KANDO_LICENSE_SEED;
+                Offline Team keys for self-hosted Kando buyers: every Pro/Team feature for every
+                member. Self-hosted Kando has no active-user limit, with or without a key. Signing uses the server&apos;s KANDO_LICENSE_SEED;
                 with an email address the key is also sent through the email layer and listed in
                 the buyer&apos;s account.
               </p>
@@ -605,7 +605,7 @@ export function OwnerConsole() {
                   className="mt-3 rounded-2xl border border-fern/30 bg-fern-soft p-3.5"
                 >
                   <p className="text-[12.5px] font-bold text-ink">
-                    New key for {newKey.customer} · Unlimited active users
+                    New key for {newKey.customer} · All Team features
                     {newKey.expires ? ` · expires ${newKey.expires}` : ' · no expiry'}
                   </p>
                   <div className="mt-2 flex flex-wrap items-center gap-2">

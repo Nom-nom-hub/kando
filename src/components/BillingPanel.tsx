@@ -71,7 +71,7 @@ function planFeatures(plan: TeamPlan): string[] {
     return [
       'Full local app, unlimited',
       `Hosted: up to ${plan.activeUserLimit || 3} active users`,
-      `Self-hosted: up to ${plan.selfHostedActiveUserLimit || 10} active users`,
+      'Self-hosted: unlimited active users',
       'All views, basic automation, custom fields, Trello import',
     ];
   }
@@ -294,10 +294,10 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
           ) : null}
         </h3>
         <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
-          Plans and billing are for hosted Kando. This server is self-hosted: free up to 10 active
-          users, then a Team license key at the same flat $30 per month. Use the license key in
-          Admin → Server to unlock unlimited active users. Keys are checked offline and never lock
-          or delete data.
+          Plans and billing are for hosted Kando. This server is self-hosted: free with no active
+          user limit. A Team license key at the same flat $30 per month adds every Pro/Team
+          feature for every member; paste it in Admin → Server. Keys are checked offline and never
+          lock or delete data.
         </p>
         {overview.entitlements?.ownerMode ? (
           <p

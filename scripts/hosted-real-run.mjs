@@ -99,7 +99,7 @@ try {
   const plansRes = await (await anon.get('/api/plans')).json();
   const byId = Object.fromEntries(plansRes.plans.map((plan) => [plan.id, plan]));
   check(plansRes.plans.length === 3, `plans: ${plansRes.plans.map((p) => p.name).join(', ')}`);
-  check(byId.free.priceCents === 0 && byId.free.activeUserLimit === 3 && byId.free.selfHostedActiveUserLimit === 10, 'Free: $0, hosted limit 3, self-hosted limit 10 active users');
+  check(byId.free.priceCents === 0 && byId.free.activeUserLimit === 3 && byId.free.selfHostedActiveUserLimit === 0, 'Free: $0, hosted limit 3, self-hosted unlimited active users');
   check(byId.pro.priceCents === 3900 && byId.pro.interval === 'year' && byId.pro.activeUserLimit === 3, 'Pro: $39 / year, does not raise the workspace cap');
   check(byId.team.priceCents === 3000 && byId.team.interval === 'month' && byId.team.activeUserLimit === 0, 'Team: $30 / month flat, unlimited users');
   check(!byId.business, 'Business is removed from the plan table');

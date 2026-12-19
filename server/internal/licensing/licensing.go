@@ -19,11 +19,8 @@ import (
 const (
 	// FreeHostedActiveUserLimit is the number of active non-guest users a
 	// hosted Free or Pro workspace allows. Pro is per person and never raises
-	// the workspace cap.
+	// the workspace cap. Self-hosted servers have no active-user limit.
 	FreeHostedActiveUserLimit = 3
-	// FreeSelfHostedActiveUserLimit is the number of active non-guest users a
-	// self-hosted server allows without a Team license key.
-	FreeSelfHostedActiveUserLimit = 10
 	// ActiveWindowDays defines an active user: signed in or seen within 30 days.
 	ActiveWindowDays = 30
 	// TokenPrefix marks Kando license keys.
@@ -143,9 +140,9 @@ func hasFeature(features []string, feature string) bool {
 // ---------- plans ----------
 
 // Plan is one row of the Kando plan table. ActiveUserLimit is the hosted
-// workspace cap (0 means unlimited). SelfHostedActiveUserLimit is the
-// self-hosted cap (0 means unlimited). Pro is a per-person plan and does not
-// raise the workspace cap.
+// workspace cap (0 means unlimited). SelfHostedActiveUserLimit is always 0:
+// self-hosted Kando has no active-user limit on any plan. Pro is a per-person
+// plan and does not raise the hosted workspace cap.
 type Plan struct {
 	ID                        string   `json:"id"`
 	Name                      string   `json:"name"`
@@ -153,7 +150,7 @@ type Plan struct {
 	PriceLabel                string   `json:"priceLabel"`
 	Interval                  string   `json:"interval"`                  // "", "year" or "month"
 	ActiveUserLimit           int      `json:"activeUserLimit"`           // hosted cap; 0 = unlimited
-	SelfHostedActiveUserLimit int      `json:"selfHostedActiveUserLimit"` // self-hosted cap; 0 = unlimited
+	SelfHostedActiveUserLimit int      `json:"selfHostedActiveUserLimit"` // always 0 = unlimited
 	Features                  []string `json:"features"`
 	FeatureLabels             []string `json:"featureLabels,omitempty"`
 	Available                 bool     `json:"available"`
@@ -170,17 +167,17 @@ var Plans = []Plan{
 		PriceLabel:                "$0",
 		Interval:                  "",
 		ActiveUserLimit:           FreeHostedActiveUserLimit,
-		SelfHostedActiveUserLimit: FreeSelfHostedActiveUserLimit,
+		SelfHostedActiveUserLimit: 0,
 		Features:                  FreeFeatures(),
 		FeatureLabels: []string{
 			"Full local app, unlimited",
 			"Hosted: up to 3 active users",
-			"Self-hosted: up to 10 active users",
+			"Self-hosted: unlimited active users",
 			"All views, basic automation, custom fields, Trello import",
 			"Read-only guests are free and use no seat",
 		},
 		Available: true,
-		Tagline:   "Free forever. Full local app, hosted up to 3 active users, self-hosted up to 10.",
+		Tagline:   "Free forever. Full local app, self-hosted with no user limit, hosted up to 3 active users.",
 	},
 	{
 		ID:                        "pro",
@@ -189,7 +186,7 @@ var Plans = []Plan{
 		PriceLabel:                "$39 / year",
 		Interval:                  "year",
 		ActiveUserLimit:           FreeHostedActiveUserLimit,
-		SelfHostedActiveUserLimit: FreeSelfHostedActiveUserLimit,
+		SelfHostedActiveUserLimit: 0,
 		Features:                  ProPlanFeatures(),
 		FeatureLabels: []string{
 			"For one person",
@@ -197,7 +194,7 @@ var Plans = []Plan{
 			"Workload, portfolios, saved filters",
 			"Advanced export and custom themes",
 			"Works in the local app and any hosted workspace you join",
-			"Does not raise a workspace user cap",
+			"Does not raise a hosted workspace user cap",
 		},
 		Available: true,
 		Tagline:   "For one person. Pro features in the local app and any hosted workspace you join.",
@@ -241,9 +238,9 @@ func PlanList() []Plan {
 }
 
 // Claims is the signed payload inside a license key. A Team key has
-// Plan "team" and no seats (Seats 0 means unlimited). Legacy seat keys have an
-// empty Plan and a positive Seats count; they still verify and unlock Team
-// features with that active-user cap.
+// Plan "team" and no seats. Legacy seat keys have an empty Plan and a positive
+// Seats count; they still verify and unlock Team features, and self-hosted
+// servers never apply an active-user cap from a key.
 type Claims struct {
 	V        int    `json:"v"`
 	Customer string `json:"customer"`
@@ -308,7 +305,7 @@ func Sign(claims Claims) (string, error) {
 }
 
 // Verify checks a license key offline. An empty key is not an error; it means
-// the server runs on the free limit.
+// the self-hosted server runs on the free plan with no active-user limit.
 func Verify(key string, now time.Time) LicenseInfo {
 	key = strings.TrimSpace(key)
 	if key == "" {
@@ -455,7 +452,7 @@ func ComputeOwnerPro(activeUsers int) Entitlements {
 	return Entitlements{
 		ActiveUsers:      activeUsers,
 		Limit:            0,
-		FreeLimit:        FreeSelfHostedActiveUserLimit,
+		FreeLimit:        0,
 		ActiveWindowDays: ActiveWindowDays,
 		Licensed:         true,
 		OverLimit:        false,
@@ -469,10 +466,10 @@ func ComputeOwnerPro(activeUsers int) Entitlements {
 }
 
 // Compute combines the active user count and the self-hosted license state.
-// Over-limit never hides or deletes data: it only blocks new users and
-// explains the limit.
+// Self-hosted Kando is free with no active-user limit, with or without a
+// license key. A valid key unlocks Team features; an invalid or expired key
+// only pauses those features and never limits users, locks or deletes data.
 func Compute(activeUsers int, info LicenseInfo, now time.Time) Entitlements {
-	limit := FreeSelfHostedActiveUserLimit
 	features := FreeFeatures()
 	planID := "free"
 	planName := "Free"
@@ -484,22 +481,16 @@ func Compute(activeUsers int, info LicenseInfo, now time.Time) Entitlements {
 		planName = "Team"
 		priceLabel = "$30 / month"
 		features = TeamFeatures()
-		if info.Plan == "team" || info.Seats == 0 {
-			limit = 0
-		} else {
-			// Legacy seat keys keep their active-user cap and unlock Team features.
-			limit = info.Seats
-		}
 	}
 	ent := Entitlements{
 		ActiveUsers:      activeUsers,
-		Limit:            limit,
-		FreeLimit:        FreeSelfHostedActiveUserLimit,
+		Limit:            0,
+		FreeLimit:        0,
 		ActiveWindowDays: ActiveWindowDays,
 		Licensed:         licensed && info.Customer != "",
 		Customer:         info.Customer,
 		Expires:          info.Expires,
-		OverLimit:        limit > 0 && activeUsers > limit,
+		OverLimit:        false,
 		Plan:             planID,
 		PlanName:         planName,
 		PlanStatus:       "active",
@@ -508,21 +499,7 @@ func Compute(activeUsers int, info LicenseInfo, now time.Time) Entitlements {
 	}
 	if !info.Valid && info.Reason != "" {
 		ent.LicenseProblem = info.Reason
-	}
-	if ent.OverLimit {
-		lead := ""
-		if ent.LicenseProblem != "" {
-			lead = ent.LicenseProblem + " "
-		}
-		ent.Notice = lead + fmt.Sprintf(
-			"This server has %d active users and its limit is %d. Boards and cards stay readable and exportable. Remove users in Admin, or add a Team license key for unlimited active users.",
-			activeUsers, limit,
-		)
-	} else if ent.LicenseProblem != "" {
-		ent.Notice = fmt.Sprintf(
-			"%s The free limit of %d active users applies. Boards and cards stay readable and exportable.",
-			ent.LicenseProblem, FreeSelfHostedActiveUserLimit,
-		)
+		ent.Notice = fmt.Sprintf("%s Boards and cards stay readable and exportable; active users stay unlimited.", info.Reason)
 	}
 	return ent
 }

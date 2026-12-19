@@ -40,17 +40,17 @@ const FALLBACK_PLANS: TeamPlan[] = [
     priceLabel: '$0',
     interval: '',
     activeUserLimit: 3,
-    selfHostedActiveUserLimit: 10,
+    selfHostedActiveUserLimit: 0,
     features: FREE_FEATURES,
     featureLabels: [
       'Full local app, unlimited',
       'Hosted: up to 3 active users',
-      'Self-hosted: up to 10 active users',
+      'Self-hosted: unlimited active users',
       'All views, basic automation, custom fields, Trello import',
       'Read-only guests are free and use no seat',
     ],
     available: true,
-    tagline: 'Free forever. Full local app, hosted up to 3 active users, self-hosted up to 10.',
+    tagline: 'Free forever. Full local app, self-hosted with no user limit, hosted up to 3 active users.',
   },
   {
     id: 'pro',
@@ -59,7 +59,7 @@ const FALLBACK_PLANS: TeamPlan[] = [
     priceLabel: '$39 / year',
     interval: 'year',
     activeUserLimit: 3,
-    selfHostedActiveUserLimit: 10,
+    selfHostedActiveUserLimit: 0,
     features: [...FREE_FEATURES, ...PRO_FEATURES],
     featureLabels: [
       'For one person',
@@ -67,7 +67,7 @@ const FALLBACK_PLANS: TeamPlan[] = [
       'Workload, portfolios, saved filters',
       'Advanced export and custom themes',
       'Works in the local app and any hosted workspace you join',
-      'Does not raise a workspace user cap',
+      'Does not raise a hosted workspace user cap',
     ],
     available: true,
     tagline: 'For one person. Pro features in the local app and any hosted workspace you join.',
@@ -98,7 +98,7 @@ function featuresFor(plan: TeamPlan): string[] {
     return [
       'Full local app, unlimited',
       `Hosted: up to ${plan.activeUserLimit || 3} active users`,
-      `Self-hosted: up to ${plan.selfHostedActiveUserLimit || 10} active users`,
+      'Self-hosted: unlimited active users',
       'All views, basic automation, custom fields, Trello import',
       'Read-only guests are free and use no seat',
     ];
@@ -175,9 +175,9 @@ export function PricingPage() {
             Start free. Upgrade when your team grows.
           </h1>
           <p className="mx-auto mt-4 max-w-[640px] text-[15.5px] leading-relaxed text-ink-soft">
-            Free forever for the full local app, hosted up to 3 active users, and self-hosted up to
-            10. Pro is $39 per year for one person. Team is $30 per month flat for the whole
-            workspace.
+            Free forever for the full local app and self-hosted with no user limit, and hosted up
+            to 3 active users. Pro is $39 per year for one person. Team is $30 per month flat for
+            the whole workspace.
           </p>
           <div className="mt-5 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[#F0D79A] bg-[#FBF0D2] px-4 py-2 text-[12.5px] font-bold text-[#71500A]">
             <span className="h-1.5 w-1.5 rounded-full bg-[#B07D2B]" aria-hidden="true" />
@@ -216,9 +216,9 @@ export function PricingPage() {
                 </p>
                 <p className="mt-1 text-[12px] font-semibold text-muted">
                   {plan.id === 'free'
-                    ? 'Free forever · hosted up to 3 active users · self-hosted up to 10'
+                    ? 'Free forever · hosted up to 3 active users · self-hosted unlimited'
                     : plan.id === 'pro'
-                      ? 'Billed once a year · for one person · does not raise a workspace cap'
+                      ? 'Billed once a year · for one person · does not raise a hosted workspace cap'
                       : 'Flat $30 per month · unlimited active users · hosted or self-hosted'}
                 </p>
                 <p className="mt-3 min-h-[42px] text-[13px] leading-relaxed text-ink-soft">

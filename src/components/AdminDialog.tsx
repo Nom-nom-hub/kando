@@ -325,7 +325,7 @@ export function AdminDialog({
       await teamApi.adminUpdateSettings({ licenseKey: '' });
       setLicenseKey('');
       await session.reloadFromServer();
-      return 'License key removed. The free limit of 10 active users applies again.';
+      return 'License key removed. Team features from the key no longer apply; active users stay unlimited and data stays safe.';
     });
   };
 
@@ -567,7 +567,7 @@ export function AdminDialog({
                         ? `${overview.entitlements.planName || 'Free'} sets the active-user limit for this workspace. Pro is per person and does not raise the workspace cap. `
                         : overview.entitlements.ownerMode
                           ? 'Owner mode is on (KANDO_OWNER_PRO=1). This self-hosted workspace is treated as Team with unlimited active users and all Pro/Team features. '
-                          : `Free self-hosted Kando allows up to ${overview.entitlements.freeLimit} active users. `}
+                          : 'Self-hosted Kando is free with no active-user limit. '}
                       Active means a non-Guest member who signed in within the last{' '}
                       {overview.entitlements.activeWindowDays} days. Guests are free and always
                       read-only.
@@ -1096,14 +1096,14 @@ export function AdminDialog({
                             {overview.license.info.reason ||
                               overview.entitlements.licenseProblem ||
                               'The saved license key is not valid.'}{' '}
-                            The free limit of {overview.entitlements.freeLimit} active users applies;
-                            boards and cards stay readable and exportable.
+                            Boards and cards stay readable and exportable; active users stay
+                            unlimited.
                           </p>
                         ) : (
                           <p>
-                            No license key saved. The free plan allows up to{' '}
-                            {overview.entitlements.freeLimit} active users (non-Guest members signed
-                            in in the last {overview.entitlements.activeWindowDays} days).
+                            No license key saved. Self-hosted Kando is free with no active-user
+                            limit (non-Guest members signed in in the last{' '}
+                            {overview.entitlements.activeWindowDays} days are active users).
                           </p>
                         )}
                       </div>
@@ -1145,10 +1145,10 @@ export function AdminDialog({
                       <code className="mt-1.5 block break-all rounded-xl bg-canvas px-2.5 py-2 font-mono text-[11px] text-ink-soft">
                         go run ./cmd/kando-keygen -customer &quot;Acme Ltd&quot; -expires 2027-12-31
                       </code>
-                      Team keys unlock unlimited active users and every Pro feature for every
-                      member. If a key expires or the server is over its limit, nothing is deleted:
-                      new users are blocked, boards stay readable and exportable, and Admins can
-                      remove users to get back under the limit.
+                      Team keys unlock every Pro/Team feature for every member. Self-hosted Kando
+                      has no active-user limit, with or without a key. If a key expires, Team
+                      features pause; nothing is deleted, boards stay readable and exportable, and
+                      active users stay unlimited.
                     </div>
                     <p className="mt-3 text-[11.5px] text-muted">
                       Server version {overview.server.version}. Data folder, backups and HTTPS setup

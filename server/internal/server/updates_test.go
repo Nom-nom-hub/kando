@@ -166,6 +166,7 @@ func TestAdminUpdateEndpointsRequireAdmin(t *testing.T) {
 		body   any
 	}{
 		{"GET", "/api/admin/updates", nil},
+		{"PUT", "/api/admin/updates/settings", map[string]any{"enabled": false}},
 		{"POST", "/api/admin/updates/check", nil},
 		{"POST", "/api/admin/updates/later", map[string]string{"version": "1.2.0"}},
 		{"POST", "/api/admin/updates/apply", map[string]string{"version": "1.2.0"}},
@@ -189,6 +190,9 @@ func TestAdminUpdateEndpointsRequireAdmin(t *testing.T) {
 	}
 	if !strings.HasSuffix(status.FeedURL, "/updates.json") {
 		t.Fatalf("feed URL not shown for transparency: %q", status.FeedURL)
+	}
+	if !status.ChecksEnabled || status.FeedDisabled {
+		t.Fatalf("update checks should be on by default: %+v", status)
 	}
 	if status.Latest != nil || status.Available || status.Dismissed {
 		t.Fatalf("fresh status should have no available update: %+v", status)
@@ -678,24 +682,152 @@ func TestHostedUpdatesAreDisabled(t *testing.T) {
 	hostedSignup(t, admin, "alice@acme.test", "Alice", "Acme Team")
 
 	status := decode[updateStatusView](t, admin.must("GET", "/api/admin/updates", nil, http.StatusOK))
-	if !status.Hosted || status.Supported || status.Available || status.FeedURL != "" || status.Latest != nil {
+	if !status.Hosted || status.Supported || status.ChecksEnabled || status.Available || status.FeedURL != "" || status.Latest != nil {
 		t.Fatalf("hosted status should have updates disabled: %+v", status)
 	}
 	if status.History == nil || len(status.History) != 0 {
 		t.Fatalf("hosted history = %+v", status.History)
 	}
+	admin.must("PUT", "/api/admin/updates/settings", map[string]any{"enabled": false}, http.StatusForbidden)
 	admin.must("POST", "/api/admin/updates/check", nil, http.StatusForbidden)
 	admin.must("POST", "/api/admin/updates/later", map[string]string{"version": "1.2.0"}, http.StatusForbidden)
 	admin.must("POST", "/api/admin/updates/apply", map[string]string{"version": "1.2.0"}, http.StatusForbidden)
 }
 
-func TestUpdatesDefaultFeedURLFromEnv(t *testing.T) {
-	t.Setenv("KANDO_UPDATE_FEED", "https://updates.example.test/updates.json")
+func TestUpdatesCustomFeedFromEnv(t *testing.T) {
+	body := serverTestFeed(t, "2.5.0", "", "", 0)
+	hits := 0
+	var mu sync.Mutex
+	custom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
+	}))
+	defer custom.Close()
+	customURL := custom.URL + "/fork/updates.json"
+	t.Setenv("KANDO_UPDATE_FEED", customURL)
+	env, _ := newUpdatesEnv(t, func(cfg *Config) {
+		cfg.UpdateFeedURL = ""
+		cfg.UpdateHTTPClient = custom.Client()
+	})
+	admin := env.client()
+	admin.signup("alice@example.com", "Alice Admin")
+	before := decode[updateStatusView](t, admin.must("GET", "/api/admin/updates", nil, http.StatusOK))
+	if before.FeedURL != customURL || !before.ChecksEnabled {
+		t.Fatalf("custom feed URL should be shown and enabled: %+v", before)
+	}
+	checked := decode[updateStatusView](t, admin.must("POST", "/api/admin/updates/check", nil, http.StatusOK))
+	mu.Lock()
+	gotHits := hits
+	mu.Unlock()
+	if gotHits != 1 {
+		t.Fatalf("custom feed hits = %d, want 1", gotHits)
+	}
+	if checked.Latest == nil || checked.Latest.Version != "2.5.0" || !checked.Available {
+		t.Fatalf("custom feed release was not used: %+v", checked)
+	}
+}
+
+func TestUpdatesDefaultFeedUnchanged(t *testing.T) {
+	t.Setenv("KANDO_UPDATE_FEED", "")
 	env, _ := newUpdatesEnv(t, func(cfg *Config) { cfg.UpdateFeedURL = "" })
 	admin := env.client()
 	admin.signup("alice@example.com", "Alice Admin")
 	status := decode[updateStatusView](t, admin.must("GET", "/api/admin/updates", nil, http.StatusOK))
-	if status.FeedURL != "https://updates.example.test/updates.json" {
-		t.Fatalf("feed URL = %q", status.FeedURL)
+	if status.FeedURL != updater.DefaultFeedURL || updater.DefaultFeedURL != "https://nom-nom-hub.github.io/kando-landing/updates.json" {
+		t.Fatalf("default feed URL = %q", status.FeedURL)
+	}
+	if !status.ChecksEnabled || status.FeedDisabled || !status.Supported {
+		t.Fatalf("default self-hosted update state changed: %+v", status)
+	}
+}
+
+func TestUpdatesFeedEnvOffDisablesChecksCompletely(t *testing.T) {
+	t.Setenv("KANDO_UPDATE_FEED", "off")
+	env, stub := newUpdatesEnv(t, func(cfg *Config) { cfg.UpdateFeedURL = "" })
+	admin := env.client()
+	admin.signup("alice@example.com", "Alice Admin")
+	status := decode[updateStatusView](t, admin.must("GET", "/api/admin/updates", nil, http.StatusOK))
+	if status.Supported || status.ChecksEnabled || !status.FeedDisabled || status.FeedURL != "" {
+		t.Fatalf("KANDO_UPDATE_FEED=off status wrong: %+v", status)
+	}
+	if status.Latest != nil || status.Available {
+		t.Fatalf("off feed must show no release: %+v", status)
+	}
+	// Manual check returns a plain message and makes no feed request.
+	checked := decode[updateStatusView](t, admin.must("POST", "/api/admin/updates/check", nil, http.StatusOK))
+	if stub.hitCount() != 0 {
+		t.Fatalf("off feed made %d requests, want 0", stub.hitCount())
+	}
+	if checked.Latest != nil || checked.Available || checked.CheckMessage != errUpdateFeedDisabled.Error() {
+		t.Fatalf("off feed check response wrong: %+v", checked)
+	}
+	// The Admin toggle cannot turn checks back on while the env disables them.
+	admin.must("PUT", "/api/admin/updates/settings", map[string]any{"enabled": true}, http.StatusConflict)
+	admin.must("POST", "/api/admin/updates/apply", map[string]string{"version": "1.2.0"}, http.StatusConflict)
+	if err := env.srv.checkForUpdates(context.Background()); err == nil || stub.hitCount() != 0 {
+		t.Fatalf("background check should be off: err=%v hits=%d", err, stub.hitCount())
+	}
+}
+
+func TestUpdatesToggleOffStopsChecksAndHidesNotice(t *testing.T) {
+	env, stub := newUpdatesEnv(t, func(cfg *Config) { cfg.UpdateCheckInterval = 25 * time.Millisecond })
+	admin := env.client()
+	admin.signup("alice@example.com", "Alice Admin")
+
+	// First check stores a newer release and shows it.
+	first := decode[updateStatusView](t, admin.must("POST", "/api/admin/updates/check", nil, http.StatusOK))
+	if !first.ChecksEnabled || first.Latest == nil || !first.Available {
+		t.Fatalf("default enabled check should find a release: %+v", first)
+	}
+
+	// Start the background loop, then switch the toggle off.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go env.srv.runUpdateLoop(ctx)
+	// Wait for the startup background check to hit the feed.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && stub.hitCount() == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if stub.hitCount() == 0 {
+		t.Fatal("background check did not run while enabled")
+	}
+
+	off := decode[updateStatusView](t, admin.must("PUT", "/api/admin/updates/settings", map[string]any{"enabled": false}, http.StatusOK))
+	if off.ChecksEnabled || off.Latest != nil || off.Available || off.Dismissed || off.LastResult != nil {
+		t.Fatalf("toggle off should hide every update notice: %+v", off)
+	}
+	hitsAfterOff := stub.hitCount()
+	// Manual check makes no request and returns a plain message.
+	manual := decode[updateStatusView](t, admin.must("POST", "/api/admin/updates/check", nil, http.StatusOK))
+	if manual.CheckMessage != errUpdateChecksOff.Error() || manual.Latest != nil || manual.Available {
+		t.Fatalf("manual check while off wrong: %+v", manual)
+	}
+	// Let several background timer ticks pass; none may touch the feed.
+	time.Sleep(180 * time.Millisecond)
+	if stub.hitCount() != hitsAfterOff {
+		t.Fatalf("feed requests while off = %d, want %d", stub.hitCount(), hitsAfterOff)
+	}
+	// Apply is refused while checks are off.
+	admin.must("POST", "/api/admin/updates/apply", map[string]string{"version": "1.2.0"}, http.StatusConflict)
+
+	// A fresh status read stays hidden and the saved setting survives.
+	reloaded := decode[updateStatusView](t, admin.must("GET", "/api/admin/updates", nil, http.StatusOK))
+	if reloaded.ChecksEnabled || reloaded.Latest != nil || reloaded.Available || len(reloaded.History) != 0 {
+		t.Fatalf("saved off setting did not persist: %+v", reloaded)
+	}
+
+	// Turning it back on restores checks and the stored release notice.
+	on := decode[updateStatusView](t, admin.must("PUT", "/api/admin/updates/settings", map[string]any{"enabled": true}, http.StatusOK))
+	if !on.ChecksEnabled || on.Latest == nil || on.Latest.Version != "1.2.0" || !on.Available {
+		t.Fatalf("toggle on should restore checks and notice: %+v", on)
+	}
+	before := stub.hitCount()
+	checked := decode[updateStatusView](t, admin.must("POST", "/api/admin/updates/check", nil, http.StatusOK))
+	if stub.hitCount() <= before || checked.Latest == nil {
+		t.Fatalf("check should work again when on: hits=%d status=%+v", stub.hitCount(), checked)
 	}
 }

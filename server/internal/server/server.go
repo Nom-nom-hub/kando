@@ -130,6 +130,7 @@ type Server struct {
 	tailscaleProbe func(context.Context) access.TailscaleInfo
 
 	updateFeedURL         string
+	updateFeedDisabled    bool
 	updateFeedHTTP        *http.Client
 	updateDownloadHTTP    *http.Client
 	updateInterval        time.Duration
@@ -266,7 +267,13 @@ func New(cfg Config) (*Server, error) {
 	if updateFeedURL == "" {
 		updateFeedURL = strings.TrimSpace(os.Getenv("KANDO_UPDATE_FEED"))
 	}
-	if updateFeedURL == "" {
+	updateFeedDisabled := false
+	switch strings.ToLower(updateFeedURL) {
+	case "off", "disabled", "none", "false", "0", "no":
+		updateFeedDisabled = true
+		updateFeedURL = ""
+	}
+	if updateFeedURL == "" && !updateFeedDisabled {
 		updateFeedURL = updater.DefaultFeedURL
 	}
 	updateFeedHTTP := cfg.UpdateHTTPClient
@@ -312,6 +319,7 @@ func New(cfg Config) (*Server, error) {
 		lanIPs:             cfg.LANIPs,
 		tailscaleProbe:     cfg.TailscaleProbe,
 		updateFeedURL:      updateFeedURL,
+		updateFeedDisabled: updateFeedDisabled,
 		updateFeedHTTP:     updateFeedHTTP,
 		updateDownloadHTTP: updateDownloadHTTP,
 		updateInterval:     updateInterval,
@@ -461,6 +469,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/restore", s.handleAdminRestore)
 	mux.HandleFunc("POST /api/admin/backups/run", s.handleAdminRunBackup)
 	mux.HandleFunc("GET /api/admin/updates", s.handleAdminUpdates)
+	mux.HandleFunc("PUT /api/admin/updates/settings", s.handleAdminUpdatesSettings)
 	mux.HandleFunc("POST /api/admin/updates/check", s.handleAdminUpdatesCheck)
 	mux.HandleFunc("POST /api/admin/updates/later", s.handleAdminUpdatesLater)
 	mux.HandleFunc("POST /api/admin/updates/apply", s.handleAdminUpdatesApply)

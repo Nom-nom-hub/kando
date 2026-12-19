@@ -876,67 +876,73 @@ func TestMentionRules(t *testing.T) {
 
 // ---------- seats & licensing ----------
 
-func TestSeatCountingAndFreeLimit(t *testing.T) {
+func TestSelfHostedHasNoActiveUserLimit(t *testing.T) {
 	env := newTestEnv(t, nil)
 	adminClient := env.client()
 	adminClient.signup("admin@example.com", "Admin One")
 
-	// Admin + 9 members = 10 active seats (the free limit).
+	// Admin + 9 members = 10 active users. Self-hosted has no cap, so more
+	// members can be created, invited, sign up and sign in without a limit.
 	for i := 0; i < 9; i++ {
 		email := "member" + string(rune('a'+i)) + "@example.com"
-		u, _ := env.addMember(adminClient, email, "Member "+string(rune('A'+i)), "Member")
-		c := env.client()
-		c.login(email, "password123")
-		_ = u
+		env.addMember(adminClient, email, "Member "+string(rune('A'+i)), "Member")
+		env.client().login(email, "password123")
 	}
 	s := adminClient.sync()
-	if s.Entitlements.ActiveUsers != 10 || s.Entitlements.Limit != licensing.FreeSelfHostedActiveUserLimit || s.Entitlements.OverLimit || s.Entitlements.Licensed {
-		t.Fatalf("entitlements at 10 active: %+v", s.Entitlements)
-	}
-	if !strings.Contains(s.Entitlements.Notice, "") && s.Entitlements.Notice != "" {
-		t.Errorf("unexpected notice below limit: %q", s.Entitlements.Notice)
+	if s.Entitlements.ActiveUsers != 10 || s.Entitlements.Limit != 0 || s.Entitlements.FreeLimit != 0 || s.Entitlements.OverLimit || s.Entitlements.Licensed || s.Entitlements.Notice != "" {
+		t.Fatalf("self-hosted should be unlimited at 10 active users: %+v", s.Entitlements)
 	}
 
-	// 11th seat: creating a Member, inviting a Member, or signing up is blocked
-	// with a plain message.
-	status, body := adminClient.do("POST", "/api/admin/members", map[string]string{
-		"email": "eleventh@example.com", "displayName": "Eleven", "password": "password123", "role": "Member",
-	})
-	if status != http.StatusForbidden || !strings.Contains(string(body), "limit of 10") {
-		t.Fatalf("11th member: status %d body %s", status, body)
+	// The 11th, 12th and 13th active users all work: create, invite, signup, login.
+	for i := 10; i < 13; i++ {
+		email := "member" + string(rune('a'+i)) + "@example.com"
+		env.addMember(adminClient, email, "Member "+string(rune('A'+i)), "Member")
+		env.client().login(email, "password123")
 	}
-	adminClient.must("POST", "/api/admin/invites", map[string]string{"role": "Member"}, http.StatusForbidden)
-	status, body = env.client().do("POST", "/api/auth/signup", map[string]string{
-		"email": "eleventh@example.com", "displayName": "Eleven", "password": "password123",
-	})
-	if status != http.StatusForbidden || !strings.Contains(string(body), "limit of 10") {
-		t.Fatalf("11th signup: status %d body %s", status, body)
-	}
-
-	// Guests are free: admin can create a Guest, and a Guest invite works at the limit.
-	guest, _ := env.addMember(adminClient, "guest@example.com", "Guest User", "Guest")
-	_ = guest
 	inv := decode[struct {
+		Invite adminInviteView `json:"invite"`
+	}](t, adminClient.must("POST", "/api/admin/invites", map[string]string{"role": "Member"}, http.StatusCreated))
+	newcomer := env.client()
+	res := decode[authResponse](t, newcomer.must("POST", "/api/invites/"+inv.Invite.Token+"/accept", map[string]string{
+		"email": "invited@example.com", "displayName": "Invited User", "password": "password123",
+	}, http.StatusCreated))
+	if res.Role != "Member" {
+		t.Fatalf("invite above 10 active users: %+v", res)
+	}
+	env.client().signup("signup14@example.com", "Signup Fourteen")
+	env.client().login("signup14@example.com", "password123")
+	ent := adminClient.sync().Entitlements
+	if ent.ActiveUsers != 15 || ent.Limit != 0 || ent.FreeLimit != 0 || ent.OverLimit || ent.Notice != "" || !ent.CanAddSeat() {
+		t.Fatalf("self-hosted should stay unlimited above 10 active users: %+v", ent)
+	}
+
+	// Guests are free read-only users and never count as active users.
+	env.addMember(adminClient, "guest@example.com", "Guest User", "Guest")
+	guestInv := decode[struct {
 		Invite adminInviteView `json:"invite"`
 	}](t, adminClient.must("POST", "/api/admin/invites", map[string]string{"role": "Guest"}, http.StatusCreated))
 	guest2 := env.client()
-	res := decode[authResponse](t, guest2.must("POST", "/api/invites/"+inv.Invite.Token+"/accept", map[string]string{
+	guestRes := decode[authResponse](t, guest2.must("POST", "/api/invites/"+guestInv.Invite.Token+"/accept", map[string]string{
 		"email": "guest2@example.com", "displayName": "Guest Two", "password": "password123",
 	}, http.StatusCreated))
-	if res.Role != "Guest" {
-		t.Fatalf("guest invite: %+v", res)
+	if guestRes.Role != "Guest" {
+		t.Fatalf("guest invite: %+v", guestRes)
 	}
-	if ent := adminClient.sync().Entitlements; ent.ActiveUsers != 10 {
-		t.Errorf("guests must not use a seat: %+v", ent)
+	if got := adminClient.sync().Entitlements.ActiveUsers; got != 15 {
+		t.Errorf("guests must not count as active users: %d", got)
 	}
 
-	// A new Member account created earlier but not yet signed in. Create it after
-	// freeing one seat so the login check can be tested at the limit.
-	adminClient.must("POST", "/api/admin/members", map[string]string{
-		"email": "over@example.com", "displayName": "Over", "password": "password123", "role": "Member",
-	}, http.StatusForbidden)
+	// 31 days later nobody counts as active: the active count resets, and the
+	// limit stays unlimited.
+	env.clock.Advance(31 * 24 * time.Hour)
+	adminClient.login("admin@example.com", "password123")
+	if ent := adminClient.sync().Entitlements; ent.ActiveUsers != 1 || ent.Limit != 0 || ent.OverLimit {
+		t.Fatalf("active after 31 days: %+v", ent)
+	}
+	env.client().login("membera@example.com", "password123")
+
+	// Admin removes a user: the account is gone and can no longer sign in.
 	ov := decode[adminOverview](t, adminClient.must("GET", "/api/admin/overview", nil, http.StatusOK))
-	// Find one active member and deactivate them: the seat count drops to 9.
 	var target adminMemberView
 	for _, m := range ov.Members {
 		if m.Email == "membera@example.com" {
@@ -946,40 +952,8 @@ func TestSeatCountingAndFreeLimit(t *testing.T) {
 	if target.ID == "" {
 		t.Fatal("membera not found in overview")
 	}
-	adminClient.must("PATCH", "/api/admin/members/"+target.ID, map[string]any{"disabled": true}, http.StatusOK)
-	if ent := adminClient.sync().Entitlements; ent.ActiveUsers != 9 {
-		t.Fatalf("active after deactivate: %+v", ent)
-	}
-	// Now an account can be created, but it is not active until it signs in.
-	newMember, _ := env.addMember(adminClient, "late@example.com", "Late Member", "Member")
-	_ = newMember
-	// Fill the last free seat with a new signup (10 active).
-	env.client().signup("tenth@example.com", "Tenth Member")
-	if ent := adminClient.sync().Entitlements; ent.ActiveUsers != 10 {
-		t.Fatalf("active before late login: %+v", ent)
-	}
-	// The inactive late member cannot sign in at the limit.
-	status, body = env.client().do("POST", "/api/auth/login", map[string]string{"email": "late@example.com", "password": "password123"})
-	if status != http.StatusForbidden || !strings.Contains(string(body), "over its user limit") || !strings.Contains(string(body), "readable") {
-		t.Fatalf("late login at limit: status %d body %s", status, body)
-	}
-	// The Admin can always sign in, and data stays readable.
-	adminClient.must("GET", "/api/sync", nil, http.StatusOK)
-	adminClient.must("POST", "/api/auth/login", map[string]string{"email": "admin@example.com", "password": "password123"}, http.StatusOK)
-	// An account that is already active can sign in again.
-	env.client().login("tenth@example.com", "password123")
-
-	// 31 days later nobody counts as active: the limit frees up by itself.
-	env.clock.Advance(31 * 24 * time.Hour)
-	adminClient.login("admin@example.com", "password123") // old session expired with the clock jump
-	if ent := adminClient.sync().Entitlements; ent.ActiveUsers != 1 {
-		t.Fatalf("active after 31 days (only the Admin who just signed in): %+v", ent)
-	}
-	env.client().login("late@example.com", "password123")
-
-	// Admin removes a user: the account is gone and can no longer sign in.
 	adminClient.must("DELETE", "/api/admin/members/"+target.ID, nil, http.StatusOK)
-	status, _ = env.client().do("POST", "/api/auth/login", map[string]string{"email": "membera@example.com", "password": "password123"})
+	status, _ := env.client().do("POST", "/api/auth/login", map[string]string{"email": "membera@example.com", "password": "password123"})
 	if status != http.StatusUnauthorized {
 		t.Errorf("removed user login: status %d, want 401", status)
 	}
@@ -990,7 +964,7 @@ func TestSeatCountingAndFreeLimit(t *testing.T) {
 	adminClient.must("PATCH", "/api/admin/members/"+me.User.ID, map[string]any{"disabled": true}, http.StatusBadRequest)
 }
 
-func TestLicenseKeysUnlockSeatsAndExpiryNeverLocksData(t *testing.T) {
+func TestLicenseKeysUnlockFeaturesAndExpiryNeverLocksData(t *testing.T) {
 	env := newTestEnv(t, nil)
 	adminClient := env.client()
 	adminClient.signup("admin@example.com", "Admin One")
@@ -1012,93 +986,69 @@ func TestLicenseKeysUnlockSeatsAndExpiryNeverLocksData(t *testing.T) {
 	parts := strings.Split(goodKey, ".")
 	tampered := parts[0] + "." + parts[1] + "x." + parts[2]
 	adminClient.must("PUT", "/api/admin/settings", map[string]any{"licenseKey": tampered}, http.StatusBadRequest)
-	if ent := adminClient.sync().Entitlements; ent.Licensed || ent.Limit != 10 {
+	if ent := adminClient.sync().Entitlements; ent.Licensed || ent.Limit != 0 || ent.FreeLimit != 0 || ent.OverLimit || !ent.CanAddSeat() {
 		t.Errorf("invalid key changed entitlements: %+v", ent)
 	}
 
-	// Fill to the free limit of 10 active users.
-	for i := 0; i < 9; i++ {
+	// Self-hosted is free with no active-user cap before any license key.
+	for i := 0; i < 12; i++ {
 		email := "m" + string(rune('a'+i)) + "@example.com"
 		env.addMember(adminClient, email, "M "+string(rune('A'+i)), "Member")
 		env.client().login(email, "password123")
 	}
-	if ent := adminClient.sync().Entitlements; ent.ActiveUsers != 10 || ent.Limit != 10 {
-		t.Fatalf("before license: %+v", ent)
+	if ent := adminClient.sync().Entitlements; ent.ActiveUsers != 13 || ent.Limit != 0 || ent.FreeLimit != 0 || ent.OverLimit {
+		t.Fatalf("before license should be unlimited: %+v", ent)
 	}
 
-	// Enter a valid offline key: seat limit becomes 20.
+	// Enter a valid offline key: Team features unlock, the user limit stays off.
 	upd := decode[struct {
 		Entitlements licensing.Entitlements `json:"entitlements"`
 		License      map[string]any         `json:"license"`
 	}](t, adminClient.must("PUT", "/api/admin/settings", map[string]any{"licenseKey": goodKey}, http.StatusOK))
-	if !upd.Entitlements.Licensed || upd.Entitlements.Limit != 20 || upd.Entitlements.Customer != "Acme Ltd" || upd.Entitlements.OverLimit {
+	if !upd.Entitlements.Licensed || upd.Entitlements.Limit != 0 || upd.Entitlements.FreeLimit != 0 || upd.Entitlements.Customer != "Acme Ltd" || upd.Entitlements.OverLimit {
 		t.Fatalf("after license: %+v", upd.Entitlements)
 	}
-	if upd.Entitlements.Expires != "2027-06-30" || upd.Entitlements.ActiveUsers != 10 {
+	if upd.Entitlements.Expires != "2027-06-30" || upd.Entitlements.ActiveUsers != 13 || !upd.Entitlements.HasFeature("advanced-automation") {
 		t.Errorf("license details: %+v", upd.Entitlements)
 	}
-	// More members can now be created and sign in.
+	// More members can still be created and sign in above the old 20-seat count.
 	for i := 0; i < 10; i++ {
 		email := "seat" + string(rune('a'+i)) + "@example.com"
 		env.addMember(adminClient, email, "Seat "+string(rune('A'+i)), "Member")
 		env.client().login(email, "password123")
 	}
-	if ent := adminClient.sync().Entitlements; ent.ActiveUsers != 20 {
-		t.Fatalf("after filling license: %+v", ent)
-	}
-	status, body := adminClient.do("POST", "/api/admin/members", map[string]string{
-		"email": "over@example.com", "displayName": "Over", "password": "password123", "role": "Member",
-	})
-	if status != http.StatusForbidden || !strings.Contains(string(body), "limit of 20") {
-		t.Fatalf("21st member with 20-seat license: status %d body %s", status, body)
-	}
-	// Create one more inactive account while one seat is free, so we can test
-	// that it cannot sign in after expiry.
-	ov := decode[adminOverview](t, adminClient.must("GET", "/api/admin/overview", nil, http.StatusOK))
-	var seatA adminMemberView
-	for _, m := range ov.Members {
-		if m.Email == "seata@example.com" {
-			seatA = m
-		}
-	}
-	adminClient.must("PATCH", "/api/admin/members/"+seatA.ID, map[string]any{"disabled": true}, http.StatusOK)
-	env.addMember(adminClient, "waiting@example.com", "Waiting Member", "Member")
-	adminClient.must("PATCH", "/api/admin/members/"+seatA.ID, map[string]any{"disabled": false}, http.StatusOK)
-	// Re-enabling was allowed? It filled the 20th seat again only if waiting is
-	// inactive; check the active count stays at 20.
-	if ent := adminClient.sync().Entitlements; ent.ActiveUsers != 20 {
-		t.Fatalf("active with waiting member: %+v", ent)
+	if ent := adminClient.sync().Entitlements; ent.ActiveUsers != 23 || ent.Limit != 0 || ent.OverLimit || !ent.CanAddSeat() {
+		t.Fatalf("after license should stay unlimited: %+v", ent)
 	}
 
-	// Jump to 2 days after the license expiry. Sessions from before are expired
-	// and the old logins (2026-12-17) are outside the 30-day active window, so
-	// the active count starts again from zero under the free limit.
+	// Jump to 2 days after the license expiry. Old logins are outside the
+	// 30-day active window, so a fresh set of active users fits with no cap.
 	env.clock.mu.Lock()
 	env.clock.t = time.Date(2027, 7, 2, 9, 0, 0, 0, time.UTC)
 	env.clock.mu.Unlock()
 	adminClient.login("admin@example.com", "password123")
-	for i := 0; i < 9; i++ {
+	for i := 0; i < 12; i++ {
 		email := "m" + string(rune('a'+i)) + "@example.com"
 		env.client().login(email, "password123")
 	}
 	ent := adminClient.sync().Entitlements
-	if ent.Licensed || ent.Limit != 10 {
-		t.Fatalf("expired license should fall back to free limit: %+v", ent)
+	if ent.Licensed || ent.Limit != 0 || ent.FreeLimit != 0 {
+		t.Fatalf("expired license should fall back to free features with no user limit: %+v", ent)
 	}
-	if ent.OverLimit || ent.ActiveUsers != 10 {
-		t.Fatalf("expected 10 active users on the free limit: %+v", ent)
+	if ent.OverLimit || ent.ActiveUsers != 13 || !ent.CanAddSeat() {
+		t.Fatalf("expired license must keep active users unlimited: %+v", ent)
 	}
 	if ent.LicenseProblem == "" || !strings.Contains(ent.LicenseProblem, "expired") {
 		t.Errorf("expired license problem: %q", ent.LicenseProblem)
 	}
-	if ent.Notice == "" || !strings.Contains(ent.Notice, "readable") {
-		t.Errorf("expired license notice should explain limits in plain words: %q", ent.Notice)
+	if ent.Notice == "" || !strings.Contains(ent.Notice, "readable") || !strings.Contains(ent.Notice, "unlimited") {
+		t.Errorf("expired license notice should explain the state in plain words: %q", ent.Notice)
 	}
-	// An inactive user cannot sign in at the limit, with a plain-word reason.
-	status, body = env.client().do("POST", "/api/auth/login", map[string]string{"email": "seata@example.com", "password": "password123"})
-	if status != http.StatusForbidden || !strings.Contains(string(body), "readable") {
-		t.Errorf("inactive login with expired license: status %d body %s", status, body)
+	if ent.HasFeature("advanced-automation") {
+		t.Errorf("expired key should not keep paid features: %+v", ent.Features)
 	}
+	// An account that was inactive can still sign in after expiry.
+	env.client().login("seata@example.com", "password123")
 	// Data stays readable and exportable, and the admin area still works.
 	adminClient.must("GET", "/api/boards/board-1", nil, http.StatusOK)
 	backup := adminClient.must("GET", "/api/admin/backup", nil, http.StatusOK)
@@ -1137,10 +1087,10 @@ func TestSelfHostedTeamKeyUnlimitedUsers(t *testing.T) {
 	}
 }
 
-// TestOverLimitKeepsDataReadable sets up 11 active users with a temporary
-// license, lets the license expire inside the active window, and checks the
-// server is over the free limit but still fully readable and repairable.
-func TestOverLimitKeepsDataReadable(t *testing.T) {
+// TestSelfHostedNeverOverLimitAcrossLicenseChanges keeps 12 active users
+// through a temporary license and its expiry. There is no self-hosted limit,
+// so new users still join and nothing is locked or deleted.
+func TestSelfHostedNeverOverLimitAcrossLicenseChanges(t *testing.T) {
 	env := newTestEnv(t, nil)
 	adminClient := env.client()
 	adminClient.signup("admin@example.com", "Admin One")
@@ -1157,71 +1107,40 @@ func TestOverLimitKeepsDataReadable(t *testing.T) {
 		env.addMember(adminClient, email, "User "+string(rune('A'+i)), "Member")
 		env.client().login(email, "password123")
 	}
-	// An account that exists but has never signed in does not use a seat yet.
 	env.addMember(adminClient, "late@example.com", "Late Member", "Member")
-	if ent := adminClient.sync().Entitlements; ent.ActiveUsers != 12 || ent.Limit != 20 || ent.OverLimit {
-		t.Fatalf("licensed state: %+v", ent)
+	if ent := adminClient.sync().Entitlements; ent.ActiveUsers != 12 || ent.Limit != 0 || ent.FreeLimit != 0 || ent.OverLimit {
+		t.Fatalf("licensed state should be unlimited: %+v", ent)
 	}
 
-	// 20 days later: license expired on 2027-01-05, users signed in on 2026-12-17
-	// are still inside the 30-day active window -> 12 active vs free limit 10.
+	// 20 days later the license has expired inside the active window.
 	env.clock.Advance(20 * 24 * time.Hour) // 2027-01-06
 	ent := adminClient.sync().Entitlements
-	if !ent.OverLimit || ent.Limit != 10 || ent.ActiveUsers != 12 || ent.Licensed {
-		t.Fatalf("over-limit state: %+v", ent)
+	if ent.OverLimit || ent.Limit != 0 || ent.FreeLimit != 0 || ent.ActiveUsers != 12 || ent.Licensed || !ent.CanAddSeat() {
+		t.Fatalf("expired license must not create a limit: %+v", ent)
 	}
-	if !strings.Contains(ent.Notice, "12") || !strings.Contains(ent.Notice, "10") || !strings.Contains(ent.Notice, "readable") {
-		t.Errorf("plain-word over-limit notice: %q", ent.Notice)
+	if !strings.Contains(ent.Notice, "expired") || !strings.Contains(ent.Notice, "readable") || !strings.Contains(ent.Notice, "unlimited") {
+		t.Errorf("plain-word expiry notice: %q", ent.Notice)
 	}
-	// Existing active users and the Admin can still sign in; Guests are free.
+	// Existing active users, inactive members and the Admin can all sign in.
 	env.client().login("ua@example.com", "password123")
+	env.client().login("late@example.com", "password123")
 	adminClient.login("admin@example.com", "password123")
 	env.addMember(adminClient, "newbie@example.com", "New Member", "Guest")
-	// The inactive non-guest account created before expiry cannot sign in.
-	status, body := env.client().do("POST", "/api/auth/login", map[string]string{"email": "late@example.com", "password": "password123"})
-	if status != http.StatusForbidden || !strings.Contains(string(body), "over its user limit") {
-		t.Fatalf("inactive member login while over limit: status %d body %s", status, body)
+	// Creating members, invites and signups still works above 10 active users.
+	env.addMember(adminClient, "late2@example.com", "Late Two", "Member")
+	adminClient.must("POST", "/api/admin/invites", map[string]string{"role": "Member"}, http.StatusCreated)
+	if res := env.client().signup("extra@example.com", "Extra Member"); res.Role != "Member" {
+		t.Fatalf("signup with expired license: %+v", res)
 	}
-	// Creating more seat users is blocked with the same plain message.
-	adminClient.must("POST", "/api/admin/members", map[string]string{
-		"email": "late2@example.com", "displayName": "Late Two", "password": "password123", "role": "Member",
-	}, http.StatusForbidden)
-	// Boards stay readable and exportable for active members.
+	if after := adminClient.sync().Entitlements; after.Limit != 0 || after.OverLimit || after.ActiveUsers < 14 {
+		t.Fatalf("self-hosted should stay unlimited after expiry: %+v", after)
+	}
+	// Boards stay readable and exportable.
 	ua := env.client()
 	ua.login("ua@example.com", "password123")
 	ua.must("GET", "/api/boards/board-1", nil, http.StatusOK)
 	ua.must("GET", "/api/sync", nil, http.StatusOK)
 	adminClient.must("GET", "/api/admin/backup", nil, http.StatusOK)
-	// New signups and invites for seat users are blocked with the same plain message.
-	status, body = env.client().do("POST", "/api/auth/signup", map[string]string{"email": "extra@example.com", "displayName": "Extra", "password": "password123"})
-	if status != http.StatusForbidden || !strings.Contains(string(body), "limit of 10") {
-		t.Fatalf("signup while over limit: status %d body %s", status, body)
-	}
-	adminClient.must("POST", "/api/admin/invites", map[string]string{"role": "Member"}, http.StatusForbidden)
-	// Admin can remove an active user to get back under the limit.
-	ov := decode[adminOverview](t, adminClient.must("GET", "/api/admin/overview", nil, http.StatusOK))
-	var victim adminMemberView
-	for _, m := range ov.Members {
-		if m.Email == "ub@example.com" {
-			victim = m
-		}
-	}
-	adminClient.must("DELETE", "/api/admin/members/"+victim.ID, nil, http.StatusOK)
-	ent = adminClient.sync().Entitlements
-	if ent.ActiveUsers != 11 || !ent.OverLimit {
-		t.Fatalf("after one removal: %+v", ent)
-	}
-	ov = decode[adminOverview](t, adminClient.must("GET", "/api/admin/overview", nil, http.StatusOK))
-	for _, m := range ov.Members {
-		if m.Email == "uc@example.com" {
-			victim = m
-		}
-	}
-	adminClient.must("DELETE", "/api/admin/members/"+victim.ID, nil, http.StatusOK)
-	ent = adminClient.sync().Entitlements
-	if ent.ActiveUsers != 10 || ent.OverLimit {
-		t.Fatalf("after two removals: %+v", ent)
-	}
 }
 
 // ---------- backups ----------

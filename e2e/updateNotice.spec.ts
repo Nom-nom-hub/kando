@@ -58,6 +58,52 @@ async function signIn(page: Page, email: string, password: string) {
   await expect(page.getByTestId('team-bar')).toBeVisible();
 }
 
+test('updates: Admin can switch Check for updates off and on; off shows no banner or notice', async ({
+  browser,
+}) => {
+  const adminContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const adminPage = await adminContext.newPage();
+  const errors = collectErrors(adminPage);
+  await signIn(adminPage, 'ada@example.com', 'password-ada-1');
+  const banner = adminPage.getByTestId('update-banner');
+  await expect(banner).toBeVisible({ timeout: 15_000 });
+
+  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  let adminDialog = adminPage.getByRole('dialog');
+  await adminDialog.getByTestId('entitlements-card').waitFor();
+  await adminDialog.getByRole('tab', { name: 'Updates', exact: true }).click();
+  let panel = adminDialog.getByTestId('updates-panel');
+  const toggle = panel.getByTestId('updates-checks-toggle');
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(panel).toContainText('Update checks are turned off');
+  await expect(panel.getByRole('button', { name: 'Check for updates' })).toBeDisabled();
+
+  // The banner is gone right away and stays gone after a reload.
+  await adminDialog.getByRole('button', { name: 'Close admin' }).click();
+  await expect(adminPage.getByTestId('update-banner')).toHaveCount(0);
+  await adminPage.reload();
+  await expect(adminPage.getByTestId('team-bar')).toBeVisible();
+  await adminPage.waitForTimeout(700);
+  await expect(adminPage.getByTestId('update-banner')).toHaveCount(0);
+
+  // Switch it back on: the stored release notice returns.
+  await adminPage.getByRole('button', { name: 'Admin', exact: true }).click();
+  adminDialog = adminPage.getByRole('dialog');
+  await adminDialog.getByTestId('entitlements-card').waitFor();
+  await adminDialog.getByRole('tab', { name: 'Updates', exact: true }).click();
+  panel = adminDialog.getByTestId('updates-panel');
+  await expect(panel.getByTestId('updates-checks-toggle')).toHaveAttribute('aria-checked', 'false');
+  await panel.getByTestId('updates-checks-toggle').click();
+  await expect(panel.getByTestId('updates-checks-toggle')).toHaveAttribute('aria-checked', 'true');
+  await adminDialog.getByRole('button', { name: 'Close admin' }).click();
+  await expect(adminPage.getByTestId('update-banner')).toBeVisible();
+
+  expect(errors).toEqual([]);
+  await adminContext.close();
+});
+
 test('updates: admin sees the banner, reads What\'s new, Later hides it, and a member sees no banner', async ({
   browser,
   request,

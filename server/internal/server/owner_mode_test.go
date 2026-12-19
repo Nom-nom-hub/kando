@@ -31,7 +31,7 @@ func TestOwnerProSwitchOnTreatsSelfHostedWorkspaceAsTeam(t *testing.T) {
 	}
 
 	// The whole single self-hosted workspace is treated as licensed Team, so
-	// more than the free limit of 10 active users can join and sign in.
+	// more than 10 active users can join and sign in with all Team features.
 	for i := 0; i < 11; i++ {
 		email := fmt.Sprintf("owner-member-%02d@example.com", i)
 		env.addMember(admin, email, fmt.Sprintf("Owner Member %02d", i), "Member")
@@ -53,7 +53,7 @@ func TestOwnerProSwitchOnTreatsSelfHostedWorkspaceAsTeam(t *testing.T) {
 	}
 }
 
-func TestOwnerProSwitchOffKeepsFreeSelfHostedLimit(t *testing.T) {
+func TestOwnerProSwitchOffKeepsFreeSelfHostedUnlimited(t *testing.T) {
 	t.Setenv("KANDO_OWNER_PRO", "")
 	env := newTestEnv(t, nil)
 	if env.srv.OwnerPro() {
@@ -63,27 +63,28 @@ func TestOwnerProSwitchOffKeepsFreeSelfHostedLimit(t *testing.T) {
 	admin.signup("admin@example.com", "Admin One")
 
 	ent := admin.sync().Entitlements
-	if ent.OwnerMode || ent.Licensed || ent.Plan != "free" || ent.Limit != licensing.FreeSelfHostedActiveUserLimit {
-		t.Fatalf("default self-hosted entitlements should be Free with 10 seats: %+v", ent)
+	if ent.OwnerMode || ent.Licensed || ent.Plan != "free" || ent.Limit != 0 || ent.FreeLimit != 0 || ent.OverLimit {
+		t.Fatalf("default self-hosted entitlements should be Free with no user limit: %+v", ent)
 	}
 	if ent.HasFeature("custom-themes") || ent.HasFeature("advanced-automation") || ent.HasFeature("unlimited-users") {
 		t.Fatalf("default self-hosted entitlements must not include Pro/Team features: %+v", ent.Features)
 	}
 
-	// Fill the free limit of 10 active users and confirm the 11th is blocked.
-	for i := 0; i < 9; i++ {
+	// Free self-hosted Kando has no active-user limit: more than 10 active
+	// users can join and sign in with owner mode off.
+	for i := 0; i < 11; i++ {
 		email := fmt.Sprintf("free-member-%02d@example.com", i)
 		env.addMember(admin, email, fmt.Sprintf("Free Member %02d", i), "Member")
 		env.client().login(email, "password123")
 	}
-	if atLimit := admin.sync().Entitlements; atLimit.ActiveUsers != 10 || atLimit.Limit != 10 {
-		t.Fatalf("free limit should stay at 10 active users: %+v", atLimit)
+	if after := admin.sync().Entitlements; after.ActiveUsers != 12 || after.Limit != 0 || after.FreeLimit != 0 || after.OverLimit || !after.CanAddSeat() {
+		t.Fatalf("free self-hosted should have no active-user limit: %+v", after)
 	}
 	status, body := admin.do("POST", "/api/admin/members", map[string]string{
-		"email": "eleventh@example.com", "displayName": "Eleven", "password": "password123", "role": "Member",
+		"email": "twelfth@example.com", "displayName": "Twelve", "password": "password123", "role": "Member",
 	})
-	if status != http.StatusForbidden {
-		t.Fatalf("11th member with switch off: status %d body %s", status, body)
+	if status != http.StatusCreated {
+		t.Fatalf("12th member with switch off: status %d body %s", status, body)
 	}
 }
 

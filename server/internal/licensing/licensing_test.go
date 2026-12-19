@@ -15,14 +15,22 @@ func TestPlanTableMatchesApprovedPricing(t *testing.T) {
 	free, _ := PlanByID("free")
 	pro, _ := PlanByID("pro")
 	team, _ := PlanByID("team")
-	if free.PriceCents != 0 || free.ActiveUserLimit != 3 || free.SelfHostedActiveUserLimit != 10 {
+	if free.PriceCents != 0 || free.ActiveUserLimit != 3 || free.SelfHostedActiveUserLimit != 0 {
 		t.Errorf("free plan: %+v", free)
 	}
-	if pro.PriceCents != 3900 || pro.Interval != "year" || pro.ActiveUserLimit != 3 || pro.SelfHostedActiveUserLimit != 10 {
+	if pro.PriceCents != 3900 || pro.Interval != "year" || pro.ActiveUserLimit != 3 || pro.SelfHostedActiveUserLimit != 0 {
 		t.Errorf("pro plan: %+v", pro)
 	}
 	if team.PriceCents != 3000 || team.Interval != "month" || team.ActiveUserLimit != 0 || team.SelfHostedActiveUserLimit != 0 {
 		t.Errorf("team plan: %+v", team)
+	}
+	for _, plan := range Plans {
+		if plan.SelfHostedActiveUserLimit != 0 {
+			t.Errorf("plan %s must not cap self-hosted users: %+v", plan.ID, plan)
+		}
+	}
+	if !strings.Contains(free.Tagline, "self-hosted with no user limit") || strings.Contains(strings.Join(free.FeatureLabels, " "), "up to 10") {
+		t.Errorf("free copy still mentions the old cap: %+v", free)
 	}
 	if _, ok := PlanByID("business"); ok {
 		t.Errorf("business plan must not exist")
@@ -73,8 +81,8 @@ func TestLegacySeatKeyStillVerifies(t *testing.T) {
 		t.Fatalf("Verify legacy: %+v", info)
 	}
 	ent := Compute(30, info, now)
-	if !ent.Licensed || ent.Limit != 25 || !ent.OverLimit || !hasFeature(ent.Features, "advanced-automation") {
-		t.Errorf("legacy entitlements: %+v", ent)
+	if !ent.Licensed || ent.Limit != 0 || ent.OverLimit || !ent.CanAddSeat() || !hasFeature(ent.Features, "advanced-automation") {
+		t.Errorf("legacy entitlements must not cap self-hosted users: %+v", ent)
 	}
 }
 
@@ -92,18 +100,18 @@ func TestComputeOwnerProUnlocksTeamWithoutBilling(t *testing.T) {
 		}
 	}
 	free := Compute(12, LicenseInfo{}, time.Now())
-	if free.OwnerMode || free.Limit != FreeSelfHostedActiveUserLimit || hasFeature(free.Features, "custom-themes") {
+	if free.OwnerMode || free.Limit != 0 || free.FreeLimit != 0 || free.OverLimit || !free.CanAddSeat() || hasFeature(free.Features, "custom-themes") {
 		t.Fatalf("normal free self-hosted entitlements changed: %+v", free)
 	}
 }
 
-func TestVerifyEmptyKeyMeansFreeLimit(t *testing.T) {
+func TestVerifyEmptyKeyMeansFreeSelfHostedUnlimited(t *testing.T) {
 	info := Verify("", time.Now())
 	if info.Valid || info.Reason != "" {
 		t.Errorf("empty key should be valid=false with no problem message: %+v", info)
 	}
-	ent := Compute(3, info, time.Now())
-	if ent.Licensed || ent.Limit != FreeSelfHostedActiveUserLimit || ent.LicenseProblem != "" || ent.OverLimit || ent.Notice != "" {
+	ent := Compute(300, info, time.Now())
+	if ent.Licensed || ent.Limit != 0 || ent.FreeLimit != 0 || ent.LicenseProblem != "" || ent.OverLimit || ent.Notice != "" || !ent.CanAddSeat() {
 		t.Errorf("free entitlements: %+v", ent)
 	}
 }
@@ -137,7 +145,7 @@ func TestVerifyRejectsBadKeys(t *testing.T) {
 		info := Verify(k, time.Now())
 		if name == "empty" {
 			if info.Valid || info.Reason != "" {
-				t.Errorf("%s: expected free-limit result, got %+v", name, info)
+				t.Errorf("%s: expected free result, got %+v", name, info)
 			}
 			continue
 		}
@@ -199,39 +207,33 @@ func TestSignValidatesClaims(t *testing.T) {
 func TestSelfHostedEntitlements(t *testing.T) {
 	now := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
 
-	ent := Compute(9, LicenseInfo{}, now)
-	if ent.Limit != 10 || ent.ActiveUsers != 9 || ent.OverLimit || !ent.CanAddSeat() || ent.ActiveWindowDays != 30 || ent.FreeLimit != 10 {
-		t.Errorf("under limit: %+v", ent)
+	// Self-hosted Kando has no active-user limit on the free plan.
+	for _, active := range []int{0, 9, 10, 12, 500} {
+		ent := Compute(active, LicenseInfo{}, now)
+		if ent.Limit != 0 || ent.FreeLimit != 0 || ent.ActiveUsers != active || ent.OverLimit || !ent.CanAddSeat() || ent.Notice != "" || ent.ActiveWindowDays != 30 {
+			t.Errorf("self-hosted active=%d should be unlimited: %+v", active, ent)
+		}
 	}
-	ent = Compute(10, LicenseInfo{}, now)
-	if ent.OverLimit || ent.CanAddSeat() {
-		t.Errorf("at limit: %+v", ent)
-	}
-	ent = Compute(12, LicenseInfo{}, now)
-	if !ent.OverLimit || ent.CanAddSeat() || !strings.Contains(ent.Notice, "12") || !strings.Contains(ent.Notice, "10") ||
-		!strings.Contains(ent.Notice, "readable") || !strings.Contains(ent.Notice, "exportable") {
-		t.Errorf("over limit: %+v", ent)
-	}
-	// Team key: unlimited active users and all Pro features.
-	ent = Compute(500, LicenseInfo{Valid: true, Customer: "Acme Ltd", Plan: "team", Expires: "2027-12-31"}, now)
+	// Team key: all Pro features, still no user limit on either plan.
+	ent := Compute(500, LicenseInfo{Valid: true, Customer: "Acme Ltd", Plan: "team", Expires: "2027-12-31"}, now)
 	if !ent.Licensed || ent.Limit != 0 || ent.OverLimit || ent.Customer != "Acme Ltd" || ent.Expires != "2027-12-31" || !ent.CanAddSeat() {
 		t.Errorf("team licensed: %+v", ent)
 	}
 	if !hasFeature(ent.Features, "advanced-automation") || !hasFeature(ent.Features, "unlimited-users") {
 		t.Errorf("team features: %v", ent.Features)
 	}
-	// Legacy seat key keeps its cap.
+	// Legacy seat keys still unlock features but do not cap users.
 	ent = Compute(30, LicenseInfo{Valid: true, Customer: "Acme Ltd", Seats: 25}, now)
-	if !ent.OverLimit || !strings.Contains(ent.Notice, "30") || !strings.Contains(ent.Notice, "25") {
-		t.Errorf("over legacy licensed limit: %+v", ent)
+	if ent.Limit != 0 || ent.OverLimit || !ent.CanAddSeat() || !hasFeature(ent.Features, "advanced-automation") {
+		t.Errorf("legacy seat key must not cap self-hosted users: %+v", ent)
 	}
-	// Expired license falls back to the free limit and explains why.
+	// Expired license falls back to free features, never to a user cap.
 	expired := Compute(12, LicenseInfo{Customer: "Acme Ltd", Plan: "team", Expires: "2026-01-01", Reason: "The license for Acme Ltd expired on 2026-01-01."}, now)
-	if expired.Licensed || expired.Limit != 10 || !expired.OverLimit || !strings.Contains(expired.Notice, "expired") || !strings.Contains(expired.Notice, "readable") {
+	if expired.Licensed || expired.Limit != 0 || expired.OverLimit || !expired.CanAddSeat() || !strings.Contains(expired.Notice, "expired") || !strings.Contains(expired.Notice, "readable") {
 		t.Errorf("expired license: %+v", expired)
 	}
 	badKey := Compute(3, LicenseInfo{Reason: "This license key is not valid."}, now)
-	if badKey.Licensed || badKey.Limit != 10 || badKey.OverLimit || !strings.Contains(badKey.Notice, "not valid") || badKey.LicenseProblem == "" {
+	if badKey.Licensed || badKey.Limit != 0 || badKey.OverLimit || !badKey.CanAddSeat() || !strings.Contains(badKey.Notice, "not valid") || badKey.LicenseProblem == "" {
 		t.Errorf("bad key: %+v", badKey)
 	}
 }

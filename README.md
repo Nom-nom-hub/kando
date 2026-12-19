@@ -304,8 +304,25 @@ Copy-paste setups for Claude Code, Codex, Cursor and Freebuff, plus the twelve t
 - **@mentions:** a notification bell, unread count and a mention inbox.
 - **Admin:** members, one-time invite links, server settings, sign-up switch, **Access** panel with LAN addresses and self-made QR codes, guided Tailscale and own-domain HTTPS setup, backups and updates.
 - **Backups:** automatic daily backups with seven kept, download and restore with a safety copy, attachments included, plus `kando backup` and `kando restore` on the CLI.
-- **Updates:** a notice appears for Admins with **What's new**, **Update now** and **Later**. An update takes a safety backup first, verifies the checksum, swaps the binary and rolls back on any failure.
+- **Updates:** a notice appears for Admins with **What's new**, **Update now** and **Later**. An update takes a safety backup first, verifies the checksum, swaps the binary and rolls back on any failure. In **Admin → Updates**, the **Check for updates** toggle is on by default; switch it off and Kando makes no update checks and shows no update banner or notice for anyone.
 - **No lock-in:** **Bring boards from this browser** copies local boards to the team workspace; JSON and CSV export are always there.
+
+### Updates for self-hosted servers
+
+Self-hosted Kando checks the public update feed shortly after start and every 6 hours. Only an Admin sees update controls, and Kando installs an update only when the Admin clicks **Update now** and confirms.
+
+- **Admin toggle:** **Admin → Updates → Check for updates** is on by default. Switch it off to stop all checks and hide every update notice for everyone; switch it on to resume. The setting is saved in the data folder.
+- **Turn checks off on the server:** set `KANDO_UPDATE_FEED=off`. Kando makes no update checks, shows no update banner or notice, and the Admin toggle stays off. Remove the setting or set a feed URL, then restart Kando.
+- **Use your own feed:** set `KANDO_UPDATE_FEED` to any `http://` or `https://` URL that serves the same JSON format from your fork or release site. The default is `https://nom-nom-hub.github.io/kando-landing/updates.json`.
+
+A custom feed JSON document needs:
+
+- Top level: `schemaVersion` (`1`) and `releases` (a list, newest first).
+- Each release: `version` (semver), `date` (ISO date), `title`, `summary`, `changes` and `downloads`; `migrations` (list of strings) is optional.
+- `changes`: a list of plain sentences, or grouped `{ "heading", "items" }` sections.
+- `downloads`: entries for `windows-amd64`, `linux-amd64`, `darwin-arm64` and `darwin-amd64`, each with `url` (`http` or `https`), `sha256` (64 hex characters) and `size` (bytes).
+
+See [`docs/updates.json`](docs/updates.json) for a full sample and **[SELF-HOSTING.md](SELF-HOSTING.md#updates)** for the update flow and rollback details.
 
 ## For operators
 

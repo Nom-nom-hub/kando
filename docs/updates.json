@@ -140,9 +140,9 @@
           "heading": "Plans and pricing",
           "items": [
             "Kando has three plans: Free, Pro and Team. There is no Business plan.",
-            "Free includes the full local app, hosted workspaces up to 3 active users, and self-hosted servers up to 10 active users.",
+            "Free includes the full local app, hosted workspaces up to 3 active users, and self-hosted servers with no active-user limit.",
             "Pro is $39 per year for one person and adds advanced automation, time tracking, dependencies, workload, portfolios, saved filters, advanced export and custom themes.",
-            "Team is $30 per month flat for the whole workspace and adds unlimited active users and every Pro feature for every member."
+            "Team is $30 per month flat for the whole workspace and adds unlimited active users hosted and every Pro feature for every member."
           ]
         },
         {

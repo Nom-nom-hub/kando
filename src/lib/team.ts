@@ -221,6 +221,8 @@ export interface TeamUpdateHistoryEntry {
 export interface TeamUpdateStatus {
   hosted: boolean;
   supported: boolean;
+  checksEnabled?: boolean;
+  feedDisabled?: boolean;
   currentVersion: string;
   platform?: string;
   feedUrl: string;
@@ -664,6 +666,11 @@ export const teamApi = {
       { method: 'POST', body: backup },
     ),
   adminUpdates: () => request<TeamUpdateStatus>('/api/admin/updates'),
+  adminUpdatesSettings: (enabled: boolean) =>
+    request<TeamUpdateStatus>('/api/admin/updates/settings', {
+      method: 'PUT',
+      body: { enabled },
+    }),
   adminUpdatesCheck: () =>
     request<TeamUpdateStatus>('/api/admin/updates/check', { method: 'POST' }),
   adminUpdatesLater: (version: string) =>

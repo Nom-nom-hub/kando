@@ -30,7 +30,7 @@ func main() {
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, `Usage: kando-keygen -customer "Name" [-expires 2027-12-31]
 
-Prints a signed KANDO1 Team license key for unlimited active users.
+Prints a signed KANDO1 Team license key for all Pro/Team features.
 The server verifies it offline. The signing seed is read from KANDO_LICENSE_SEED.`)
 		flag.PrintDefaults()
 	}

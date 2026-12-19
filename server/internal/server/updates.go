@@ -23,6 +23,7 @@ const (
 	settingUpdateHistory       = "update_history"
 	settingUpdateResultCleared = "update_result_cleared"
 	settingUpdateLaterPrefix   = "update_later:"
+	settingUpdateChecksEnabled = "update_checks_enabled"
 	maxUpdateHistory           = 20
 	updateCheckTimeout         = 20 * time.Second
 	updatePrepareTimeout       = 15 * time.Minute
@@ -45,9 +46,16 @@ type updateReleaseView struct {
 	Migrations []string           `json:"migrations,omitempty"`
 }
 
+var (
+	errUpdateChecksOff    = errors.New("Update checks are turned off.")
+	errUpdateFeedDisabled = errors.New("Update checks are turned off by KANDO_UPDATE_FEED=off.")
+)
+
 type updateStatusView struct {
 	Hosted          bool                   `json:"hosted"`
 	Supported       bool                   `json:"supported"`
+	ChecksEnabled   bool                   `json:"checksEnabled"`
+	FeedDisabled    bool                   `json:"feedDisabled,omitempty"`
 	CurrentVersion  string                 `json:"currentVersion"`
 	Platform        string                 `json:"platform,omitempty"`
 	FeedURL         string                 `json:"feedUrl"`
@@ -136,6 +144,21 @@ func updateResultFingerprint(entry updater.HistoryEntry) string {
 	return entry.Version + "|" + entry.At + "|" + entry.Status + "|" + entry.Message
 }
 
+// updateChecksEnabled reports the Admin toggle from Admin -> Updates. The
+// toggle is on by default when no value has been saved yet.
+func (s *Server) updateChecksEnabled(ctx context.Context) bool {
+	raw, err := s.store.GetSetting(ctx, settingUpdateChecksEnabled)
+	if err != nil {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "0", "false", "off", "no":
+		return false
+	default:
+		return true
+	}
+}
+
 func (s *Server) updateStatus(ctx context.Context, userID string) updateStatusView {
 	view := updateStatusView{
 		Hosted:         s.IsHosted(),
@@ -148,12 +171,18 @@ func (s *Server) updateStatus(ctx context.Context, userID string) updateStatusVi
 	}
 	view.Platform = s.updatePlatform
 	view.FeedURL = s.updateFeedURL
+	view.FeedDisabled = s.updateFeedDisabled
+	if s.updateFeedDisabled {
+		view.Supported = false
+	}
+	checksEnabled := !s.updateFeedDisabled && s.updateChecksEnabled(ctx)
+	view.ChecksEnabled = checksEnabled
 	if raw, err := s.store.GetSetting(ctx, settingUpdateLastChecked); err == nil {
 		view.LastCheckedAt = strings.TrimSpace(raw)
 	}
 	history := s.loadUpdateHistory(ctx)
 	view.History = history
-	if len(history) > 0 {
+	if checksEnabled && len(history) > 0 {
 		last := history[0]
 		cleared, _ := s.store.GetSetting(ctx, settingUpdateResultCleared)
 		cleared = strings.TrimSpace(cleared)
@@ -162,12 +191,14 @@ func (s *Server) updateStatus(ctx context.Context, userID string) updateStatusVi
 			view.LastResult = &last
 		}
 	}
-	if release := s.loadLatestRelease(ctx); release != nil {
-		view.Latest = releaseView(*release)
-		view.Available = updater.IsNewer(s.version, release.Version)
-		if view.Available && userID != "" {
-			if later, err := s.store.GetSetting(ctx, settingUpdateLaterPrefix+userID); err == nil {
-				view.Dismissed = updateSuppressed(later, release.Version)
+	if checksEnabled {
+		if release := s.loadLatestRelease(ctx); release != nil {
+			view.Latest = releaseView(*release)
+			view.Available = updater.IsNewer(s.version, release.Version)
+			if view.Available && userID != "" {
+				if later, err := s.store.GetSetting(ctx, settingUpdateLaterPrefix+userID); err == nil {
+					view.Dismissed = updateSuppressed(later, release.Version)
+				}
 			}
 		}
 	}
@@ -180,10 +211,17 @@ func (s *Server) updateStatus(ctx context.Context, userID string) updateStatusVi
 
 // checkForUpdates fetches the feed and saves the newest release and the
 // check time. Failures are returned to the caller; the background timer
-// ignores them silently.
+// ignores them silently. When checks are off or the feed is disabled, it
+// returns before any network call or saved check time.
 func (s *Server) checkForUpdates(ctx context.Context) error {
 	if s.IsHosted() {
 		return errors.New(hostedUpdatesErrorMessage)
+	}
+	if s.updateFeedDisabled {
+		return errUpdateFeedDisabled
+	}
+	if !s.updateChecksEnabled(ctx) {
+		return errUpdateChecksOff
 	}
 	s.updateCheckMu.Lock()
 	defer s.updateCheckMu.Unlock()
@@ -256,8 +294,43 @@ func (s *Server) handleAdminUpdatesCheck(w http.ResponseWriter, r *http.Request)
 	}
 	if err := s.checkForUpdates(r.Context()); err != nil {
 		status := s.updateStatus(r.Context(), user.ID)
-		status.CheckMessage = "Could not check right now."
+		if errors.Is(err, errUpdateChecksOff) || errors.Is(err, errUpdateFeedDisabled) {
+			status.CheckMessage = err.Error()
+		} else {
+			status.CheckMessage = "Could not check right now."
+		}
 		writeJSON(w, http.StatusOK, status)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.updateStatus(r.Context(), user.ID))
+}
+
+func (s *Server) handleAdminUpdatesSettings(w http.ResponseWriter, r *http.Request) {
+	user, _, _, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if s.IsHosted() {
+		writeErr(w, http.StatusForbidden, hostedUpdatesErrorMessage)
+		return
+	}
+	if s.updateFeedDisabled {
+		writeErr(w, http.StatusConflict, errUpdateFeedDisabled.Error())
+		return
+	}
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil || body.Enabled == nil {
+		writeErr(w, http.StatusBadRequest, "Send whether update checks are on or off.")
+		return
+	}
+	value := "0"
+	if *body.Enabled {
+		value = "1"
+	}
+	if err := s.store.SetSetting(r.Context(), settingUpdateChecksEnabled, value); err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not save the update check setting.")
 		return
 	}
 	writeJSON(w, http.StatusOK, s.updateStatus(r.Context(), user.ID))
@@ -298,6 +371,14 @@ func (s *Server) handleAdminUpdatesApply(w http.ResponseWriter, r *http.Request)
 	}
 	if s.IsHosted() {
 		writeErr(w, http.StatusForbidden, hostedUpdatesErrorMessage)
+		return
+	}
+	if s.updateFeedDisabled {
+		writeErr(w, http.StatusConflict, errUpdateFeedDisabled.Error())
+		return
+	}
+	if !s.updateChecksEnabled(r.Context()) {
+		writeErr(w, http.StatusConflict, "Update checks are turned off. Turn them on in Admin -> Updates first.")
 		return
 	}
 	var body struct {
@@ -445,6 +526,12 @@ func (s *Server) runUpdateApply(release updater.Release) {
 // refreshReleaseAfterMovedDownload fetches the feed once and returns the
 // release with the same version, saving the fresh download data for retries.
 func (s *Server) refreshReleaseAfterMovedDownload(ctx context.Context, version string) (*updater.Release, error) {
+	if s.updateFeedDisabled {
+		return nil, errUpdateFeedDisabled
+	}
+	if !s.updateChecksEnabled(ctx) {
+		return nil, errUpdateChecksOff
+	}
 	fetchCtx, cancel := context.WithTimeout(ctx, updateCheckTimeout)
 	defer cancel()
 	feed, err := updater.FetchFeed(fetchCtx, s.updateFeedHTTP, s.updateFeedURL)
