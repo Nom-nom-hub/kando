@@ -173,7 +173,7 @@ func (h *Hub) OnlineUserIDs(workspaceID string) map[string]bool {
 	defer h.mu.Unlock()
 	out := map[string]bool{}
 	for c := range h.clients {
-		if c.WorkspaceID == workspaceID {
+		if c.workspaceID == workspaceID {
 			out[c.userID] = true
 		}
 	}
