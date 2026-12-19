@@ -391,6 +391,11 @@ func runWorker(args []string) int {
 		fmt.Fprintln(os.Stderr, "Could not start the server:", err)
 		return 2
 	}
+	desktopMode := os.Getenv("KANDO_DESKTOP") == "1"
+	if desktopMode {
+		// The desktop sidecar is only reachable from this computer.
+		listenHost = "127.0.0.1"
+	}
 	webDir := os.Getenv("KANDO_WEB_DIR")
 	var webFS fs.FS
 	sub, err := fs.Sub(embeddedWeb, "web")
@@ -412,6 +417,8 @@ func runWorker(args []string) int {
 		exePath, _ = filepath.Abs(exePath)
 	}
 	restartCh := make(chan updater.Plan, 1)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	srv, err := server.New(server.Config{
 		DataDir:          *dataDir,
 		WebFS:            webFS,
@@ -426,6 +433,9 @@ func runWorker(args []string) int {
 			default:
 			}
 		},
+		Desktop:           desktopMode,
+		DesktopToken:      os.Getenv("KANDO_DESKTOP_TOKEN"),
+		OnDesktopShutdown: stop,
 	})
 	if err != nil {
 		_ = listener.Close()
@@ -434,8 +444,6 @@ func runWorker(args []string) int {
 	}
 	defer srv.Close()
 
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
 	srv.StartBackground(ctx)
 
 	httpServer := &http.Server{

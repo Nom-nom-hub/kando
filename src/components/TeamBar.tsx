@@ -9,7 +9,7 @@ interface TeamBarProps {
   onOpenNotifications: () => void;
   onOpenAdmin: () => void;
   onOpenBilling?: () => void;
-  onSignOut: () => void;
+  onSignOut?: () => void;
 }
 
 const AVATAR_COLORS = [
@@ -178,15 +178,17 @@ export function TeamBar({
           <span className="hidden items-center text-[11.5px] font-semibold text-ink-soft lg:inline-flex">
             {user.displayName} · {roleLabel(role)}
           </span>
-          <button
-            type="button"
-            onClick={onSignOut}
-            aria-label={`Sign out ${user.email}`}
-            className="inline-flex h-8 items-center gap-1.5 rounded-full border border-ink/10 bg-surface px-2.5 text-[11.5px] font-bold text-ink-soft transition hover:bg-paper hover:text-ink"
-          >
-            <LogOut size={14} aria-hidden="true" />
-            Sign out
-          </button>
+          {onSignOut ? (
+            <button
+              type="button"
+              onClick={onSignOut}
+              aria-label={`Sign out ${user.email}`}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-ink/10 bg-surface px-2.5 text-[11.5px] font-bold text-ink-soft transition hover:bg-paper hover:text-ink"
+            >
+              <LogOut size={14} aria-hidden="true" />
+              Sign out
+            </button>
+          ) : null}
         </div>
       </div>
     </div>

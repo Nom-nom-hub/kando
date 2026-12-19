@@ -777,6 +777,12 @@ export function isTeamServed(): boolean {
   return (window as unknown as { __KANDO_TEAM__?: boolean }).__KANDO_TEAM__ === true;
 }
 
+/** True inside the Windows desktop shell, where the local account cannot sign out. */
+export function isDesktopApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (window as unknown as { __KANDO_DESKTOP__?: boolean }).__KANDO_DESKTOP__ === true;
+}
+
 /** Full-page paths served by the Go server (not hash routes). */
 export type PathPage = 'pricing' | 'billing' | 'owner' | 'verify' | 'checkout' | 'reset';
 

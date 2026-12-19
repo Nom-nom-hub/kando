@@ -103,6 +103,7 @@ import {
   TeamSession,
   isTeamReadOnly,
   isTeamServed,
+  isDesktopApp,
   pathPageFromLocation,
   teamApi,
   teamHasFeature,
@@ -261,6 +262,7 @@ export default function App() {
   const historyRef = useRef<History>(emptyHistory());
   const syncRef = useRef<SyncHandle | null>(null);
   const teamServed = useMemo(() => isTeamServed(), []);
+  const desktopApp = useMemo(() => isDesktopApp(), []);
   const pathPage = useMemo(() => pathPageFromLocation(), []);
   const teamRef = useRef<TeamSession | null>(null);
   const teamSnapRef = useRef<TeamSnapshot | null>(null);
@@ -2028,7 +2030,7 @@ export default function App() {
             setAdminOpen(true);
           }}
           onOpenBilling={() => window.location.assign('/billing')}
-          onSignOut={handleTeamSignOut}
+          onSignOut={desktopApp ? undefined : handleTeamSignOut}
         />
       ) : null}
 
@@ -2315,7 +2317,7 @@ export default function App() {
                 }
               : undefined
           }
-          onSignOut={teamServed ? handleTeamSignOut : undefined}
+          onSignOut={teamServed && !desktopApp ? handleTeamSignOut : undefined}
           onOpenAdmin={
             teamServed && teamSnap?.role === 'Admin'
               ? () => {

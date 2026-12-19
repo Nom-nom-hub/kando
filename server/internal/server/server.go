@@ -95,6 +95,12 @@ type Config struct {
 	// reset request limit (defaults: 5 requests per 15 minutes).
 	PasswordResetRateLimit  int
 	PasswordResetRateWindow time.Duration
+	// Desktop enables the single-user desktop shell: the local account and
+	// workspace are created on first launch, and the web app gets the desktop
+	// flag. DesktopToken guards the desktop sign-in and shutdown routes.
+	Desktop           bool
+	DesktopToken      string
+	OnDesktopShutdown func()
 }
 
 // Server is the HTTP server and its dependencies.
@@ -145,6 +151,11 @@ type Server struct {
 	passwordResetWindow time.Duration
 	passwordResetMu     sync.Mutex
 	passwordResetLimits map[string]mcpRateLimitState
+
+	desktop           bool
+	desktopToken      string
+	desktopMu         sync.Mutex
+	onDesktopShutdown func()
 }
 
 func envTrue(key string) bool {
@@ -327,6 +338,15 @@ func New(cfg Config) (*Server, error) {
 		}
 		s.testBilling = tp
 	}
+	desktop := (cfg.Desktop || envTrue("KANDO_DESKTOP")) && mode == ModeSelfHosted
+	desktopToken := strings.TrimSpace(cfg.DesktopToken)
+	if desktopToken == "" {
+		desktopToken = strings.TrimSpace(os.Getenv(desktopTokenEnv))
+	}
+	s.desktop = desktop
+	s.desktopToken = desktopToken
+	s.onDesktopShutdown = cfg.OnDesktopShutdown
+
 	s.mcpRateLimit = cfg.MCPRateLimit
 	if s.mcpRateLimit <= 0 {
 		s.mcpRateLimit = defaultMCPRateLimit
@@ -378,6 +398,8 @@ func (s *Server) BillingNote() string { return s.billingNote }
 // Handler wires every HTTP route, the API and the static web app.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /__kando_desktop/auth", s.handleDesktopAuth)
+	mux.HandleFunc("POST /__kando_desktop/shutdown", s.handleDesktopShutdown)
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("GET /api/setup", s.handleGetSetup)
 	mux.HandleFunc("PUT /api/setup", s.handleUpdateSetup)

@@ -12,6 +12,7 @@ import (
 )
 
 const teamFlagScript = `<script>window.__KANDO_TEAM__=true;</script>`
+const desktopFlagScript = `<script>window.__KANDO_DESKTOP__=true;</script>`
 
 var extraMimeTypes = map[string]string{
 	".html":        "text/html; charset=utf-8",
@@ -105,12 +106,18 @@ func (s *Server) serveIndex(w http.ResponseWriter, r *http.Request, root fs.FS) 
 		return
 	}
 	// Tell the web app that a team server serves it; local builds never get this flag.
+	flags := []byte{}
 	if !bytes.Contains(data, []byte("__KANDO_TEAM__")) {
-		flag := []byte(teamFlagScript)
+		flags = append(flags, teamFlagScript...)
+	}
+	if s.desktop && !bytes.Contains(data, []byte("__KANDO_DESKTOP__")) {
+		flags = append(flags, desktopFlagScript...)
+	}
+	if len(flags) > 0 {
 		if idx := bytes.Index(data, []byte("</head>")); idx >= 0 {
-			data = append(append(append([]byte{}, data[:idx]...), flag...), data[idx:]...)
+			data = append(append(append([]byte{}, data[:idx]...), flags...), data[idx:]...)
 		} else {
-			data = append(flag, data...)
+			data = append(flags, data...)
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

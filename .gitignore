@@ -6,3 +6,6 @@ playwright-report/
 server/kando
 kando-data/
 server/kando-data/
+desktop/node_modules/
+desktop/dist/
+desktop/resources/server/

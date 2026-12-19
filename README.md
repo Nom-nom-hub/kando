@@ -42,7 +42,89 @@ A built-in **Learn Kando** guide at `#/learn` teaches the app with 28 short less
 
 ## A look inside
 
-Fresh captures of every screen are being retaken from the cleaned-up build and will land here.
+<p align="center">
+  <img src="screenshots/readme/board.png" alt="Kando board view: Inbox, Planner and a board with Backlog, In progress and Ready to ship lists" width="100%" />
+</p>
+
+<p align="center"><sub><strong>One calm workspace.</strong> Boards, Inbox and Planner sit side by side and keep their width.</sub></p>
+
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <img src="screenshots/readme/home.png" alt="Kando workspace home with board cards" width="100%" /><br />
+      <sub><strong>Home</strong><br />Your boards, collections and workspace pulse.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="screenshots/readme/inbox.png" alt="Kando Inbox with assigned cards, overdue and due soon" width="100%" /><br />
+      <sub><strong>Inbox</strong><br />Assigned cards, overdue work, mentions and quick capture.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="screenshots/readme/planner.png" alt="Kando Planner week view" width="100%" /><br />
+      <sub><strong>Planner</strong><br />Every due card across your boards in one week view.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <img src="screenshots/readme/card-detail.png" alt="Kando card detail with labels, members, dates, cover and priority" width="100%" /><br />
+      <sub><strong>Card detail</strong><br />Labels, members, dates, covers, checklists, comments and history.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="screenshots/readme/automation-builder.png" alt="Kando automation builder with a condition and two actions" width="100%" /><br />
+      <sub><strong>Automation builder</strong><br />Plain sentences: when this happens, if these match, then do this.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="screenshots/readme/dashboard.png" alt="Kando board dashboard with totals, workload and cards per list" width="100%" /><br />
+      <sub><strong>Dashboard</strong><br />Totals, workload, completion and cards per list at a glance.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <img src="screenshots/readme/timeline.png" alt="Kando timeline with dated cards and blocking links" width="100%" /><br />
+      <sub><strong>Timeline</strong><br />A Gantt view with a Today marker and blocking links.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="screenshots/readme/reports.png" alt="Kando workspace Reports with trends, completion and tracked time" width="100%" /><br />
+      <sub><strong>Reports</strong><br />Completion trends, cycle time, workload and tracked time, with CSV export.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="screenshots/readme/trello-import.png" alt="Kando Trello import preview with counts and options" width="100%" /><br />
+      <sub><strong>Trello import</strong><br />Preview a Trello board export, choose what to carry, undo in one step.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <img src="screenshots/readme/team-admin.png" alt="Kando team admin with active users, members and roles" width="100%" /><br />
+      <sub><strong>Team admin</strong><br />Members, roles, invites, access, plans and backups in one place.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="screenshots/readme/admin-updates.png" alt="Kando Admin Updates panel with current version and available release" width="100%" /><br />
+      <sub><strong>Admin updates</strong><br />Check the update feed, read what's new and install on click.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="screenshots/readme/learn-guide.png" alt="Learn Kando guide with searchable lessons" width="100%" /><br />
+      <sub><strong>Learn Kando</strong><br />28 short lessons with real media and Try it buttons.</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center"><strong>On your phone, too</strong></p>
+
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top">
+      <img src="screenshots/readme/phone-home.png" alt="Kando phone home" width="72%" /><br />
+      <sub><strong>Home</strong></sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="screenshots/readme/phone-board.png" alt="Kando phone board with one list at a time" width="72%" /><br />
+      <sub><strong>Board</strong><br />One full-width list at a time.</sub>
+    </td>
+    <td width="33%" align="center" valign="top">
+      <img src="screenshots/readme/phone-card-detail.png" alt="Kando phone card detail, full screen" width="72%" /><br />
+      <sub><strong>Card detail</strong><br />Full-screen card editing with large touch targets.</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -271,6 +353,7 @@ cd server && go test ./...   # Go server tests
 | --- | --- |
 | [SELF-HOSTING.md](SELF-HOSTING.md) | Install, first-run wizard, LAN and remote access, HTTPS, backups, upgrades, license keys |
 | [docs/mcp.md](docs/mcp.md) | Agent tokens and copy-paste MCP setups |
+| [docs/desktop.md](docs/desktop.md) | Windows desktop app: data folder, tray, updates, SmartScreen, code signing |
 | [PRODUCT.md](PRODUCT.md) | Product notes: everything included, limits and out of scope |
 | [RELEASE_NOTES.md](RELEASE_NOTES.md) | What ships in each release |
 | [STAGE6-REAL-RUN.md](STAGE6-REAL-RUN.md) | Real run of the release binaries, wizard and installer |
@@ -278,7 +361,6 @@ cd server && go test ./...   # Go server tests
 
 ## What's next
 
-- A real Windows desktop app with its own window, tray icon and Start menu entry.
 - The public open-source release under AGPL-3.0, plus the hosted cloud.
 - Integrations: webhooks and API keys, a calendar feed, Slack, GitHub, email-to-board and Zapier or Make.
 
