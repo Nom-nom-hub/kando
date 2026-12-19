@@ -79,6 +79,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
 
+      - name: Smoke test the cloud offline screen
+        shell: pwsh
+        env:
+          KANDO_SERVER_BIN: ${{ github.workspace }}\desktop\resources\server\kando.exe
+        run: |
+          Push-Location desktop
+          .\node_modules\.bin\electron.cmd . --smoke-test --smoke-cloud-offline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+
       - name: Real sidecar integration test
         shell: pwsh
         run: node desktop/test/integration.mjs desktop/resources/server/kando.exe
