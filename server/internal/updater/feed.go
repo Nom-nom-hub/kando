@@ -20,7 +20,7 @@ import (
 )
 
 // DefaultFeedURL is the public update feed used when KANDO_UPDATE_FEED is not set.
-const DefaultFeedURL = "https://nom-nom-hub.github.io/kando-landing/updates.json"
+const DefaultFeedURL = "https://kando.here/updates.json"
 
 // DefaultCheckInterval is how often the server checks the feed in the background.
 const DefaultCheckInterval = 6 * time.Hour

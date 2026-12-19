@@ -313,7 +313,7 @@ Self-hosted Kando checks the public update feed shortly after start and every 6 
 
 - **Admin toggle:** **Admin → Updates → Check for updates** is on by default. Switch it off to stop all checks and hide every update notice for everyone; switch it on to resume. The setting is saved in the data folder.
 - **Turn checks off on the server:** set `KANDO_UPDATE_FEED=off`. Kando makes no update checks, shows no update banner or notice, and the Admin toggle stays off. Remove the setting or set a feed URL, then restart Kando.
-- **Use your own feed:** set `KANDO_UPDATE_FEED` to any `http://` or `https://` URL that serves the same JSON format from your fork or release site. The default is `https://nom-nom-hub.github.io/kando-landing/updates.json`.
+- **Use your own feed:** set `KANDO_UPDATE_FEED` to any `http://` or `https://` URL that serves the same JSON format from your fork or release site. The default is `https://kando.here/updates.json`.
 
 A custom feed JSON document needs:
 

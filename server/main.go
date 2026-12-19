@@ -70,7 +70,7 @@ Environment (self-hosted default):
   KANDO_DATA_DIR  Same as DATA_DIR but takes precedence when both are set
   KANDO_WEB_DIR Optional folder with a built web app to serve instead of the embedded one
   KANDO_SECURE_COOKIES Set to 1 to force Secure cookies when TLS ends at a proxy that does not set X-Forwarded-Proto
-  KANDO_UPDATE_FEED    Update feed URL (default https://nom-nom-hub.github.io/kando-landing/updates.json).
+  KANDO_UPDATE_FEED    Update feed URL (default https://kando.here/updates.json).
                        Set off to disable all update checks and notices
   KANDO_URL, KANDO_TOKEN  Server URL and workspace token for "kando mcp"
   KANDO_LICENSE_SEED   Signing seed for license keys (required in hosted mode or with KANDO_PRODUCTION=1)

@@ -468,7 +468,7 @@ Self-hosted Kando can tell the workspace Admin when a new version is available a
 
 ### The update feed
 
-Kando reads a small public JSON feed. The default is `https://nom-nom-hub.github.io/kando-landing/updates.json`. Set `KANDO_UPDATE_FEED` to an `http://` or `https://` URL to point at a mirror, your own fork, or your own release feed. The format is the same. Set `KANDO_UPDATE_FEED=off` to disable update checks completely: Kando then makes no checks, shows no update banner or notice for anyone, and the Admin toggle is locked off. The value is read at server start, so restart Kando after changing it.
+Kando reads a small public JSON feed. The default is `https://kando.here/updates.json`. Set `KANDO_UPDATE_FEED` to an `http://` or `https://` URL to point at a mirror, your own fork, or your own release feed. The format is the same. Set `KANDO_UPDATE_FEED=off` to disable update checks completely: Kando then makes no checks, shows no update banner or notice for anyone, and the Admin toggle is locked off. The value is read at server start, so restart Kando after changing it.
 
 The feed is a JSON document with these fields:
 
@@ -625,7 +625,7 @@ KANDO_OWNER_PRO=1 ./kando serve --port 8080 --data-dir ./kando-data
 | `KANDO_SMTP_FROM` | `no-reply@kando.local` | From address on Kando email |
 | `KANDO_BASE_URL` | unset | Public address used in links, for example `https://kando.example.com` |
 | `KANDO_SECURE_COOKIES` | unset | Set to `1` to force Secure cookies behind a TLS proxy |
-| `KANDO_UPDATE_FEED` | `https://nom-nom-hub.github.io/kando-landing/updates.json` | Public JSON update feed used by Admin → Updates; plain GET only. Set an `http://` or `https://` URL for your own fork or release feed, or `off` to disable all update checks and notices |
+| `KANDO_UPDATE_FEED` | `https://kando.here/updates.json` | Public JSON update feed used by Admin → Updates; plain GET only. Set an `http://` or `https://` URL for your own fork or release feed, or `off` to disable all update checks and notices |
 | `KANDO_MODE` | `selfhosted` | Leave unset for a self-hosted team server; `hosted` runs many workspaces and hides update controls |
 | `KANDO_PRODUCTION` | unset | Set to `1` to require a real `KANDO_LICENSE_SEED` at start |
 | `KANDO_OWNER_PRO` | unset (off) | Owner/testing switch for a self-hosted server only. Set to `1` to treat the whole single self-hosted workspace as licensed Team (owner) with all Pro/Team features and unlimited active users, without billing. Ignored in hosted mode |

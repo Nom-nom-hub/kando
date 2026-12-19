@@ -736,7 +736,7 @@ func TestUpdatesDefaultFeedUnchanged(t *testing.T) {
 	admin := env.client()
 	admin.signup("alice@example.com", "Alice Admin")
 	status := decode[updateStatusView](t, admin.must("GET", "/api/admin/updates", nil, http.StatusOK))
-	if status.FeedURL != updater.DefaultFeedURL || updater.DefaultFeedURL != "https://nom-nom-hub.github.io/kando-landing/updates.json" {
+	if status.FeedURL != updater.DefaultFeedURL || updater.DefaultFeedURL != "https://kando.here/updates.json" {
 		t.Fatalf("default feed URL = %q", status.FeedURL)
 	}
 	if !status.ChecksEnabled || status.FeedDisabled || !status.Supported {
