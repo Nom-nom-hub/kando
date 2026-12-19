@@ -21,6 +21,7 @@ import {
   type TrelloImportPreview,
 } from '../lib/trelloImport';
 import { Modal } from './Modal';
+import { CsvImportPanel } from './CsvImportPanel';
 
 interface TrelloImportDialogProps {
   workspace: KandoState;
@@ -59,6 +60,7 @@ export function TrelloImportDialog({ workspace, onClose, onImport }: TrelloImpor
   const [busy, setBusy] = useState<'reading' | 'importing' | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [mode, setMode] = useState<'trello' | 'csv'>('trello');
 
   const activeWorkspace =
     workspace.workspaces.find((entry) => entry.id === workspace.activeWorkspaceId) ??
@@ -162,7 +164,7 @@ export function TrelloImportDialog({ workspace, onClose, onImport }: TrelloImpor
                 id="trello-import-title"
                 className="font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink"
               >
-                Import from Trello
+                {mode === 'csv' ? 'Import from CSV' : 'Import from Trello'}
               </h2>
             </div>
           </div>
@@ -178,6 +180,40 @@ export function TrelloImportDialog({ workspace, onClose, onImport }: TrelloImpor
         </div>
 
         <div className="kando-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4 sm:px-7">
+          <div
+            role="tablist"
+            aria-label="Import source"
+            className="mb-4 inline-flex rounded-full border border-line bg-canvas p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'trello'}
+              disabled={busy === 'importing'}
+              onClick={() => setMode('trello')}
+              className={`h-8 rounded-full px-3.5 text-[12px] font-bold transition ${
+                mode === 'trello' ? 'bg-ink text-paper' : 'text-ink-soft hover:text-ink'
+              }`}
+            >
+              Trello export
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'csv'}
+              disabled={busy === 'importing'}
+              onClick={() => setMode('csv')}
+              className={`h-8 rounded-full px-3.5 text-[12px] font-bold transition ${
+                mode === 'csv' ? 'bg-ink text-paper' : 'text-ink-soft hover:text-ink'
+              }`}
+            >
+              CSV file
+            </button>
+          </div>
+          {mode === 'csv' ? (
+            <CsvImportPanel defaultBoardName="Imported from CSV" onImport={onImport} />
+          ) : (
+            <>
           <p className="text-sm leading-relaxed text-muted">
             Move a Trello board into Kando in a few steps. Everything is read in this browser and
             stays local.
@@ -412,8 +448,11 @@ export function TrelloImportDialog({ workspace, onClose, onImport }: TrelloImpor
               <span>{error}</span>
             </div>
           ) : null}
+            </>
+          )}
         </div>
 
+        {mode === 'trello' ? (
         <div className="flex flex-none flex-wrap items-center justify-end gap-2 border-t border-line/80 px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 sm:px-7 sm:pb-4">
           {preview ? (
             <span className="mr-auto hidden items-center gap-1.5 text-[11.5px] font-semibold text-muted sm:inline-flex">
@@ -451,6 +490,7 @@ export function TrelloImportDialog({ workspace, onClose, onImport }: TrelloImpor
             </button>
           )}
         </div>
+        ) : null}
       </div>
     </Modal>
   );
