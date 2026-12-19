@@ -94,6 +94,15 @@ function cardMarkup(html: string, testId: string): string {
   return html.slice(start, end);
 }
 
+function textFor(html: string, testId: string): string {
+  const marker = `data-testid="${testId}"`;
+  const start = html.indexOf(marker);
+  if (start < 0) throw new Error(`Missing ${testId}`);
+  const tagEnd = html.indexOf('>', start) + 1;
+  const end = html.indexOf('<', tagEnd);
+  return html.slice(tagEnd, end).trim();
+}
+
 function statusText(html: string, testId: string): string {
   const marker = `data-testid="${testId}"`;
   const start = html.indexOf(marker);
@@ -110,12 +119,18 @@ describe('BillingPanel plan copy', () => {
 
     expect(proCard).toContain('Pro plan');
     expect(proCard).not.toContain('Your Pro plan');
+    expect(textFor(proCard, 'billing-pro-name')).toBe('Pro');
+    expect(proCard).toContain('$39 / year');
     expect(proCard).toContain('optional upgrade');
-    expect(proCard).toContain('$39 per year');
+    expect(proCard).not.toContain('$0');
+    expect(proCard).not.toContain('>Free<');
     expect(proCard).toContain('data-testid="billing-pro-upgrade"');
     expect(proCard).toContain('Upgrade to Pro');
     expect(statusText(html, 'billing-pro-status')).toBe('Not active');
     expect(statusText(html, 'billing-status')).toBe('Free plan');
+    const currentPlan = cardMarkup(html, 'billing-current-plan');
+    expect(currentPlan).not.toContain('Renews');
+    expect(currentPlan).not.toContain('Ended on');
   });
 
   it('uses the Your Pro plan heading and manage button when Pro is active', () => {
@@ -133,6 +148,9 @@ describe('BillingPanel plan copy', () => {
     const proCard = cardMarkup(html, 'billing-pro-plan');
 
     expect(proCard).toContain('Your Pro plan');
+    expect(textFor(proCard, 'billing-pro-name')).toBe('Pro');
+    expect(proCard).toContain('$39 / year');
+    expect(proCard).not.toContain('$0');
     expect(proCard).toContain('works in the local app and any hosted workspace you join');
     expect(proCard).toContain('data-testid="billing-pro-manage"');
     expect(proCard).toContain('Manage Pro billing');
@@ -160,6 +178,32 @@ describe('BillingPanel plan copy', () => {
     expect(proCard).toContain('Pro plan');
     expect(proCard).not.toContain('Your Pro plan');
     expect(proCard).toContain('Team includes every Pro feature');
+    expect(textFor(proCard, 'billing-pro-name')).toBe('Pro');
+    expect(proCard).toContain('$39 / year');
+    expect(proCard).not.toContain('$0');
     expect(proCard).not.toContain('Upgrade to Pro');
+    const currentPlan = cardMarkup(html, 'billing-current-plan');
+    expect(currentPlan).toContain('Renews');
+    expect(cardMarkup(html, 'billing-plan-team')).toContain('$30 / month');
+    expect(cardMarkup(html, 'billing-plan-pro')).toContain('$39 / year');
+    expect(cardMarkup(html, 'billing-plan-pro')).toContain('Included in Team');
+  });
+
+  it('does not show Not active when Pro exists but is canceled', () => {
+    const html = renderOverview(
+      makeOverview({
+        userSubscription: subscription({
+          plan: 'pro',
+          planName: 'Pro',
+          status: 'canceled',
+        }),
+      }),
+    );
+    const proCard = cardMarkup(html, 'billing-pro-plan');
+
+    expect(textFor(proCard, 'billing-pro-name')).toBe('Pro');
+    expect(proCard).toContain('$39 / year');
+    expect(proCard).not.toContain('$0');
+    expect(statusText(html, 'billing-pro-status')).not.toBe('Not active');
   });
 });

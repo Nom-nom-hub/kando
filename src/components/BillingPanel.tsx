@@ -340,10 +340,10 @@ export function BillingPanel({
   const isTeamCurrent = plan.id === 'team' && !unpaid;
   const proActive = userSubscription.plan === 'pro' && userSubscription.status !== 'canceled';
   const proStatusText =
-    proActive || userSubscription.plan === 'pro'
-      ? statusLabel(userSubscription.status)
-      : 'Not active';
+    userSubscription.plan === 'pro' ? statusLabel(userSubscription.status) : 'Not active';
   const canManagePro = overview.canManagePro !== false;
+  const proPriceLabel =
+    overview.plans.find((item) => item.id === 'pro')?.priceLabel ?? '$39 / year';
 
   return (
     <div className="space-y-4" data-testid="billing-panel">
@@ -425,7 +425,7 @@ export function BillingPanel({
           </span>
         </div>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <div className={`mt-4 grid gap-3 ${plan.id === 'free' ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
           <div className="rounded-2xl border border-line bg-surface px-3.5 py-3">
             <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">Active users</p>
             <p className="mt-1 text-[19px] font-bold leading-none text-ink">
@@ -447,23 +447,23 @@ export function BillingPanel({
               </p>
             )}
           </div>
-          <div className="rounded-2xl border border-line bg-surface px-3.5 py-3">
-            <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
-              {subscription.status === 'canceled' ? 'Ended on' : 'Renews'}
-            </p>
-            <p className="mt-1 text-[15px] font-bold leading-tight text-ink">
-              {subscription.currentPeriodEnd ? formatDate(subscription.currentPeriodEnd) : '—'}
-            </p>
-            <p className="mt-1 text-[11.5px] leading-snug text-muted">
-              {subscription.status === 'canceled'
-                ? 'The paid plan ended; Free limits apply and data stays safe.'
-                : subscription.cancelAtPeriodEnd
-                  ? 'Cancellation is scheduled for the end of this period.'
-                  : plan.id === 'team'
-                    ? 'Flat monthly price for the whole workspace.'
-                    : 'Free forever. No card needed.'}
-            </p>
-          </div>
+          {plan.id !== 'free' ? (
+            <div className="rounded-2xl border border-line bg-surface px-3.5 py-3">
+              <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
+                {subscription.status === 'canceled' ? 'Ended on' : 'Renews'}
+              </p>
+              <p className="mt-1 text-[15px] font-bold leading-tight text-ink">
+                {subscription.currentPeriodEnd ? formatDate(subscription.currentPeriodEnd) : '—'}
+              </p>
+              <p className="mt-1 text-[11.5px] leading-snug text-muted">
+                {subscription.status === 'canceled'
+                  ? 'The paid plan ended; Free limits apply and data stays safe.'
+                  : subscription.cancelAtPeriodEnd
+                    ? 'Cancellation is scheduled for the end of this period.'
+                    : 'Flat monthly price for the whole workspace.'}
+              </p>
+            </div>
+          ) : null}
           <div className="rounded-2xl border border-line bg-surface px-3.5 py-3">
             <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">Billing</p>
             <p className="mt-1 text-[15px] font-bold leading-tight text-ink">
@@ -592,11 +592,9 @@ export function BillingPanel({
                 data-testid="billing-pro-name"
                 className="font-display text-[26px] font-semibold leading-none tracking-[-0.02em] text-ink"
               >
-                {proActive ? 'Pro' : 'Free'}
+                Pro
               </span>
-              <span className="text-[13px] font-bold text-ink-soft">
-                {proActive ? '$39 / year' : '$0'}
-              </span>
+              <span className="text-[13px] font-bold text-ink-soft">{proPriceLabel}</span>
             </p>
           </div>
           <span
@@ -734,7 +732,7 @@ export function BillingPanel({
         ) : (
           <>
             <p className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">
-              Pro is an optional upgrade: $39 per year for one person. It adds advanced automation,
+              Pro is an optional upgrade: {proPriceLabel} for one person. It adds advanced automation,
               time tracking, dependencies, workload, portfolios, saved filters, advanced export and
               custom themes. It works in the local app and any hosted workspace you join, and it
               does not raise a workspace user cap.
