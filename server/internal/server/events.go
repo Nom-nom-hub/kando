@@ -37,6 +37,9 @@ type Hub struct {
 	clients  map[*sseClient]struct{}
 	presence map[string]map[string]*presenceEntry
 	conns    map[string]int
+	// broadcastHook runs before an event is fanned out. The web push
+	// integration sets it to mirror inbox notifications to browsers.
+	broadcastHook func(workspaceID string, ev Event)
 }
 
 // NewHub creates an empty hub.
@@ -80,9 +83,19 @@ func (h *Hub) Unregister(c *sseClient) bool {
 	return false
 }
 
+// pushBroadcastHook is set by the web-push integration (push.go) so new
+// in-app notifications can also be mirrored to browser push subscriptions.
+var pushBroadcastHook func(workspaceID string, ev Event)
+
 // Broadcast sends an event to workspace connections. When only is non-nil,
 // just those user ids receive it.
 func (h *Hub) Broadcast(workspaceID string, ev Event, only map[string]bool) {
+	if pushBroadcastHook != nil {
+		pushBroadcastHook(workspaceID, ev)
+	}
+	if h.broadcastHook != nil {
+		h.broadcastHook(workspaceID, ev)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for c := range h.clients {

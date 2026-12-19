@@ -1,7 +1,9 @@
-import { Bell, CreditCard, LogOut, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import { Bell, CreditCard, LogOut, Plug, ShieldCheck } from 'lucide-react';
 import type { TeamPresenceUser, TeamSnapshot } from '../lib/team';
 import { roleLabel } from '../lib/team';
 import { readableAvatarStyle } from '../lib/labels';
+import { IntegrationsDialog } from './IntegrationsDialog';
 
 interface TeamBarProps {
   snapshot: TeamSnapshot;
@@ -47,6 +49,7 @@ export function TeamBar({
   onSignOut,
 }: TeamBarProps) {
   const { online, status, server, user, role, presence, unread } = snapshot;
+  const [integrationsOpen, setIntegrationsOpen] = useState(false);
 
   const viewers: TeamPresenceUser[] =
     boardId !== null ? presence.filter((person) => person.boardId === boardId) : presence;
@@ -168,6 +171,16 @@ export function TeamBar({
           {role === 'Admin' ? (
             <button
               type="button"
+              onClick={() => setIntegrationsOpen(true)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-ink/10 bg-surface px-2.5 text-[11.5px] font-bold text-ink transition hover:bg-paper"
+            >
+              <Plug size={14} aria-hidden="true" />
+              <span className="hidden sm:inline">Integrations</span>
+            </button>
+          ) : null}
+          {role === 'Admin' ? (
+            <button
+              type="button"
               onClick={onOpenAdmin}
               className="inline-flex h-8 items-center gap-1.5 rounded-full border border-ink/10 bg-surface px-2.5 text-[11.5px] font-bold text-ink transition hover:bg-paper"
             >
@@ -191,6 +204,7 @@ export function TeamBar({
           ) : null}
         </div>
       </div>
+      {integrationsOpen ? <IntegrationsDialog onClose={() => setIntegrationsOpen(false)} /> : null}
     </div>
   );
 }

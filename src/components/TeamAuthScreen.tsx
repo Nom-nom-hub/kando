@@ -15,6 +15,7 @@ import {
   type TeamServerInfo,
 } from '../lib/team';
 import { LogoMark, Wordmark } from './Brand';
+import { OidcSignInButton } from './OidcSignInButton';
 
 interface TeamAuthScreenProps {
   initialMessage?: string | null;
@@ -75,6 +76,21 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
   useEffect(() => {
     if (initialMessage) setSubmitError(initialMessage);
   }, [initialMessage]);
+
+  // A failed single sign-on attempt returns here with a readable message.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const oidcError = params.get('oidc_error');
+    if (!oidcError) return;
+    setSubmitError(oidcError);
+    params.delete('oidc_error');
+    const rest = params.toString();
+    window.history.replaceState(
+      null,
+      '',
+      window.location.pathname + (rest ? `?${rest}` : '') + window.location.hash,
+    );
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -423,6 +439,7 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
               </div>
             ) : (
               <>
+                {!forgot && effectiveMode !== 'invite' ? <OidcSignInButton /> : null}
                 {effectiveMode === 'invite' && invite ? (
                   <div className="mb-5 rounded-2xl border border-line bg-paper px-4 py-3 text-[12.5px] leading-relaxed text-ink-soft">
                     You were invited as{' '}

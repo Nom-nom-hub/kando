@@ -4,6 +4,7 @@ import type { TeamNotification, TeamSession } from '../lib/team';
 import { TeamApiError } from '../lib/team';
 import { formatFullTimestamp, formatTimestamp } from '../lib/date';
 import { Modal } from './Modal';
+import { PushSettings } from './PushSettings';
 
 interface NotificationsDialogProps {
   session: TeamSession;
@@ -142,6 +143,7 @@ export function NotificationsDialog({ session, onClose, onJump }: NotificationsD
         </div>
 
         <div className="kando-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-5 sm:px-7">
+          <PushSettings />
           {error ? (
             <p
               role="alert"
