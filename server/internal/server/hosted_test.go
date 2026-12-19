@@ -1250,7 +1250,7 @@ func TestStripeProviderHTTPFlow(t *testing.T) {
 	signupResp := hostedSignup(t, admin, "admin@acme.test", "Admin", "Acme Team")
 	wsID := signupResp.Workspace.ID
 
-	// Team is one flat monthly price per workspace: no quantity, no seats.
+	// Team is one flat monthly price per workspace, billed as quantity 1.
 	co := decode[checkoutResp](t, admin.must("POST", "/api/billing/checkout", map[string]any{"plan": "team"}, http.StatusOK))
 	if co.Provider != "stripe" || co.URL != "https://checkout.stripe.com/c/pay/cs_live_fake" {
 		t.Fatalf("stripe checkout response wrong: %+v", co)
@@ -1259,7 +1259,7 @@ func TestStripeProviderHTTPFlow(t *testing.T) {
 	teamForm := forms["POST /v1/checkout/sessions"]
 	mu.Unlock()
 	if teamForm.Get("mode") != "subscription" || teamForm.Get("line_items[0][price]") != "price_team" ||
-		teamForm.Has("line_items[0][quantity]") || teamForm.Has("line_items[0][adjustable_quantity]") ||
+		teamForm.Get("line_items[0][quantity]") != "1" || teamForm.Has("line_items[0][adjustable_quantity]") ||
 		teamForm.Get("metadata[workspace_id]") != wsID || teamForm.Get("metadata[plan]") != "team" ||
 		teamForm.Has("metadata[seats]") || teamForm.Has("metadata[user_id]") ||
 		teamForm.Get("customer_email") != "admin@acme.test" ||
@@ -1268,12 +1268,12 @@ func TestStripeProviderHTTPFlow(t *testing.T) {
 		teamForm.Get("subscription_data[metadata][workspace_id]") != wsID {
 		t.Fatalf("stripe Team checkout form wrong: %v", teamForm)
 	}
-	// Pro yearly is a flat single price for one person: no quantity, no seats.
+	// Pro yearly is one seat for the buying user, billed as quantity 1.
 	admin.must("POST", "/api/billing/checkout", map[string]any{"plan": "pro"}, http.StatusOK)
 	mu.Lock()
 	proForm := forms["POST /v1/checkout/sessions"]
 	mu.Unlock()
-	if proForm.Get("line_items[0][price]") != "price_pro" || proForm.Has("line_items[0][quantity]") ||
+	if proForm.Get("line_items[0][price]") != "price_pro" || proForm.Get("line_items[0][quantity]") != "1" ||
 		proForm.Has("line_items[0][adjustable_quantity]") || proForm.Get("metadata[plan]") != "pro" ||
 		proForm.Has("metadata[seats]") || proForm.Get("metadata[workspace_id]") != wsID ||
 		proForm.Get("metadata[user_id]") == "" || proForm.Get("subscription_data[metadata][user_id]") == "" {
