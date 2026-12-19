@@ -6,7 +6,9 @@ package email
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/tls"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"net"
@@ -17,11 +19,13 @@ import (
 	"time"
 )
 
-// Message is one plain-text email.
+// Message is one email. Text is always sent. HTML is optional: when it is set
+// the message goes out as multipart/alternative with both parts.
 type Message struct {
 	To      string
 	Subject string
 	Text    string
+	HTML    string
 }
 
 // Sender sends one email message.
@@ -81,7 +85,7 @@ func (s SMTPSender) Send(ctx context.Context, msg Message) error {
 	if to == "" {
 		return fmt.Errorf("email address is empty")
 	}
-	body := buildMessage(from, to, msg.Subject, msg.Text)
+	body := buildMessage(from, to, msg.Subject, msg.Text, msg.HTML)
 	deadline := time.Now().Add(20 * time.Second)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
@@ -141,17 +145,67 @@ func (s SMTPSender) Send(ctx context.Context, msg Message) error {
 	return nil
 }
 
-func buildMessage(from, to, subject, text string) string {
+func buildMessage(from, to, subject, text, htmlBody string) string {
 	headers := []string{
 		"From: " + from,
 		"To: " + to,
 		"Subject: " + strings.ReplaceAll(strings.ReplaceAll(subject, "\r", " "), "\n", " "),
 		"Date: " + time.Now().UTC().Format(time.RFC1123Z),
 		"MIME-Version: 1.0",
-		"Content-Type: text/plain; charset=UTF-8",
-		"Content-Transfer-Encoding: 8bit",
 	}
-	return strings.Join(headers, "\r\n") + "\r\n\r\n" + strings.ReplaceAll(text, "\n", "\r\n")
+	textPart := toCRLF(text)
+	if strings.TrimSpace(htmlBody) == "" {
+		headers = append(headers,
+			"Content-Type: text/plain; charset=UTF-8",
+			"Content-Transfer-Encoding: 8bit",
+		)
+		return strings.Join(headers, "\r\n") + "\r\n\r\n" + textPart
+	}
+	htmlPart := toCRLF(htmlBody)
+	boundary := newBoundary(textPart, htmlPart)
+	headers = append(headers, "Content-Type: multipart/alternative; boundary=\""+boundary+"\"")
+	var b strings.Builder
+	b.WriteString(strings.Join(headers, "\r\n"))
+	b.WriteString("\r\n\r\n")
+	b.WriteString("--" + boundary + "\r\n")
+	b.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
+	b.WriteString("Content-Transfer-Encoding: 8bit\r\n\r\n")
+	b.WriteString(textPart)
+	b.WriteString("\r\n--" + boundary + "\r\n")
+	b.WriteString("Content-Type: text/html; charset=UTF-8\r\n")
+	b.WriteString("Content-Transfer-Encoding: 8bit\r\n\r\n")
+	b.WriteString(htmlPart)
+	b.WriteString("\r\n--" + boundary + "--\r\n")
+	return b.String()
+}
+
+// toCRLF normalizes line endings to CRLF for mail transport.
+func toCRLF(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	return strings.ReplaceAll(s, "\n", "\r\n")
+}
+
+// newBoundary returns a MIME boundary that is not present in either part.
+func newBoundary(parts ...string) string {
+	for i := 0; i < 10; i++ {
+		raw := make([]byte, 12)
+		if _, err := rand.Read(raw); err != nil {
+			return fmt.Sprintf("kando_alt_%d_%d", time.Now().UnixNano(), i)
+		}
+		b := "kando_alt_" + hex.EncodeToString(raw)
+		clash := false
+		for _, p := range parts {
+			if strings.Contains(p, b) {
+				clash = true
+				break
+			}
+		}
+		if !clash {
+			return b
+		}
+	}
+	return fmt.Sprintf("kando_alt_%d", time.Now().UnixNano())
 }
 
 // Config holds SMTP settings read from environment variables.

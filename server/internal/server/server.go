@@ -1036,7 +1036,8 @@ func (s *Server) sendEmail(ctx context.Context, workspaceID, to, templateName st
 		Status:      "logged",
 		CreatedAt:   store.FormatTime(s.now()),
 	}
-	err = s.mailer.Send(ctx, email.Message{To: to, Subject: subject, Text: body})
+	htmlBody := email.RenderHTML(templateName, data)
+	err = s.mailer.Send(ctx, email.Message{To: to, Subject: subject, Text: body, HTML: htmlBody})
 	if err != nil {
 		entry.Status = "failed"
 		entry.Error = err.Error()
