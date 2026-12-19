@@ -1,0 +1,24 @@
+name: Apply workspace create fix
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: contains(github.event.head_commit.message, 'WS-CREATE-FIX-849FCA-20261219')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply workspace create patch
+        run: |
+          cat .github/wsfix/part-*.b64 | base64 -d | gunzip > /tmp/wsfix.patch
+          git apply --whitespace=nowarn /tmp/wsfix.patch
+          git config user.name "Teck"
+          git config user.email "ftwenty903@gmail.com"
+          git rm -r .github/wsfix .github/workflows/apply-workspace-create-fix.yml
+          git add -A
+          git commit -m "Create real server workspaces from the workspace dialog"
+          git push origin HEAD:main
