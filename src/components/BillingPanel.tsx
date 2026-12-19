@@ -17,6 +17,7 @@ interface BillingPanelProps {
   canManage?: boolean;
   onChanged?: () => void | Promise<void>;
   embedded?: boolean;
+  initialOverview?: TeamBillingOverview;
 }
 
 const BTN_PRIMARY =
@@ -61,7 +62,7 @@ function statusLabel(status: string): string {
     case 'expired':
       return 'Expired';
     default:
-      return status || 'Active';
+      return status || 'Not active';
   }
 }
 
@@ -78,9 +79,14 @@ function planFeatures(plan: TeamPlan): string[] {
   return plan.features;
 }
 
-export function BillingPanel({ canManage = false, onChanged, embedded = false }: BillingPanelProps) {
-  const [overview, setOverview] = useState<TeamBillingOverview | null>(null);
-  const [loading, setLoading] = useState(true);
+export function BillingPanel({
+  canManage = false,
+  onChanged,
+  embedded = false,
+  initialOverview,
+}: BillingPanelProps) {
+  const [overview, setOverview] = useState<TeamBillingOverview | null>(initialOverview ?? null);
+  const [loading, setLoading] = useState(!initialOverview);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -324,13 +330,19 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
   const { plan, subscription, userSubscription, entitlements, invoices, testMode } = overview;
   const unpaid = plan.id === 'free' || subscription.status === 'canceled';
   const canceledPaid = subscription.status === 'canceled';
-  const statusText = statusLabel(subscription.status);
+  const statusText =
+    plan.id === 'free' && subscription.status === 'active'
+      ? 'Free plan'
+      : statusLabel(subscription.status);
   const limit = entitlements.limit;
   const unlimited = limit === 0;
   const usedPct = unlimited ? 0 : Math.min(100, Math.round((entitlements.activeUsers / Math.max(1, limit)) * 100));
   const isTeamCurrent = plan.id === 'team' && !unpaid;
   const proActive = userSubscription.plan === 'pro' && userSubscription.status !== 'canceled';
-  const proStatusText = statusLabel(userSubscription.status);
+  const proStatusText =
+    proActive || userSubscription.plan === 'pro'
+      ? statusLabel(userSubscription.status)
+      : 'Not active';
   const canManagePro = overview.canManagePro !== false;
 
   return (
@@ -573,7 +585,7 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted">
-              Your Pro plan
+              {proActive ? 'Your Pro plan' : 'Pro plan'}
             </p>
             <p className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               <span
@@ -722,10 +734,10 @@ export function BillingPanel({ canManage = false, onChanged, embedded = false }:
         ) : (
           <>
             <p className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">
-              Pro is $39 per year for one person. It adds advanced automation, time tracking,
-              dependencies, workload, portfolios, saved filters, advanced export and custom themes.
-              It works in the local app and any hosted workspace you join, and it does not raise a
-              workspace user cap.
+              Pro is an optional upgrade: $39 per year for one person. It adds advanced automation,
+              time tracking, dependencies, workload, portfolios, saved filters, advanced export and
+              custom themes. It works in the local app and any hosted workspace you join, and it
+              does not raise a workspace user cap.
             </p>
             {userSubscription.plan === 'pro' && userSubscription.status === 'canceled' ? (
               <p className="mt-2 text-[12px] font-semibold text-muted">
