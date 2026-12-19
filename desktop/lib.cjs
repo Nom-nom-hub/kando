@@ -2,12 +2,21 @@
 // file touches Electron, so the logic runs on Linux and Windows alike.
 'use strict';
 
+const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
 const APP_NAME = 'Kando';
+const CLOUD_URL = 'https://app.kando.here';
+const CLOUD_PARTITION = 'persist:kando-cloud';
+const DESKTOP_MODES = ['local', 'cloud'];
+const MODE_FILE = 'desktop-mode.json';
+const MODE_LABELS = {
+  local: 'Use this PC (local)',
+  cloud: 'Sign in to Kando cloud',
+};
 const WINDOW_DEFAULTS = {
   width: 1280,
   height: 820,
@@ -37,6 +46,41 @@ function resolveDataDir(options = {}) {
   }
   const configHome = env.XDG_CONFIG_HOME || join(home, '.config');
   return join(configHome, APP_NAME);
+}
+
+// The desktop shell remembers whether the user chose local or cloud. The file
+// lives in Electron's userData folder so it survives app restarts, start on
+// sign-in and installer updates.
+function resolveModeFile(options = {}) {
+  const userData = options.userData;
+  if (!userData) throw new Error('The desktop user data folder is missing.');
+  const join = options.platform === 'win32' ? path.win32.join : path.posix.join;
+  return join(userData, MODE_FILE);
+}
+
+function readDesktopMode(file) {
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return DESKTOP_MODES.includes(data?.mode) ? data.mode : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDesktopMode(file, mode) {
+  if (!DESKTOP_MODES.includes(mode)) throw new Error(`Unknown desktop mode: ${mode}`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify({ mode }, null, 2)}\n`);
+  return mode;
+}
+
+function isCloudUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.origin === new URL(CLOUD_URL).origin;
+  } catch {
+    return false;
+  }
 }
 
 function portIsFree(port, host = '127.0.0.1') {
@@ -287,7 +331,12 @@ class Sidecar {
 
 module.exports = {
   APP_NAME,
+  CLOUD_PARTITION,
+  CLOUD_URL,
   DEFAULT_PORT,
+  DESKTOP_MODES,
+  MODE_FILE,
+  MODE_LABELS,
   WINDOW_DEFAULTS,
   Sidecar,
   buildDesktopAuthUrl,
@@ -295,12 +344,16 @@ module.exports = {
   buildSidecarArgs,
   buildSidecarEnv,
   delay,
+  isCloudUrl,
   loginItemOptions,
   pickFreePort,
   portIsFree,
+  readDesktopMode,
   resolveDataDir,
+  resolveModeFile,
   resolveSidecarPath,
   sidecarBinaryName,
   waitForHealth,
   windowCloseAction,
+  writeDesktopMode,
 };

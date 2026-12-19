@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kando</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --paper: #f8f4ec;
+        --card: #fffdf8;
+        --ink: #1f1b16;
+        --muted: #655d52;
+        --line: #ded5c5;
+        --ember: #c4552d;
+        --ember-dark: #a84320;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 32px;
+      }
+      main { width: min(760px, 100%); }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        margin-bottom: 28px;
+      }
+      .mark {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        background: var(--ink);
+        color: var(--paper);
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 21px;
+        font-weight: 700;
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 38px;
+        line-height: 1.1;
+        letter-spacing: -0.02em;
+      }
+      .lead { margin: 0 0 28px; color: var(--muted); font-size: 16px; line-height: 1.5; }
+      .choices { display: grid; gap: 14px; }
+      .choice {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 7px;
+        text-align: left;
+        padding: 22px 24px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--card);
+        color: var(--ink);
+        font: inherit;
+        cursor: pointer;
+        transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+      }
+      .choice:hover:not(:disabled),
+      .choice:focus-visible {
+        border-color: var(--ember);
+        box-shadow: 0 0 0 3px rgba(196, 85, 45, 0.14);
+        outline: none;
+      }
+      .choice:active:not(:disabled) { transform: translateY(1px); }
+      .choice:disabled { cursor: default; opacity: 0.65; }
+      .choice-title { font-size: 18px; font-weight: 700; }
+      .choice-copy { font-size: 15px; line-height: 1.45; color: var(--muted); }
+      .status { min-height: 22px; margin: 20px 0 0; color: var(--muted); font-size: 14px; }
+      .foot { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+    </style>
+  </head>
+  <body data-screen="start">
+    <main>
+      <div class="brand"><span class="mark" aria-hidden="true">K</span><span>Kando</span></div>
+      <h1>Welcome to Kando</h1>
+      <p class="lead">Choose where you want to work. You can change this later from the tray menu.</p>
+      <div class="choices">
+        <button type="button" class="choice" id="choose-local">
+          <span class="choice-title">Use Kando on this PC</span>
+          <span class="choice-copy">Keep your boards on this PC, with no account.</span>
+        </button>
+        <button type="button" class="choice" id="choose-cloud">
+          <span class="choice-title">Sign in to Kando cloud</span>
+          <span class="choice-copy">Open your kando.here account and hosted workspaces.</span>
+        </button>
+      </div>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+      <p class="foot">Kando on this PC needs no account. Kando cloud opens in this window and keeps you signed in.</p>
+    </main>
+    <script>
+      const buttons = Array.from(document.querySelectorAll('.choice'));
+      function choose(mode) {
+        for (const button of buttons) button.disabled = true;
+        document.getElementById('status').textContent =
+          mode === 'local' ? 'Starting Kando on this PC…' : 'Opening Kando cloud…';
+        if (window.kandoDesktop) window.kandoDesktop.chooseMode(mode);
+      }
+      document.getElementById('choose-local').addEventListener('click', () => choose('local'));
+      document.getElementById('choose-cloud').addEventListener('click', () => choose('cloud'));
+    </script>
+  </body>
+</html>

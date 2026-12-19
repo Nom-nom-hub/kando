@@ -1,6 +1,6 @@
 {
   "name": "kando-desktop",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "private": true,
   "description": "Kando desktop app for Windows",
   "main": "main.cjs",
@@ -27,6 +27,9 @@
     "files": [
       "main.cjs",
       "lib.cjs",
+      "preload.cjs",
+      "start.html",
+      "offline.html",
       "package.json",
       "build/icon.png",
       "build/tray.png"

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kando cloud is offline</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --paper: #f8f4ec;
+        --card: #fffdf8;
+        --ink: #1f1b16;
+        --muted: #655d52;
+        --line: #ded5c5;
+        --ember: #c4552d;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 32px;
+      }
+      main {
+        width: min(520px, 100%);
+        padding: 34px 36px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--card);
+        text-align: center;
+      }
+      .mark {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 42px;
+        height: 42px;
+        border-radius: 11px;
+        background: var(--ink);
+        color: var(--paper);
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 25px;
+        font-weight: 700;
+        margin-bottom: 18px;
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 30px;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+      }
+      p { margin: 0 0 24px; color: var(--muted); font-size: 16px; line-height: 1.5; }
+      button {
+        appearance: none;
+        border: 0;
+        border-radius: 10px;
+        padding: 12px 24px;
+        background: var(--ink);
+        color: var(--paper);
+        font: inherit;
+        font-size: 15px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button:hover:not(:disabled),
+      button:focus-visible { background: var(--ember); outline: none; }
+      button:disabled { cursor: default; opacity: 0.65; }
+      .status { min-height: 20px; margin: 14px 0 0; font-size: 14px; color: var(--muted); }
+    </style>
+  </head>
+  <body data-screen="offline">
+    <main>
+      <div class="mark" aria-hidden="true">K</div>
+      <h1>You're offline</h1>
+      <p>Kando cloud needs an internet connection. Check your connection, then try again.</p>
+      <button type="button" id="retry-cloud">Retry</button>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+    </main>
+    <script>
+      const retry = document.getElementById('retry-cloud');
+      retry.addEventListener('click', () => {
+        retry.disabled = true;
+        document.getElementById('status').textContent = 'Trying to reach Kando cloud…';
+        if (window.kandoDesktop) window.kandoDesktop.retryCloud();
+      });
+    </script>
+  </body>
+</html>
