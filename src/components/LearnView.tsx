@@ -22,6 +22,7 @@ import {
   type LearnMedia as LearnMediaType,
   type LearnSectionId,
 } from '../lib/learn';
+import { resolveLearnMediaUrl } from '../lib/learnMedia';
 import { LogoMark } from './Brand';
 
 interface LearnViewProps {
@@ -62,6 +63,7 @@ function scrollToTop() {
 
 function LessonMedia({ media, title }: { media: LearnMediaType; title: string }) {
   const frameRef = useRef<HTMLDivElement>(null);
+  const resolvedSrc = resolveLearnMediaUrl(media.src);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [loadVideo, setLoadVideo] = useState(false);
 
@@ -105,7 +107,7 @@ function LessonMedia({ media, title }: { media: LearnMediaType; title: string })
         }`}
       >
         <img
-          src={media.src}
+          src={resolvedSrc}
           alt={media.alt}
           loading="lazy"
           decoding="async"
@@ -125,7 +127,7 @@ function LessonMedia({ media, title }: { media: LearnMediaType; title: string })
     <div ref={frameRef} className="relative aspect-[16/10] w-full overflow-hidden bg-canvas">
       <video
         ref={videoRef}
-        poster={media.poster}
+        poster={resolveLearnMediaUrl(media.poster)}
         muted
         loop
         playsInline
@@ -138,7 +140,7 @@ function LessonMedia({ media, title }: { media: LearnMediaType; title: string })
         data-media-src={media.src}
         className="h-full w-full object-cover"
       >
-        {loadVideo ? <source src={media.src} type="video/mp4" /> : null}
+        {loadVideo ? <source src={resolvedSrc} type="video/mp4" /> : null}
       </video>
       <span className="pointer-events-none absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-ink/80 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-paper shadow-sm backdrop-blur">
         <Play size={9} fill="currentColor" aria-hidden="true" />
@@ -221,6 +223,7 @@ export function LearnView({ onTry }: LearnViewProps) {
   const [query, setQuery] = useState('');
   const [activeSection, setActiveSection] = useState<LearnSectionId>('start');
   const inputRef = useRef<HTMLInputElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
 
   const filtered = useMemo(() => searchLearnLessons(query), [query]);
   const trimmedQuery = query.trim();
@@ -240,6 +243,36 @@ export function LearnView({ onTry }: LearnViewProps) {
   }, [filtered]);
 
   const totalLessons = LEARN_LESSONS.length;
+  const visibleSectionKey = visibleSections.map((entry) => entry.section.id).join('|');
+
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || !visibleSectionKey) return;
+    const ids = visibleSectionKey.split('|') as LearnSectionId[];
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const threshold = scroller.getBoundingClientRect().top + 96;
+      let current = ids[0];
+      for (const id of ids) {
+        const node = document.getElementById(`learn-section-${id}`);
+        if (node && node.getBoundingClientRect().top <= threshold) current = id;
+      }
+      setActiveSection((previous) => (previous === current ? previous : current));
+    };
+    const onScroll = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(update);
+    };
+    update();
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      scroller.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [visibleSectionKey]);
 
   const jumpTo = (id: LearnSectionId) => {
     setActiveSection(id);
@@ -253,6 +286,7 @@ export function LearnView({ onTry }: LearnViewProps) {
 
   return (
     <div
+      ref={scrollerRef}
       data-testid="learn-view"
       className="kando-scroll relative min-h-0 flex-1 overflow-y-auto overflow-x-clip bg-canvas pb-[calc(6.75rem+env(safe-area-inset-bottom))] md:pb-12"
     >
@@ -369,18 +403,24 @@ export function LearnView({ onTry }: LearnViewProps) {
           <nav
             aria-label="Lesson sections"
             data-testid="learn-index-top"
-            className="mt-4 flex flex-wrap gap-2 lg:hidden"
+            className="kando-chip-row sticky top-0 z-20 -mx-4 mt-3 flex flex-nowrap items-center gap-2 overflow-x-auto border-b border-line/70 bg-canvas/95 px-4 py-2 shadow-sm backdrop-blur sm:-mx-6 sm:px-6 lg:hidden"
           >
             {LEARN_SECTIONS.map((section) => {
               const count = sectionCounts[section.id];
               if (count === 0) return null;
               const Icon = SECTION_ICONS[section.id];
+              const active = activeSection === section.id && count > 0;
               return (
                 <button
                   key={section.id}
                   type="button"
                   onClick={() => jumpTo(section.id)}
-                  className="inline-flex h-10 items-center gap-2 rounded-full border border-line bg-surface px-3.5 text-[12.5px] font-bold text-ink-soft shadow-sm transition hover:bg-paper hover:text-ink"
+                  aria-current={active ? 'true' : undefined}
+                  className={`inline-flex h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3.5 text-[12.5px] font-bold shadow-sm transition ${
+                    active
+                      ? 'border-ember-strong bg-ember-soft text-ember-strong'
+                      : 'border-line bg-surface text-ink-soft hover:bg-paper hover:text-ink'
+                  }`}
                 >
                   <Icon size={14} aria-hidden="true" className="text-ember-strong" />
                   {section.title}
@@ -393,10 +433,13 @@ export function LearnView({ onTry }: LearnViewProps) {
           </nav>
         ) : null}
 
-        <div className="mt-5 grid gap-6 lg:grid-cols-[248px_minmax(0,1fr)] lg:items-start lg:gap-8">
+        <div className="mt-5 grid gap-6 lg:grid-cols-[248px_minmax(0,1fr)] lg:gap-8">
           {/* Desktop section index */}
-          <aside className="hidden lg:block" aria-label="Lesson guide index">
-            <div className="sticky top-4 space-y-3">
+          <aside
+            className="hidden lg:sticky lg:top-4 lg:block lg:self-start"
+            aria-label="Lesson guide index"
+          >
+            <div className="space-y-3">
               <div className="rounded-[24px] border border-line bg-paper/85 p-3.5 shadow-card backdrop-blur">
                 <p className="px-1.5 text-[10.5px] font-bold uppercase tracking-[0.15em] text-muted">
                   Guide index
@@ -412,6 +455,7 @@ export function LearnView({ onTry }: LearnViewProps) {
                         type="button"
                         disabled={count === 0}
                         onClick={() => jumpTo(section.id)}
+                        aria-current={active ? 'true' : undefined}
                         className={`flex w-full items-center gap-2.5 rounded-2xl px-2.5 py-2.5 text-left text-[13px] font-bold transition disabled:opacity-35 ${
                           active
                             ? 'bg-ember-soft text-ember-strong'
@@ -517,7 +561,7 @@ export function LearnView({ onTry }: LearnViewProps) {
                     id={`learn-section-${section.id}`}
                     data-testid={`learn-section-${section.id}`}
                     aria-labelledby={`learn-heading-${section.id}`}
-                    className="scroll-mt-4"
+                    className="scroll-mt-[4.5rem] lg:scroll-mt-4"
                   >
                     <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1.5 border-b border-line pb-3">
                       <div className="min-w-0">
