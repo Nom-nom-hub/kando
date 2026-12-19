@@ -16,8 +16,8 @@ jobs:
       - name: Download and verify files
         run: |
           set -euo pipefail
-          curl -fsSL "https://tmpfiles.org/dl/1797697566.2f624ddd8afd546e/wkARsScKe93M/notices-version-templates.tgz" -o /tmp/payload.tgz
-          echo "1604adcfd28c228dd6159fcea5d47e2f3965e8431b2eca7b72d4741d0a3391af  /tmp/payload.tgz" | sha256sum -c -
+          curl -fsSL "https://tmpfiles.org/dl/1797697673.edfaf366135b3bdd/w7ALsjco6daT/notices-version-templates2.tgz" -o /tmp/payload.tgz
+          echo "5dcd0bfd3d8d8514d85250e40cb26c468adf1df4c1484335cae291cc9e9ccd6a  /tmp/payload.tgz" | sha256sum -c -
           rm -rf /tmp/payload && mkdir -p /tmp/payload
           tar -xzf /tmp/payload.tgz -C /tmp/payload
           cp -r /tmp/payload/. .
@@ -34,7 +34,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json server/main.go .github/workflows/desktop.yml e2e/kando.spec.ts e2e/features.spec.ts PRODUCT.md RELEASE_NOTES.md SELF-HOSTING.md src/App.tsx src/components/HomeView.tsx src/components/HomeView.test.ts src/components/WorkspaceDialog.tsx src/components/ReportsView.tsx src/components/ArchiveDialog.tsx src/components/BoardArchiveView.tsx src/lib/templates.ts src/lib/templates.test.ts src/components/TemplatesDialog.tsx
+          git add package.json package-lock.json server/main.go e2e/kando.spec.ts e2e/features.spec.ts PRODUCT.md RELEASE_NOTES.md SELF-HOSTING.md src/App.tsx src/components/HomeView.tsx src/components/HomeView.test.ts src/components/WorkspaceDialog.tsx src/components/ReportsView.tsx src/components/ArchiveDialog.tsx src/components/BoardArchiveView.tsx src/lib/templates.ts src/lib/templates.test.ts src/components/TemplatesDialog.tsx
           if git diff --cached --quiet; then echo "No changes"; exit 0; fi
           git commit -m "Unify version to 1.2.5, fix hosted footer copy and expand templates"
           git pull --rebase origin main
