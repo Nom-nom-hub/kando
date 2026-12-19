@@ -16,11 +16,11 @@ import (
 	"kando/internal/store"
 )
 
-// The MCP REST API exposes a small set of card-focused operations for the
-// `kando mcp` stdio server. Every request authenticates with a workspace
-// personal access token, acts as the token's user, uses the live membership
-// role, and checks board read/write permissions on the server. There are no
-// delete, archive or sharing tools.
+// The MCP REST API exposes workspace, board, list, card, comment, checklist,
+// label and member operations for the `kando mcp` stdio server. Every request
+// authenticates with a workspace personal access token, acts as the token's
+// user, uses the live membership role, and checks workspace roles, board
+// read/write permissions and plan gates on the server.
 
 type mcpAPIError struct {
 	Status  int
@@ -358,8 +358,10 @@ func mcpLocateCard(board map[string]any, cardID string) (*mcpCardLocation, bool)
 }
 
 // mcpMoveCard moves a card inside a loaded board. It is shared by move_card
-// and complete_card. Position is "top" or "bottom" (default bottom).
-func mcpMoveCard(board map[string]any, cardID, targetListID, position string) (loc *mcpCardLocation, fromListID string, enteringDone, leavingDone bool, apiErr *mcpAPIError) {
+// and complete_card. Position is "top" or "bottom" (default bottom). When
+// index is 0 or more it is used as the zero-based position among active cards
+// in the target list and takes precedence over position.
+func mcpMoveCard(board map[string]any, cardID, targetListID, position string, index int) (loc *mcpCardLocation, fromListID string, enteringDone, leavingDone bool, apiErr *mcpAPIError) {
 	loc, ok := mcpLocateCard(board, cardID)
 	if !ok || loc.card == nil {
 		return nil, "", false, false, mcpErr(http.StatusNotFound, "Card not found. Use get_board to see current card IDs.")
@@ -404,20 +406,33 @@ func mcpMoveCard(board map[string]any, cardID, targetListID, position string) (l
 		}
 		cleaned = append(cleaned, raw)
 	}
-	activeCount := 0
+	active := make([]any, 0, len(cleaned))
+	archivedCards := []any{}
 	for _, raw := range cleaned {
-		if c, ok := raw.(map[string]any); ok && !mcpBool(c, "archived") {
-			activeCount++
+		if c, ok := raw.(map[string]any); ok && mcpBool(c, "archived") {
+			archivedCards = append(archivedCards, raw)
+			continue
 		}
+		active = append(active, raw)
 	}
-	insertAt := activeCount
+	insertAt := len(active)
 	if position == "top" {
 		insertAt = 0
 	}
+	if index >= 0 {
+		insertAt = index
+	}
+	if insertAt < 0 {
+		insertAt = 0
+	}
+	if insertAt > len(active) {
+		insertAt = len(active)
+	}
 	nextCards := make([]any, 0, len(cleaned)+1)
-	nextCards = append(nextCards, cleaned[:insertAt]...)
+	nextCards = append(nextCards, active[:insertAt]...)
 	nextCards = append(nextCards, loc.card)
-	nextCards = append(nextCards, cleaned[insertAt:]...)
+	nextCards = append(nextCards, active[insertAt:]...)
+	nextCards = append(nextCards, archivedCards...)
 	targetList["cards"] = nextCards
 	targetList["sort"] = nil
 
@@ -812,8 +827,9 @@ func (s *Server) handleMCPBoard(w http.ResponseWriter, r *http.Request) {
 		lm, ok := rawLabel.(map[string]any)
 		if ok {
 			labelsView = append(labelsView, map[string]any{
-				"id":   mcpString(lm, "id"),
-				"name": mcpString(lm, "name"),
+				"id":    mcpString(lm, "id"),
+				"name":  mcpString(lm, "name"),
+				"color": mcpString(lm, "color"),
 			})
 		}
 	}
@@ -896,6 +912,7 @@ func (s *Server) handleMCPSearch(w http.ResponseWriter, r *http.Request) {
 	needle := strings.ToLower(query)
 	matches := []map[string]any{}
 	truncated := false
+searchBoards:
 	for _, rec := range recs {
 		if boardFilter != "" && rec.ID != boardFilter {
 			continue
@@ -903,6 +920,27 @@ func (s *Server) handleMCPSearch(w http.ResponseWriter, r *http.Request) {
 		var board map[string]any
 		if err := json.Unmarshal([]byte(rec.Data), &board); err != nil || mcpBool(board, "archived") {
 			continue
+		}
+		boardMatch, boardSnippet := "", ""
+		if strings.Contains(strings.ToLower(mcpString(board, "title")), needle) {
+			boardMatch = "board_title"
+		} else if strings.Contains(strings.ToLower(mcpString(board, "description")), needle) {
+			boardMatch = "board_description"
+			boardSnippet = mcpSnippet(mcpString(board, "description"), query)
+		}
+		if boardMatch != "" {
+			if len(matches) >= limit {
+				truncated = true
+				break searchBoards
+			}
+			matches = append(matches, map[string]any{
+				"type":        "board",
+				"board_id":    mcpString(board, "id"),
+				"board_title": mcpString(board, "title"),
+				"title":       mcpString(board, "title"),
+				"match":       boardMatch,
+				"snippet":     boardSnippet,
+			})
 		}
 		for _, rawList := range mcpSlice(board, "lists") {
 			list, ok := rawList.(map[string]any)
@@ -915,6 +953,7 @@ func (s *Server) handleMCPSearch(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				matchField, snippet := "", ""
+				commentID, commentAuthor := "", ""
 				if strings.Contains(strings.ToLower(mcpString(card, "title")), needle) {
 					matchField = "title"
 				} else if strings.Contains(strings.ToLower(mcpString(card, "description")), needle) {
@@ -926,6 +965,8 @@ func (s *Server) handleMCPSearch(w http.ResponseWriter, r *http.Request) {
 						if ok && strings.Contains(strings.ToLower(mcpString(comment, "text")), needle) {
 							matchField = "comment"
 							snippet = mcpSnippet(mcpString(comment, "text"), query)
+							commentID = mcpString(comment, "id")
+							commentAuthor = mcpString(comment, "author")
 							break
 						}
 					}
@@ -954,9 +995,10 @@ func (s *Server) handleMCPSearch(w http.ResponseWriter, r *http.Request) {
 				}
 				if len(matches) >= limit {
 					truncated = true
-					break
+					break searchBoards
 				}
-				matches = append(matches, map[string]any{
+				match := map[string]any{
+					"type":        "card",
 					"board_id":    mcpString(board, "id"),
 					"board_title": mcpString(board, "title"),
 					"list_id":     mcpString(list, "id"),
@@ -967,14 +1009,13 @@ func (s *Server) handleMCPSearch(w http.ResponseWriter, r *http.Request) {
 					"snippet":     snippet,
 					"completed":   mcpCardCompleted(board, list, card),
 					"due_date":    card["dueDate"],
-				})
+				}
+				if commentID != "" {
+					match["comment_id"] = commentID
+					match["comment_author"] = commentAuthor
+				}
+				matches = append(matches, match)
 			}
-			if truncated {
-				break
-			}
-		}
-		if truncated {
-			break
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -1287,23 +1328,19 @@ func (s *Server) handleMCPMoveCard(w http.ResponseWriter, r *http.Request) {
 		writeMCPErr(w, apiErr)
 		return
 	}
-	position := "bottom"
-	if raw, exists := req["position"]; exists && raw != nil {
-		sVal, isStr := raw.(string)
-		if !isStr {
-			writeErr(w, http.StatusBadRequest, "position must be “top” or “bottom”.")
-			return
-		}
-		position = strings.ToLower(strings.TrimSpace(sVal))
-		if position != "top" && position != "bottom" {
-			writeErr(w, http.StatusBadRequest, "position must be “top” or “bottom”.")
-			return
-		}
+	if apiErr := mcpCheckFields(req, "card move", "list_id,position,index"); apiErr != nil {
+		writeMCPErr(w, apiErr)
+		return
+	}
+	position, index, apiErr := mcpParsePosition(req)
+	if apiErr != nil {
+		writeMCPErr(w, apiErr)
+		return
 	}
 	boardID := r.PathValue("id")
 	cardID := r.PathValue("card_id")
 	resp, apiErr := s.mcpMutateBoard(r, a, boardID, func(board map[string]any, now time.Time, nowStr string) (map[string]any, *mcpAPIError) {
-		loc, fromListID, enteringDone, leavingDone, apiErr := mcpMoveCard(board, cardID, listID, position)
+		loc, fromListID, enteringDone, leavingDone, apiErr := mcpMoveCard(board, cardID, listID, position, index)
 		if apiErr != nil {
 			return nil, apiErr
 		}
@@ -1371,7 +1408,7 @@ func (s *Server) handleMCPCompleteCard(w http.ResponseWriter, r *http.Request) {
 		}
 		// Move to the bottom of the Done list so the board keeps the same
 		// completion rule as the web app.
-		loc, _, _, _, apiErr := mcpMoveCard(board, cardID, doneListID, "bottom")
+		loc, _, _, _, apiErr := mcpMoveCard(board, cardID, doneListID, "bottom", -1)
 		if apiErr != nil {
 			return nil, apiErr
 		}

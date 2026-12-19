@@ -277,9 +277,16 @@ func TestKandoMCPStdioEndToEnd(t *testing.T) {
 	// tools/list has every required tool with a clear object schema.
 	toolList := proc.listTools()
 	expectedTools := []string{
-		"list_workspaces", "list_boards", "get_board", "search_cards", "create_card",
-		"update_card", "move_card", "complete_card", "add_comment", "list_inbox",
-		"list_due", "add_checklist",
+		"list_workspaces", "get_workspace", "update_workspace", "list_members",
+		"list_boards", "create_board", "get_board", "update_board", "archive_board",
+		"unarchive_board", "delete_board", "create_list", "update_list", "move_list",
+		"archive_list", "unarchive_list", "delete_list", "search_cards", "create_card",
+		"update_card", "move_card", "complete_card", "archive_card", "unarchive_card",
+		"delete_card", "assign_member", "unassign_member", "add_comment", "list_comments",
+		"edit_comment", "delete_comment", "list_checklists", "add_checklist",
+		"update_checklist", "delete_checklist", "add_checklist_item", "update_checklist_item",
+		"delete_checklist_item", "list_labels", "create_label", "update_label",
+		"delete_label", "list_inbox", "list_due",
 	}
 	seen := map[string]map[string]any{}
 	for _, tool := range toolList {

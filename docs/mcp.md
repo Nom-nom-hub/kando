@@ -138,22 +138,65 @@ For Freebuff CLI, edit `.agents/mcp.json` in the project (or `~/.agents/mcp.json
 
 Freebuff CLI resolves `$KANDO_TOKEN` in `env` from your shell, so you can write `"KANDO_TOKEN": "$KANDO_TOKEN"` instead of pasting the token after you export it. In Freebuff Desktop, open **Settings → MCP → Add server** and paste the same JSON. Approve the server when Freebuff asks, then allow the Kando tools you want. Use the full path to `kando` if it is not on `PATH`.
 
-## 4. Tools
+## 4. Tools and HTTP routes
 
-| Tool | What it does |
-| --- | --- |
-| `list_workspaces` | List the workspace this token can access and your role. |
-| `list_boards` | List readable boards with list and card counts. Private boards of other users are hidden. |
-| `get_board` | Read one board with lists, cards, labels, members, checklists and completion state. |
-| `search_cards` | Search readable boards by title, description, comment or checklist text. |
-| `create_card` | Create a card in an active list you can edit. |
-| `update_card` | Change title, description, priority, due date, start date, labels or members. |
-| `move_card` | Move a card to another active list, or reorder it at the top or bottom. |
-| `complete_card` | Move a card to the board's Done list, or set the completion flag when there is no Done list. |
-| `add_comment` | Add a comment as your account; `@Name` mentions notify teammates. |
-| `list_inbox` | List your own notifications, newest first. Other users' inboxes are never shown. |
-| `list_due` | List incomplete cards that are overdue or due within a number of days. |
-| `add_checklist` | Add a checklist with items to a card. |
+The MCP tools and the `/api/mcp` HTTP API stay in sync: each tool calls one route below, and every route has a tool. All requests need `Authorization: Bearer kando_pat_…` with a workspace token.
+
+| Tool | HTTP route | What it does | Example arguments |
+| --- | --- | --- | --- |
+| `list_workspaces` | `GET /api/mcp/workspaces` | List the workspace this token can access and your role. | none |
+| `get_workspace` | `GET /api/mcp/workspace` | Read workspace details: name, description, default background, collections and your role. | none |
+| `update_workspace` | `PATCH /api/mcp/workspace` | Change workspace name, description, default background or collections. Requires a workspace Admin. Collections need Pro or Team. | `{"name":"Acme","default_background":"grove"}` |
+| `list_members` | `GET /api/mcp/workspace/members` | List workspace members with IDs, names, emails and roles. | none |
+| `list_boards` | `GET /api/mcp/boards` | List readable boards with list and card counts. Private boards of other users stay hidden. | `{"include_archived":true}` |
+| `create_board` | `POST /api/mcp/boards` | Create a board with web app defaults: eight colored labels, sunset background and a default “To do” list. Requires Member or Admin. | `{"title":"Launch","lists":["Backlog","Done"]}` |
+| `get_board` | `GET /api/mcp/boards/{id}` | Read one board with lists, cards, labels, members and checklists. | `{"board_id":"board_123","include_archived":true}` |
+| `update_board` | `PATCH /api/mcp/boards/{id}` | Rename a board or change its description or visibility. Visibility changes need a workspace Admin or board Admin. | `{"board_id":"board_123","title":"Launch 2","description":"Q1 work"}` |
+| `archive_board` | `POST /api/mcp/boards/{id}/archive` | Archive a board. It stays readable with `include_archived`. | `{"board_id":"board_123"}` |
+| `unarchive_board` | `POST /api/mcp/boards/{id}/unarchive` | Restore an archived board. | `{"board_id":"board_123"}` |
+| `delete_board` | `DELETE /api/mcp/boards/{id}` | Permanently delete a board and all its lists and cards. Needs workspace Admin or board Admin. | `{"board_id":"board_123"}` |
+| `create_list` | `POST /api/mcp/boards/{id}/lists` | Create a list at the end of a board. | `{"board_id":"board_123","title":"Review","is_done_list":false}` |
+| `update_list` | `PATCH /api/mcp/boards/{id}/lists/{list_id}` | Rename a list or change its description, `is_done_list` flag or color. | `{"board_id":"board_123","list_id":"list_123","title":"QA","is_done_list":true}` |
+| `move_list` | `POST /api/mcp/boards/{id}/lists/{list_id}/move` | Reorder a list by `position` (`top`/`bottom`) or zero-based `index`. | `{"board_id":"board_123","list_id":"list_123","position":"top"}` |
+| `archive_list` | `POST /api/mcp/boards/{id}/lists/{list_id}/archive` | Archive a list and keep its cards. | `{"board_id":"board_123","list_id":"list_123"}` |
+| `unarchive_list` | `POST /api/mcp/boards/{id}/lists/{list_id}/unarchive` | Restore an archived list. | `{"board_id":"board_123","list_id":"list_123"}` |
+| `delete_list` | `DELETE /api/mcp/boards/{id}/lists/{list_id}` | Permanently delete a list and all its cards. | `{"board_id":"board_123","list_id":"list_123"}` |
+| `search_cards` | `GET /api/mcp/search` | Search boards by title or description, and cards by title, description, comment or checklist text. | `{"query":"onboarding","limit":10}` |
+| `create_card` | `POST /api/mcp/boards/{id}/cards` | Create a card at the bottom of an active list. | `{"board_id":"board_123","list_id":"list_123","title":"Fix login"}` |
+| `update_card` | `PATCH /api/mcp/boards/{id}/cards/{card_id}` | Change title, description, priority, dates, labels or members. | `{"board_id":"board_123","card_id":"card_123","priority":"high","labels":["Bug"]}` |
+| `move_card` | `POST /api/mcp/boards/{id}/cards/{card_id}/move` | Move a card to any active list and position (`top`, `bottom` or zero-based `index`). | `{"board_id":"board_123","card_id":"card_123","list_id":"list_done","index":0}` |
+| `complete_card` | `POST /api/mcp/boards/{id}/cards/{card_id}/complete` | Move a card to the Done list, or set the completion flag when there is no Done list. | `{"board_id":"board_123","card_id":"card_123"}` |
+| `archive_card` | `POST /api/mcp/boards/{id}/cards/{card_id}/archive` | Archive an active card. | `{"board_id":"board_123","card_id":"card_123"}` |
+| `unarchive_card` | `POST /api/mcp/boards/{id}/cards/{card_id}/unarchive` | Restore an archived card. | `{"board_id":"board_123","card_id":"card_123"}` |
+| `delete_card` | `DELETE /api/mcp/boards/{id}/cards/{card_id}` | Permanently delete a card. | `{"board_id":"board_123","card_id":"card_123"}` |
+| `assign_member` | `POST /api/mcp/boards/{id}/cards/{card_id}/members` | Assign a real workspace member by ID or name. | `{"board_id":"board_123","card_id":"card_123","member":"Teck"}` |
+| `unassign_member` | `DELETE /api/mcp/boards/{id}/cards/{card_id}/members/{member_id}` | Remove a workspace member from a card by ID or name. | `{"board_id":"board_123","card_id":"card_123","member":"Teck"}` |
+| `add_comment` | `POST /api/mcp/boards/{id}/cards/{card_id}/comments` | Add a comment as your account; `@Name` mentions notify teammates. | `{"board_id":"board_123","card_id":"card_123","text":"Ready for review"}` |
+| `list_comments` | `GET /api/mcp/boards/{id}/cards/{card_id}/comments` | List comments on a card. | `{"board_id":"board_123","card_id":"card_123"}` |
+| `edit_comment` | `PATCH /api/mcp/boards/{id}/cards/{card_id}/comments/{comment_id}` | Edit a comment's text. | `{"board_id":"board_123","card_id":"card_123","comment_id":"comment_123","text":"Updated"}` |
+| `delete_comment` | `DELETE /api/mcp/boards/{id}/cards/{card_id}/comments/{comment_id}` | Delete a comment. | `{"board_id":"board_123","card_id":"card_123","comment_id":"comment_123"}` |
+| `add_checklist` | `POST /api/mcp/boards/{id}/cards/{card_id}/checklists` | Add a checklist with unchecked items. | `{"board_id":"board_123","card_id":"card_123","title":"QA","items":["Check logs"]}` |
+| `list_checklists` | `GET /api/mcp/boards/{id}/cards/{card_id}/checklists` | List checklists and items on a card. | `{"board_id":"board_123","card_id":"card_123"}` |
+| `update_checklist` | `PATCH /api/mcp/boards/{id}/cards/{card_id}/checklists/{checklist_id}` | Rename a checklist. | `{"board_id":"board_123","card_id":"card_123","checklist_id":"checklist_123","title":"QA steps"}` |
+| `delete_checklist` | `DELETE /api/mcp/boards/{id}/cards/{card_id}/checklists/{checklist_id}` | Delete a checklist. | `{"board_id":"board_123","card_id":"card_123","checklist_id":"checklist_123"}` |
+| `add_checklist_item` | `POST /api/mcp/boards/{id}/cards/{card_id}/checklists/{checklist_id}/items` | Add an unchecked item to a checklist. | `{"board_id":"board_123","card_id":"card_123","checklist_id":"checklist_123","text":"Run smoke test"}` |
+| `update_checklist_item` | `PATCH /api/mcp/boards/{id}/cards/{card_id}/checklists/{checklist_id}/items/{item_id}` | Change item text and/or toggle done. | `{"board_id":"board_123","card_id":"card_123","checklist_id":"checklist_123","item_id":"item_123","done":true}` |
+| `delete_checklist_item` | `DELETE /api/mcp/boards/{id}/cards/{card_id}/checklists/{checklist_id}/items/{item_id}` | Remove an item from a checklist. | `{"board_id":"board_123","card_id":"card_123","checklist_id":"checklist_123","item_id":"item_123"}` |
+| `list_labels` | `GET /api/mcp/boards/{id}/labels` | List labels on a readable board with colors. | `{"board_id":"board_123"}` |
+| `create_label` | `POST /api/mcp/boards/{id}/labels` | Create a label. Color is optional; the next palette color is used when omitted. | `{"board_id":"board_123","name":"Urgent","color":"#E0653E"}` |
+| `update_label` | `PATCH /api/mcp/boards/{id}/labels/{label_id}` | Rename a label and/or change its color. | `{"board_id":"board_123","label_id":"label_123","name":"Critical","color":"#D9482B"}` |
+| `delete_label` | `DELETE /api/mcp/boards/{id}/labels/{label_id}` | Delete a label and remove it from every card on the board. | `{"board_id":"board_123","label_id":"label_123"}` |
+| `list_inbox` | `GET /api/mcp/inbox` | List your own notifications, newest first. | `{"limit":10,"unread_only":true}` |
+| `list_due` | `GET /api/mcp/due` | List incomplete cards that are overdue or due within a number of days. | `{"days":7}` |
+
+For `move_card` and `move_list`, you can also pass `position` as a zero-based number instead of `index`. The HTTP API accepts the same JSON body as the tool arguments, with path IDs in the URL. For example:
+
+```bash
+curl -s -X PATCH "$KANDO_URL/api/mcp/boards/board_123/labels/label_123" \
+  -H "Authorization: Bearer $KANDO_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Critical","color":"#D9482B"}'
+```
 
 Each tool returns compact JSON text with the IDs needed for the next call. On a permission or validation error, the tool returns `isError: true` with a clear message.
 
@@ -161,8 +204,9 @@ Each tool returns compact JSON text with the IDs needed for the next call. On a 
 
 - **Acts as you:** every request uses the token's user, workspace and current role. Viewer roles (Observer, Guest) and board-level observer/guest overrides cannot write.
 - **Private data stays private:** private boards you cannot read are omitted from lists and search and look missing by ID. Inbox notifications are only your own.
-- **No destructive tools:** MCP has no delete, archive, share, permission or bulk tools. `update_card` rejects those fields. No destructive action exists to confirm.
-- **Plan rules stay enforced:** MCP saves use the same server checks as the web app, including automation plan rules. It cannot bypass license or plan caps.
+- **Destructive tools exist:** `delete_board`, `delete_list`, `delete_card`, `delete_label`, `delete_comment`, `delete_checklist` and `delete_checklist_item` permanently remove data. Archive and unarchive tools keep data and can be reversed. Delete board needs a workspace Admin or board Admin; other deletes need edit access to the board. Viewer roles get a clear permission error.
+- **Sharing stays protected:** `update_board` can change visibility only for a workspace Admin or board Admin. Other board editors cannot change sharing.
+- **Plan rules stay enforced:** MCP saves use the same server checks as the web app, including automation plan rules and the Pro/Team portfolios gate for workspace collections. It cannot bypass license or plan caps.
 - **Rate limit:** each token allows 120 requests per minute. A 429 response tells the agent how many seconds to wait and includes `Retry-After`.
 - **Revocation:** revoking a token stops it immediately, including for a running agent process.
 
@@ -174,6 +218,10 @@ Each tool returns compact JSON text with the IDs needed for the next call. On a 
 - "Create a high-priority card in Backlog from this bug report and add the reproduction steps as a checklist."
 - "Add a comment to card card_123 with a short status update and mention @Teck."
 - "Check my inbox and tell me which mentions still need a reply."
+- "Create a board called Website refresh with Backlog, In progress and Done lists, then add the default labels check."
+- "Set up a new label called Urgent, put it on every high-priority card in Launch, and list what changed."
+- "Clean up old cards: archive the duplicate cards in Done and tell me which ones you archived."
+- "Rename the workspace to Acme and update its description."
 
 ## 7. Troubleshooting
 
