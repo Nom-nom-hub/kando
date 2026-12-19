@@ -177,9 +177,7 @@ html[data-theme="dark"] {
 }
 
 @keyframes kando-status-fade {
-  0% {
-    opacity: 1;
-  }
+  0%,
   82% {
     opacity: 1;
   }
@@ -978,7 +976,7 @@ html.pane-resizing * {
   .kando-card .card-quick-actions {
     position: static;
     display: flex;
-    margin: 0 0 0.75rem 0;
+    margin: 0 0.875rem 0.75rem;
     padding: 0.35rem 0 0;
     border: 0;
     border-top: 1px solid var(--color-line);
