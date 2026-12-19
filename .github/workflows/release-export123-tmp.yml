@@ -1,0 +1,36 @@
+name: Release export 1.2.3 temp
+
+on:
+  push:
+    branches: [main]
+    paths: ['export123.ready']
+
+permissions:
+  contents: write
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download release assets and upload mirror bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/release
+          gh release download v1.2.3 --repo "$GITHUB_REPOSITORY" --dir /tmp/release
+          ls -lh /tmp/release
+          tar -cf /tmp/mirror-bundle.tar -C /tmp/release .
+          sha256sum /tmp/mirror-bundle.tar | awk '{print $1}' > export123-sha.txt
+          curl -fsS -F 'file=@/tmp/mirror-bundle.tar' https://tmpfiles.org/api/v1/upload -o /tmp/upload.json
+          cat /tmp/upload.json
+          python3 -c "import json; print(json.load(open('/tmp/upload.json'))['data']['url'])" > export123-url.txt
+          cat export123-url.txt
+          git config user.name 'Kando Release Bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git add export123-url.txt export123-sha.txt
+          git commit -m 'Record v1.2.3 release export URL'
+          git push origin HEAD:main
