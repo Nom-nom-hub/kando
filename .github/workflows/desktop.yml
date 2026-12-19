@@ -62,7 +62,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path desktop/resources/server | Out-Null
           Push-Location server
-          go build -trimpath -ldflags "-s -w -X main.Version=1.2.5" -o ../desktop/resources/server/kando.exe .
+          go build -trimpath -ldflags "-s -w -X main.Version=1.2.6" -o ../desktop/resources/server/kando.exe .
           Pop-Location
           Get-Item desktop/resources/server/kando.exe | Select-Object FullName, Length
 
