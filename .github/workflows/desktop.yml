@@ -1,0 +1,95 @@
+name: Build Kando desktop (Windows)
+
+# Builds the Windows desktop app shell and NSIS installer on windows-latest and
+# uploads the installer as a downloadable artifact. No release or tag is created.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'desktop/**'
+      - 'server/**'
+      - 'src/**'
+      - 'public/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/desktop.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - 'server/**'
+      - 'src/**'
+      - 'public/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Typecheck, unit tests and desktop logic tests
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Build web app and embed it in the server
+        run: |
+          npm run build
+          npm run sync:web
+
+      - name: Build Go sidecar for Windows
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path desktop/resources/server | Out-Null
+          Push-Location server
+          go build -trimpath -ldflags "-s -w -X main.Version=1.2.2" -o ../desktop/resources/server/kando.exe .
+          Pop-Location
+          Get-Item desktop/resources/server/kando.exe | Select-Object FullName, Length
+
+      - name: Install desktop dependencies
+        run: npm ci --prefix desktop
+
+      - name: Smoke test the Electron shell
+        shell: pwsh
+        env:
+          KANDO_SERVER_BIN: ${{ github.workspace }}\desktop\resources\server\kando.exe
+        run: |
+          Push-Location desktop
+          .\node_modules\.bin\electron.cmd . --smoke-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+
+      - name: Real sidecar integration test
+        shell: pwsh
+        run: node desktop/test/integration.mjs desktop/resources/server/kando.exe
+
+      - name: Build Windows installer (per-user NSIS)
+        run: npm --prefix desktop run dist:win
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kando-Setup-windows-x64
+          path: desktop/dist/Kando-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 14
