@@ -1,0 +1,35 @@
+name: Apply Kando 1.2.7 release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: contains(github.event.head_commit.message, 'REL127-849FCA')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Decode patch
+        run: gzip -dc .github/release-1.2.7.patch.gz > /tmp/release.patch
+      - name: Apply patch
+        run: git apply --binary /tmp/release.patch
+      - name: Remove temporary files
+        run: git rm -q .github/release-1.2.7.patch.gz .github/workflows/apply-release-1.2.7.yml .github/workflows/release-1.2.7.yml
+      - name: Commit release
+        run: |
+          git config user.name "Teck"
+          git config user.email "ftwenty903@gmail.com"
+          git add -A
+          git commit -m "Release Kando 1.2.7"
+      - name: Tag v1.2.7
+        run: git tag -a v1.2.7 -m "Kando 1.2.7"
+      - name: Push main
+        run: git push origin HEAD:main
+      - name: Push tag
+        run: git push origin refs/tags/v1.2.7
