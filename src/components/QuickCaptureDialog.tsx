@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Inbox, Plus, X } from 'lucide-react';
 import type { KandoState } from '../types';
+import { getActiveWorkspace, getWorkspaceBoards } from '../lib/roles';
 import { Modal } from './Modal';
 
 interface QuickCaptureDialogProps {
@@ -20,7 +21,11 @@ export function QuickCaptureDialog({
   onCapture,
   onCaptureFromTemplate,
 }: QuickCaptureDialogProps) {
-  const boards = useMemo(() => workspace.boards.filter((board) => !board.archived), [workspace.boards]);
+  const activeWorkspace = getActiveWorkspace(workspace);
+  const boards = useMemo(
+    () => getWorkspaceBoards(workspace, activeWorkspace.id).filter((board) => !board.archived),
+    [workspace, activeWorkspace.id],
+  );
   const initialBoard =
     boards.find((board) => board.id === defaultBoardId) ?? boards[0] ?? null;
   const initialList =
@@ -39,6 +44,13 @@ export function QuickCaptureDialog({
   const board = boards.find((item) => item.id === boardId) ?? null;
   const activeLists = board ? board.lists.filter((list) => !list.archived) : [];
   const templates = board?.cardTemplates ?? [];
+
+  useEffect(() => {
+    if (!boards.some((item) => item.id === boardId)) {
+      const nextBoard = boards.find((item) => item.id === defaultBoardId) ?? boards[0] ?? null;
+      setBoardId(nextBoard?.id ?? '');
+    }
+  }, [boards, boardId, defaultBoardId]);
 
   useEffect(() => {
     if (!activeLists.some((list) => list.id === listId)) {

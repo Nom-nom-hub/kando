@@ -7,7 +7,7 @@ import {
   plannerWeekRangeLabel,
   shiftPlannerWeek,
 } from '../lib/planner';
-import { getActiveWorkspace } from '../lib/roles';
+import { getActiveWorkspace, getWorkspaceBoards } from '../lib/roles';
 import { PRIORITY_LABELS } from '../lib/listSort';
 import { priorityBadgeClass } from './CardExtras';
 import { MobileChipsRow, MobileFilterButton, MobileSheet, MobileSheetFooter } from './MobileSheet';
@@ -30,6 +30,11 @@ export function PlannerView({
   compact = false,
 }: PlannerViewProps) {
   const activeWorkspace = getActiveWorkspace(workspace);
+  const hasBoards = useMemo(
+    () =>
+      getWorkspaceBoards(workspace, activeWorkspace.id).some((board) => !board.archived),
+    [workspace, activeWorkspace.id],
+  );
   const [anchor, setAnchor] = useState(() => new Date(now));
   const [hideDone, setHideDone] = useState(false);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
@@ -102,10 +107,12 @@ export function PlannerView({
                 <CalendarDays size={19} aria-hidden="true" />
               </div>
               <h3 className="mt-2 font-display text-[18px] font-semibold tracking-[-0.02em] text-ink">
-                No due dates this week
+                {hasBoards ? 'No due dates this week' : 'No boards yet'}
               </h3>
               <p className="mt-1 text-[13px] leading-snug text-muted">
-                Give a card a due date on any board and it will show here.
+                {hasBoards
+                  ? 'Give a card a due date on any board and it will show here.'
+                  : 'Create a board to plan cards by week.'}
               </p>
             </div>
           ) : (
@@ -263,24 +270,31 @@ export function PlannerView({
               <CalendarDays size={24} aria-hidden="true" />
             </div>
             <h2 className="mt-4 font-display text-[26px] font-semibold tracking-[-0.02em] text-ink">
-              No due dates this week
+              {hasBoards ? 'No due dates this week' : 'No boards yet'}
             </h2>
             <p className="mx-auto mt-1.5 max-w-[440px] text-sm leading-relaxed text-muted">
-              Give a card a due date on any board and it will appear in this week view. You can
-              also move to the next week or create a new card.
+              {hasBoards
+                ? 'Give a card a due date on any board and it will appear in this week view. You can also move to the next week or create a new card.'
+                : 'Create your first board to plan work by week. Cards with due dates will show here, and you can move to the next week at any time.'}
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={onGoHome}
-                className="inline-flex h-11 items-center gap-2 rounded-full bg-ink px-5 text-sm font-bold text-paper transition hover:bg-[#2b352f]"
-              >
-                Open a board
-              </button>
+              {hasBoards ? (
+                <button
+                  type="button"
+                  onClick={onGoHome}
+                  className="inline-flex h-11 items-center gap-2 rounded-full bg-ink px-5 text-sm font-bold text-paper transition hover:bg-[#2b352f]"
+                >
+                  Open a board
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={onNewBoard}
-                className="inline-flex h-11 items-center gap-2 rounded-full border border-line-strong bg-surface px-5 text-sm font-bold text-ink transition hover:bg-canvas"
+                className={`inline-flex h-11 items-center gap-2 rounded-full px-5 text-sm font-bold transition ${
+                  hasBoards
+                    ? 'border border-line-strong bg-surface text-ink hover:bg-canvas'
+                    : 'bg-ink text-paper hover:bg-[#2b352f]'
+                }`}
               >
                 <Plus size={16} aria-hidden="true" />
                 New board

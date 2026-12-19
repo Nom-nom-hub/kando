@@ -83,6 +83,11 @@ import {
 import { nextIso } from './lib/ids';
 import { migrateState } from './lib/migration';
 import {
+  NO_BOARDS_BANNER,
+  activeWorkspaceHasBoards,
+  clearNoBoardsBanner,
+} from './lib/notices';
+import {
   createCardFromTemplate,
   recordRecentBoard,
   setViewAsMember,
@@ -338,6 +343,12 @@ export default function App() {
   const [toast, setToast] = useState<ToastData | null>(null);
   const [inlineBanner, setInlineBanner] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const hasWorkspaceBoards = workspace ? activeWorkspaceHasBoards(workspace) : false;
+
+  // A "create a board first" prompt must not outlive the empty workspace.
+  useEffect(() => {
+    setInlineBanner((current) => clearNoBoardsBanner(current, hasWorkspaceBoards));
+  }, [hasWorkspaceBoards]);
 
   const broadcastLocal = useCallback(
     (next: KandoState) => {
@@ -1236,7 +1247,7 @@ export default function App() {
     const target =
       recent ?? boards.find((board) => !board.archived && board.workspaceId === activeId)?.id;
     if (target) navigateBoard(target);
-    else showBanner('Create a board first.');
+    else showBanner(NO_BOARDS_BANNER.board);
   };
 
   const modalOpen =
@@ -1487,7 +1498,7 @@ export default function App() {
   const openViewForBoard = (mode: BoardViewMode) => {
     const target = findTargetBoard();
     if (!target) {
-      showBanner('Create a board first to open this view.');
+      showBanner(NO_BOARDS_BANNER.view);
       return;
     }
     commit(
@@ -1500,7 +1511,7 @@ export default function App() {
   const openAutomationPanel = () => {
     const target = findTargetBoard();
     if (!target) {
-      showBanner('Create a board first to use automation.');
+      showBanner(NO_BOARDS_BANNER.automation);
       return;
     }
     if (!currentBoard || currentBoard.id !== target.id) navigateBoard(target.id);
@@ -1929,7 +1940,7 @@ export default function App() {
     );
     const target = recent ?? workspaceBoards[0]?.id;
     if (target) navigateBoard(target);
-    else showBanner('Create a board first.');
+    else showBanner(NO_BOARDS_BANNER.board);
   };
 
   const showWorkspaceBar = widePanes
@@ -1979,7 +1990,10 @@ export default function App() {
   ) : null;
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-canvas" data-shell="kando">
+    <div
+      className="fixed inset-x-0 top-0 flex h-dvh flex-col overflow-hidden bg-canvas pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
+      data-shell="kando"
+    >
       <AppHeader
         workspace={workspace}
         board={currentBoard}
