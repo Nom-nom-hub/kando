@@ -208,7 +208,7 @@ func TestGitHubWebhookMovesCardsAndLinksPRsAndCommits(t *testing.T) {
 
 	// Missing or wrong signature is refused.
 	pullOpened := map[string]any{
-		"action": "opened",
+		"action":     "opened",
 		"repository": map[string]any{"full_name": "acme/website"},
 		"pull_request": map[string]any{
 			"number": float64(12), "title": "Fix login bug on Safari", "html_url": "https://github.com/acme/website/pull/12",
@@ -250,7 +250,7 @@ func TestGitHubWebhookMovesCardsAndLinksPRsAndCommits(t *testing.T) {
 
 	// Merging the PR moves the card to Done and updates the link state.
 	pullMerged := map[string]any{
-		"action": "closed",
+		"action":     "closed",
 		"repository": map[string]any{"full_name": "acme/website"},
 		"pull_request": map[string]any{
 			"number": float64(12), "title": "Fix login bug on Safari", "html_url": "https://github.com/acme/website/pull/12",
