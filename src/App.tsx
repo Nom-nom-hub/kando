@@ -57,6 +57,7 @@ import {
   setDensity,
   setDisplayName,
   setTheme,
+  updateCard,
 } from './lib/boardState';
 import {
   exportWorkspaceJson,
@@ -313,6 +314,7 @@ export default function App() {
   const [quickCaptureOpen, setQuickCaptureOpen] = useState<{
     boardId?: string;
     listId?: string;
+    dueDate?: string;
   } | null>(null);
   const [inboxOpen, setInboxOpen] = useState(false);
   const [archiveDialogOpen, setArchiveDialogOpen] = useState(false);
@@ -1143,12 +1145,19 @@ export default function App() {
     showToast(`CSV for “${truncate(board.title, 30)}” downloaded.`, undefined, 3500);
   };
 
-  const handleCapture = (title: string, boardId: string, listId: string) => {
+  const handleCapture = (
+    title: string,
+    boardId: string,
+    listId: string,
+    dueDate?: string,
+  ) => {
     const displayName = workspaceRef.current?.settings.displayName ?? 'You';
-    commit(
-      (state) => addCard(state, boardId, listId, title, undefined, displayName),
-      `Capture “${truncate(title, 40)}”`,
-    );
+    const cardId = makeId('card');
+    commit((state) => {
+      let next = addCard(state, boardId, listId, title, cardId, displayName);
+      if (dueDate) next = updateCard(next, boardId, cardId, { dueDate }, displayName);
+      return next;
+    }, `Capture “${truncate(title, 40)}”`);
     setQuickCaptureOpen(null);
     showToast(
       `Captured “${truncate(title, 40)}”.`,
@@ -1157,24 +1166,39 @@ export default function App() {
     );
   };
 
-  const handleCaptureFromTemplate = (templateId: string, boardId: string, listId: string) => {
+  const handleCaptureFromTemplate = (
+    templateId: string,
+    boardId: string,
+    listId: string,
+    dueDate?: string,
+  ) => {
     const displayName = workspaceRef.current?.settings.displayName ?? 'You';
-    commit(
-      (state) => createCardFromTemplate(state, boardId, listId, templateId, displayName),
-      'Capture card from template',
-    );
+    commit((state) => {
+      const targetBoard = state.boards.find((item) => item.id === boardId);
+      const targetList = targetBoard?.lists.find((item) => item.id === listId);
+      const beforeIds = new Set(targetList?.cards.map((card) => card.id) ?? []);
+      let next = createCardFromTemplate(state, boardId, listId, templateId, displayName);
+      if (dueDate) {
+        const created = next.boards
+          .find((item) => item.id === boardId)
+          ?.lists.find((item) => item.id === listId)
+          ?.cards.find((card) => !beforeIds.has(card.id));
+        if (created) next = updateCard(next, boardId, created.id, { dueDate }, displayName);
+      }
+      return next;
+    }, 'Capture card from template');
     setQuickCaptureOpen(null);
     showToast('Captured a card from a template.', undefined, 3000);
   };
 
-  const openQuickCapture = () => {
+  const openQuickCapture = (options?: { dueDate?: string }) => {
     if (readOnly) return;
     const board = currentBoard;
     const listId = board
       ? (board.lists.find((list) => !list.archived && list.id === focusedListId)?.id ??
         board.lists.find((list) => !list.archived)?.id)
       : undefined;
-    setQuickCaptureOpen({ boardId: board?.id, listId });
+    setQuickCaptureOpen({ boardId: board?.id, listId, dueDate: options?.dueDate });
   };
 
   const triggerNewCard = () => {
@@ -2391,6 +2415,7 @@ export default function App() {
           workspace={workspace}
           defaultBoardId={quickCaptureOpen.boardId}
           defaultListId={quickCaptureOpen.listId}
+          defaultDueDate={quickCaptureOpen.dueDate}
           onClose={() => setQuickCaptureOpen(null)}
           onCapture={handleCapture}
           onCaptureFromTemplate={handleCaptureFromTemplate}

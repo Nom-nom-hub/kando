@@ -8,15 +8,22 @@ interface QuickCaptureDialogProps {
   workspace: KandoState;
   defaultBoardId?: string;
   defaultListId?: string;
+  defaultDueDate?: string;
   onClose: () => void;
-  onCapture: (title: string, boardId: string, listId: string) => void;
-  onCaptureFromTemplate: (templateId: string, boardId: string, listId: string) => void;
+  onCapture: (title: string, boardId: string, listId: string, dueDate?: string) => void;
+  onCaptureFromTemplate: (
+    templateId: string,
+    boardId: string,
+    listId: string,
+    dueDate?: string,
+  ) => void;
 }
 
 export function QuickCaptureDialog({
   workspace,
   defaultBoardId,
   defaultListId,
+  defaultDueDate,
   onClose,
   onCapture,
   onCaptureFromTemplate,
@@ -38,6 +45,7 @@ export function QuickCaptureDialog({
   const [title, setTitle] = useState('');
   const [boardId, setBoardId] = useState(initialBoard?.id ?? '');
   const [listId, setListId] = useState(initialList?.id ?? '');
+  const [dueDate, setDueDate] = useState(defaultDueDate ?? '');
   const [templateId, setTemplateId] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -64,8 +72,8 @@ export function QuickCaptureDialog({
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!canCapture || !board) return;
-    if (templateId) onCaptureFromTemplate(templateId, board.id, listId);
-    else onCapture(title.trim(), board.id, listId);
+    if (templateId) onCaptureFromTemplate(templateId, board.id, listId, dueDate || undefined);
+    else onCapture(title.trim(), board.id, listId, dueDate || undefined);
   };
 
   return (
@@ -168,6 +176,18 @@ export function QuickCaptureDialog({
                   </select>
                 </label>
               </div>
+              <label className="mt-4 block">
+                <span className="text-[11.5px] font-bold uppercase tracking-[0.12em] text-ink-soft">
+                  Due date <span className="font-semibold normal-case tracking-normal text-muted">(optional)</span>
+                </span>
+                <input
+                  type="date"
+                  aria-label="Due date"
+                  value={dueDate}
+                  onChange={(event) => setDueDate(event.target.value)}
+                  className="mt-1.5 h-11 w-full rounded-2xl border border-line bg-surface px-3 text-[13.5px] font-semibold text-ink transition focus:border-ember-strong"
+                />
+              </label>
               {templates.length > 0 ? (
                 <label className="mt-4 block">
                   <span className="text-[11.5px] font-bold uppercase tracking-[0.12em] text-ink-soft">

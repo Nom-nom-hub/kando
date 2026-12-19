@@ -8,9 +8,11 @@ export interface PlannerCard {
   listTitle: string;
   cardId: string;
   cardTitle: string;
+  startDate: string | null;
   dueDate: string;
   dueDone: boolean;
   priority: Priority;
+  labelColors: string[];
 }
 
 export interface PlannerDay {
@@ -80,9 +82,13 @@ export function buildPlannerWeek(
           listTitle: list.title,
           cardId: card.id,
           cardTitle: card.title,
+          startDate: card.startDate,
           dueDate: card.dueDate,
           dueDone: card.dueDone,
           priority: card.priority,
+          labelColors: card.labels
+            .map((id) => board.labels.find((label) => label.id === id)?.color)
+            .filter((color): color is string => Boolean(color)),
         });
       }
     }

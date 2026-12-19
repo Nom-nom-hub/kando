@@ -140,6 +140,7 @@ interface CardModalProps {
   onMove: () => void;
   onArchive: () => void;
   onOpenBoardSettings: () => void;
+  onOpenOnBoard?: () => void;
 }
 
 function Section({
@@ -1616,6 +1617,7 @@ export function CardModal({
   onMove,
   onArchive,
   onOpenBoardSettings,
+  onOpenOnBoard,
 }: CardModalProps) {
   const [title, setTitle] = useState(card.title);
   const [description, setDescription] = useState(card.description);
@@ -1737,6 +1739,18 @@ export function CardModal({
           <p className="min-w-0 flex-1 break-words text-[11.5px] font-bold uppercase leading-snug tracking-[0.12em] text-muted">
             {board.title} <span className="mx-1 text-muted/50">/</span> {list.title}
           </p>
+          {onOpenOnBoard ? (
+            <button
+              type="button"
+              onClick={onOpenOnBoard}
+              aria-label="Open on board"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3 text-[11.5px] font-bold text-ink transition hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember-strong/60"
+            >
+              <ExternalLink size={13} aria-hidden="true" />
+              <span className="hidden sm:inline">Open on board</span>
+              <span className="sm:hidden">Board</span>
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={onClose}

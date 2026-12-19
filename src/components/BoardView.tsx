@@ -129,7 +129,7 @@ interface BoardViewProps {
   onOpenCopyCard: (cardId: string) => void;
   onCopyCardLink: (cardId: string) => void;
   onShareBoard: () => void;
-  onOpenQuickCapture: () => void;
+  onOpenQuickCapture: (options?: { dueDate?: string }) => void;
   filterFocusRequest: { nonce: number } | null;
   onFilterFocusRequestConsumed: () => void;
   composerRequest: { listId: string; nonce: number } | null;
@@ -1406,7 +1406,7 @@ export function BoardView({
             {!readOnly ? (
               <button
                 type="button"
-                onClick={onOpenQuickCapture}
+                onClick={() => onOpenQuickCapture()}
                 aria-label="Create card"
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ember-solid text-[13px] font-bold text-white shadow-sm transition hover:bg-[#9f3519] sm:h-9 sm:w-9 xl:hidden"
               >
@@ -1499,7 +1499,17 @@ export function BoardView({
 
           {board.view === 'calendar' ? (
             <div className="kando-scroll kando-page-compact h-full overflow-y-auto px-4 py-5 sm:px-6 sm:pb-5">
-              <BoardCalendarView board={board} filters={filters} now={now} onOpenCard={handleOpenCard} />
+              <BoardCalendarView
+                board={board}
+                displayName={displayName}
+                filters={filters}
+                now={now}
+                readOnly={readOnly}
+                onChange={onChange}
+                onFiltersChange={onFiltersChange}
+                onOpenCard={handleOpenCard}
+                onOpenQuickCapture={onOpenQuickCapture}
+              />
             </div>
           ) : null}
 
@@ -1774,6 +1784,13 @@ export function BoardView({
           onOpenBoardSettings={() => {
             handleCloseCard();
             onOpenBoardSettings();
+          }}
+          onOpenOnBoard={() => {
+            onChange(
+              (state) => setBoardView(state, board.id, 'board'),
+              'Switch to Board view',
+            );
+            handleCloseCard();
           }}
         />
       ) : null}

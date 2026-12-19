@@ -9,6 +9,7 @@ import {
 } from '../lib/planner';
 import { getActiveWorkspace, getWorkspaceBoards } from '../lib/roles';
 import { PRIORITY_LABELS } from '../lib/listSort';
+import { formatDueDate } from '../lib/date';
 import { priorityBadgeClass } from './CardExtras';
 import { MobileChipsRow, MobileFilterButton, MobileSheet, MobileSheetFooter } from './MobileSheet';
 
@@ -162,6 +163,24 @@ export function PlannerView({
                             : 'border-line'
                         }`}
                       >
+                        {card.labelColors.length > 0 || (card.startDate && card.startDate < card.dueDate) ? (
+                          <span className="mb-1 flex flex-wrap items-center gap-1">
+                            <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                              {card.labelColors.slice(0, 4).map((color, index) => (
+                                <span
+                                  key={`${color}-${index}`}
+                                  className="h-1.5 w-1.5 rounded-full"
+                                  style={{ backgroundColor: color }}
+                                />
+                              ))}
+                            </span>
+                            {card.startDate && card.startDate < card.dueDate ? (
+                              <span className="rounded-full bg-canvas px-1.5 py-0.5 text-[9.5px] font-bold text-ink-soft">
+                                {formatDueDate(card.startDate, now)} – {formatDueDate(card.dueDate, now)}
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : null}
                         <span
                           className={`block break-words text-[13.5px] font-bold leading-snug ${
                             card.dueDone ? 'text-muted line-through' : 'text-ink'
@@ -350,6 +369,24 @@ export function PlannerView({
                             : 'border-line'
                         }`}
                       >
+                        {card.labelColors.length > 0 || (card.startDate && card.startDate < card.dueDate) ? (
+                          <span className="mb-1 flex flex-wrap items-center gap-1">
+                            <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                              {card.labelColors.slice(0, 4).map((color, index) => (
+                                <span
+                                  key={`${color}-${index}`}
+                                  className="h-1.5 w-1.5 rounded-full"
+                                  style={{ backgroundColor: color }}
+                                />
+                              ))}
+                            </span>
+                            {card.startDate && card.startDate < card.dueDate ? (
+                              <span className="rounded-full bg-canvas px-1.5 py-0.5 text-[9px] font-bold text-ink-soft">
+                                {formatDueDate(card.startDate, now)} – {formatDueDate(card.dueDate, now)}
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : null}
                         <span
                           className={`block text-[12px] font-bold leading-snug ${
                             card.dueDone ? 'text-muted line-through' : 'text-ink'
