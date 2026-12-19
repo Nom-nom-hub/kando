@@ -36,9 +36,29 @@ func (s *Server) buildState(ctx context.Context, workspaceID string, user *store
 		boards = append(boards, json.RawMessage(rec.Data))
 		revisions[rec.ID] = rec.Revision
 	}
+	memberships, err := s.store.ListMembershipsForUser(ctx, user.ID)
+	if err != nil {
+		return StateOut{}, nil, err
+	}
+	workspaces := make([]Workspace, 0, len(memberships)+1)
+	seen := map[string]bool{}
+	for _, m := range memberships {
+		if seen[m.WorkspaceID] {
+			continue
+		}
+		memberWs, loadErr := s.loadWorkspace(ctx, m.WorkspaceID)
+		if loadErr != nil {
+			continue
+		}
+		seen[m.WorkspaceID] = true
+		workspaces = append(workspaces, *memberWs)
+	}
+	if !seen[workspaceID] {
+		workspaces = append(workspaces, *ws)
+	}
 	state := StateOut{
 		Version:           5,
-		Workspaces:        []Workspace{*ws},
+		Workspaces:        workspaces,
 		ActiveWorkspaceID: workspaceID,
 		RecentBoardIDs:    []string{},
 		Boards:            boards,

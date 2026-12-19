@@ -373,8 +373,19 @@ func (s *Server) requireUser(w http.ResponseWriter, r *http.Request) (*store.Use
 	return user, hash, true
 }
 
-// membershipFor returns the caller's membership. Self-hosted servers have one
-// workspace; hosted accounts belong to one workspace.
+// workspaceIDFromRequest returns the workspace chosen by the client, if any.
+// The header is used by API calls and the query parameter by the event stream.
+func workspaceIDFromRequest(r *http.Request) string {
+	if id := strings.TrimSpace(r.Header.Get("X-Kando-Workspace")); id != "" {
+		return id
+	}
+	return strings.TrimSpace(r.URL.Query().Get("workspace"))
+}
+
+// membershipFor returns the caller's default membership. Self-hosted servers
+// default to their main workspace; hosted accounts default to their oldest
+// workspace. Request-scoped handlers use requireMembership so a client can
+// select any workspace it belongs to.
 func (s *Server) membershipFor(ctx context.Context, user *store.User) (*store.Membership, error) {
 	if s.IsHosted() {
 		return s.store.GetMembershipForUser(ctx, user.ID)
@@ -383,6 +394,14 @@ func (s *Server) membershipFor(ctx context.Context, user *store.User) (*store.Me
 }
 
 func (s *Server) requireMembership(w http.ResponseWriter, r *http.Request, user *store.User) (*store.Membership, bool) {
+	if wsID := workspaceIDFromRequest(r); wsID != "" {
+		m, err := s.store.GetMembership(r.Context(), wsID, user.ID)
+		if err != nil {
+			writeErr(w, http.StatusForbidden, "You do not have access to this workspace.")
+			return nil, false
+		}
+		return m, true
+	}
 	m, err := s.membershipFor(r.Context(), user)
 	if err != nil {
 		writeErr(w, http.StatusForbidden, "Your account is not part of a workspace on this server.")

@@ -1024,6 +1024,37 @@ export default function App() {
     commit((state) => switchWorkspace(state, workspaceId), 'Switch workspace');
   };
 
+  const handleTeamSwitchWorkspace = async (workspaceId: string) => {
+    setFocusRequest(null);
+    setFiltersByBoard({});
+    const session = teamRef.current;
+    if (!session) throw new Error('The server session is not ready. Try again.');
+    const switched = await session.switchWorkspace(workspaceId);
+    if (!switched) throw new Error('Could not switch the workspace. Try again.');
+  };
+
+  const handleTeamCreateWorkspace = async (name: string) => {
+    const session = teamRef.current;
+    if (!session) throw new Error('The server session is not ready. Try again.');
+    await session.createWorkspace(name);
+    setFocusRequest(null);
+    setFiltersByBoard({});
+  };
+
+  const handleHeaderSwitchWorkspace = (workspaceId: string) => {
+    if (teamServed) {
+      void handleTeamSwitchWorkspace(workspaceId).catch((error: unknown) => {
+        showBanner(
+          error instanceof Error && error.message
+            ? error.message
+            : 'Could not switch the workspace. Try again.',
+        );
+      });
+      return;
+    }
+    handleSwitchWorkspace(workspaceId);
+  };
+
   const openWorkspaceSettings = () => {
     setWorkspaceDialogNew(false);
     setWorkspaceDialogOpen(true);
@@ -1843,7 +1874,7 @@ export default function App() {
       label: `Switch to workspace: ${item.name}`,
       keywords: 'workspace switch',
       icon: <FolderKanban size={15} />,
-      run: () => handleSwitchWorkspace(item.id),
+      run: () => handleHeaderSwitchWorkspace(item.id),
     });
   }
   for (const board of workspace.boards.filter(
@@ -2049,7 +2080,7 @@ export default function App() {
         onOpenBoard={handleOpenBoard}
         onOpenCommandPalette={() => setCommandOpen(true)}
         onOpenShortcuts={() => setShortcutsOpen(true)}
-        onSwitchWorkspace={handleSwitchWorkspace}
+        onSwitchWorkspace={handleHeaderSwitchWorkspace}
         onOpenWorkspaceSettings={openWorkspaceSettings}
         onNewWorkspace={openNewWorkspace}
         onOpenMyCards={navigateMyCards}
@@ -2537,6 +2568,8 @@ export default function App() {
             setWorkspaceDialogNew(false);
           }}
           onChange={commit}
+          onCreateWorkspace={teamServed ? handleTeamCreateWorkspace : undefined}
+          onSwitchWorkspace={teamServed ? handleTeamSwitchWorkspace : undefined}
           canUsePortfolios={featureOn('portfolios')}
         />
       ) : null}

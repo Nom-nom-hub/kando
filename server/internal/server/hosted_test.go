@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -83,6 +84,28 @@ func (c *testClient) doRaw(method, path string, body []byte, headers map[string]
 		c.t.Fatalf("read body: %v", err)
 	}
 	return resp.StatusCode, data
+}
+
+func (c *testClient) mustWorkspace(method, path, workspaceID string, body any, want int) []byte {
+	c.t.Helper()
+	headers := map[string]string{}
+	if workspaceID != "" {
+		headers["X-Kando-Workspace"] = workspaceID
+	}
+	var raw []byte
+	if body != nil {
+		var err error
+		raw, err = json.Marshal(body)
+		if err != nil {
+			c.t.Fatalf("marshal body: %v", err)
+		}
+		headers["Content-Type"] = "application/json"
+	}
+	status, data := c.doRaw(method, path, raw, headers)
+	if status != want {
+		c.t.Fatalf("%s %s (workspace %q): status %d, want %d; body: %s", method, path, workspaceID, status, want, string(data))
+	}
+	return data
 }
 
 func hostedSignup(t *testing.T, c *testClient, emailAddr, name, workspace string) authResponse {
@@ -369,6 +392,102 @@ func TestHostedWorkspaceIsolation(t *testing.T) {
 	if gotAcme.State.Workspaces[0].Name != "Acme Team" {
 		t.Fatalf("Bob renamed Alice's workspace: %q", gotAcme.State.Workspaces[0].Name)
 	}
+}
+
+func TestHostedCreateWorkspace(t *testing.T) {
+	env := hostedTestEnv(t, nil)
+	alice := env.client()
+	auth := hostedSignup(t, alice, "alice@acme.test", "Alice", "Acme Team")
+	originalID := auth.Workspace.ID
+	alice.must("POST", "/api/boards", map[string]any{"board": boardFixture("board-old", "Old board", "workspace")}, http.StatusCreated)
+
+	created := decode[struct {
+		Workspace Workspace `json:"workspace"`
+		Role      string    `json:"role"`
+	}](t, alice.mustWorkspace("POST", "/api/workspaces", "", map[string]string{"name": "Client work"}, http.StatusCreated))
+	newID := created.Workspace.ID
+	if newID == "" || newID == originalID || created.Workspace.Name != "Client work" || created.Role != "Admin" {
+		t.Fatalf("new workspace wrong: %+v role=%q", created.Workspace, created.Role)
+	}
+
+	boardIDs := func(state StateOut) []string {
+		ids := make([]string, 0, len(state.Boards))
+		for _, raw := range state.Boards {
+			var meta struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(raw, &meta); err != nil {
+				t.Fatalf("decode board: %v", err)
+			}
+			ids = append(ids, meta.ID)
+		}
+		return ids
+	}
+
+	newSync := decode[SyncResponse](t, alice.mustWorkspace("GET", "/api/sync", newID, nil, http.StatusOK))
+	if newSync.State.ActiveWorkspaceID != newID || newSync.Role != "Admin" {
+		t.Fatalf("sync did not switch to the new workspace: active=%s role=%s", newSync.State.ActiveWorkspaceID, newSync.Role)
+	}
+	if len(newSync.State.Workspaces) != 2 {
+		t.Fatalf("new workspace list has %d workspaces, want 2", len(newSync.State.Workspaces))
+	}
+	foundOriginal, foundNew := false, false
+	for _, ws := range newSync.State.Workspaces {
+		if ws.ID == originalID && ws.Name == "Acme Team" {
+			foundOriginal = true
+		}
+		if ws.ID == newID && ws.Name == "Client work" {
+			foundNew = true
+		}
+	}
+	if !foundOriginal || !foundNew {
+		t.Fatalf("workspace list missing original or new: %+v", newSync.State.Workspaces)
+	}
+	if len(newSync.State.Boards) != 0 {
+		t.Fatalf("new workspace must start empty, got %d boards", len(newSync.State.Boards))
+	}
+
+	oldSync := decode[SyncResponse](t, alice.mustWorkspace("GET", "/api/sync", originalID, nil, http.StatusOK))
+	oldBoards := boardIDs(oldSync.State)
+	if oldSync.State.ActiveWorkspaceID != originalID || len(oldBoards) != 1 || oldBoards[0] != "board-old" {
+		t.Fatalf("old workspace changed during create: active=%s boards=%v", oldSync.State.ActiveWorkspaceID, oldBoards)
+	}
+
+	// A board created while the new workspace is selected belongs to it, not
+	// to the workspace the user came from.
+	alice.mustWorkspace("POST", "/api/boards", newID, map[string]any{"board": boardFixture("board-new", "New board", "workspace")}, http.StatusCreated)
+	newAfter := decode[SyncResponse](t, alice.mustWorkspace("GET", "/api/sync", newID, nil, http.StatusOK))
+	if got := boardIDs(newAfter.State); len(got) != 1 || got[0] != "board-new" {
+		t.Fatalf("board created in new workspace went elsewhere: %v", got)
+	}
+	oldAfter := decode[SyncResponse](t, alice.mustWorkspace("GET", "/api/sync", originalID, nil, http.StatusOK))
+	if got := boardIDs(oldAfter.State); len(got) != 1 || got[0] != "board-old" {
+		t.Fatalf("new board leaked into the old workspace: %v", got)
+	}
+
+	// A fresh sign-in sees the new workspace and its board again.
+	phone := env.client()
+	phone.login("alice@acme.test", "password123")
+	phoneSync := decode[SyncResponse](t, phone.mustWorkspace("GET", "/api/sync", newID, nil, http.StatusOK))
+	if phoneSync.State.ActiveWorkspaceID != newID || len(phoneSync.State.Workspaces) != 2 {
+		t.Fatalf("new workspace did not persist: active=%s workspaces=%d", phoneSync.State.ActiveWorkspaceID, len(phoneSync.State.Workspaces))
+	}
+	if got := boardIDs(phoneSync.State); len(got) != 1 || got[0] != "board-new" {
+		t.Fatalf("new workspace board did not persist: %v", got)
+	}
+
+	// A bad name fails clearly and adds no workspace.
+	alice.mustWorkspace("POST", "/api/workspaces", "", map[string]string{"name": "   "}, http.StatusBadRequest)
+	latest := alice.sync()
+	if len(latest.State.Workspaces) != 2 {
+		t.Fatalf("failed create changed the workspace list: %d", len(latest.State.Workspaces))
+	}
+
+	// Another account cannot select or write to Alice's new workspace.
+	bob := env.client()
+	hostedSignup(t, bob, "bob@beta.test", "Bob", "Beta Team")
+	bob.mustWorkspace("GET", "/api/sync", newID, nil, http.StatusForbidden)
+	bob.mustWorkspace("POST", "/api/boards", newID, map[string]any{"board": boardFixture("board-hack", "Hack", "workspace")}, http.StatusForbidden)
 }
 
 // ---------- sign-up, verification, invites, waiting list ----------

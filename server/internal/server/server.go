@@ -511,6 +511,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/boards/{id}", s.handleUpdateBoard)
 	mux.HandleFunc("GET /api/attachments/{id}", s.handleGetAttachment)
 	mux.HandleFunc("DELETE /api/boards/{id}", s.handleDeleteBoard)
+	mux.HandleFunc("POST /api/workspaces", s.handleCreateWorkspace)
 	mux.HandleFunc("PUT /api/workspace", s.handleUpdateWorkspace)
 	mux.HandleFunc("POST /api/presence", s.handlePresence)
 	mux.HandleFunc("GET /api/events", s.handleEvents)

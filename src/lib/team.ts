@@ -489,11 +489,16 @@ export class TeamApiError extends Error {
   }
 }
 
+// The selected workspace is sent on every team API call and on the event
+// stream, so the server scopes reads and writes to the workspace on screen.
+let activeWorkspaceRequestId = '';
+
 async function request<T>(
   path: string,
   init: { method?: string; body?: unknown } = {},
 ): Promise<T> {
   const headers: Record<string, string> = {};
+  if (activeWorkspaceRequestId) headers['X-Kando-Workspace'] = activeWorkspaceRequestId;
   if (init.body !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch(path, {
     method: init.method ?? 'GET',
@@ -570,6 +575,11 @@ export const teamApi = {
   ) =>
     request<TeamAuthResponse>(`/api/invites/${enc(token)}/accept`, { method: 'POST', body }),
   sync: () => request<TeamSyncResponse>('/api/sync'),
+  createWorkspace: (name: string) =>
+    request<{ workspace: Workspace; role?: WorkspaceRole }>('/api/workspaces', {
+      method: 'POST',
+      body: { name },
+    }),
   createBoard: (board: Board) =>
     request<{ board: Board; revision: number; updatedBy: string }>('/api/boards', {
       method: 'POST',
@@ -595,6 +605,9 @@ export const teamApi = {
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
+      headers: activeWorkspaceRequestId
+        ? { 'X-Kando-Workspace': activeWorkspaceRequestId }
+        : undefined,
       body: form,
     });
     const text = await response.text();
@@ -1091,8 +1104,10 @@ export class TeamSession {
   async start(): Promise<void> {
     const cached = await loadTeamCache();
     if (this.stopped) return;
+    activeWorkspaceRequestId = '';
     if (cached) {
       this.state = cached.state;
+      activeWorkspaceRequestId = cached.state.activeWorkspaceId;
       this.baseState = cached.baseState;
       this.revisions = { ...cached.revisions };
       this.user = cached.user;
@@ -1147,6 +1162,7 @@ export class TeamSession {
 
   private async handleAuthLost(message?: string): Promise<void> {
     if (this.stopped) return;
+    activeWorkspaceRequestId = '';
     this.shutdownStreams();
     await clearTeamCache();
     this.state = null;
@@ -1214,9 +1230,26 @@ export class TeamSession {
     void this.sendPresence();
   }
 
+  private async fetchSync(): Promise<TeamSyncResponse> {
+    if (activeWorkspaceRequestId) {
+      try {
+        return await teamApi.sync();
+      } catch (err) {
+        // A stale cached workspace (removed membership) falls back to the
+        // account's default workspace instead of signing the user out.
+        if (err instanceof TeamApiError && err.status === 403) {
+          activeWorkspaceRequestId = '';
+          return await teamApi.sync();
+        }
+        throw err;
+      }
+    }
+    return await teamApi.sync();
+  }
+
   private async initialSync(): Promise<boolean> {
     try {
-      const res = await teamApi.sync();
+      const res = await this.fetchSync();
       this.adoptSync(res);
       this.saveCache();
       if (this.hasLocalPending()) void this.flushPending();
@@ -1343,19 +1376,28 @@ export class TeamSession {
         if (!serverIds.has(id) && !prevBaseBoards.has(id)) boards.push(localBoard);
       }
 
-      const localWs = prev.workspaces[0];
-      const baseWs = prevBase.workspaces[0];
-      const serverWs = serverState.workspaces[0];
-      const workspacePending =
-        role === 'Admin' && !!localWs && !!baseWs && workspaceKeyOf(localWs) !== workspaceKeyOf(baseWs);
-      const ws = workspacePending ? localWs : (serverWs ?? localWs);
-      const workspaces = ws ? [ws] : serverState.workspaces;
+      const localById = new Map(prev.workspaces.map((item) => [item.id, item]));
+      const baseById = new Map(prevBase.workspaces.map((item) => [item.id, item]));
+      const workspaces = serverState.workspaces.map((serverWs) => {
+        const localWs = localById.get(serverWs.id);
+        const baseWs = baseById.get(serverWs.id);
+        if (role === 'Admin' && localWs && baseWs && workspaceKeyOf(localWs) !== workspaceKeyOf(baseWs)) {
+          return localWs;
+        }
+        return serverWs;
+      });
+      const activeWorkspaceId = workspaces.some(
+        (item) => item.id === serverState.activeWorkspaceId,
+      )
+        ? serverState.activeWorkspaceId
+        : (workspaces[0]?.id ?? serverState.activeWorkspaceId);
 
       const localName = prev.settings.displayName.trim();
       const namePending = localName.length > 0 && localName !== prevBase.settings.displayName;
       const displayName = namePending ? localName : res.user.displayName;
 
-      const members = workspaces[0]?.members ?? [];
+      const activeWorkspace = workspaces.find((item) => item.id === activeWorkspaceId);
+      const members = activeWorkspace?.members ?? [];
       const wantedViewAs = prev.settings.viewAsMemberId;
       const viewAsMemberId =
         wantedViewAs && members.some((member) => member.id === wantedViewAs) ? wantedViewAs : null;
@@ -1364,7 +1406,7 @@ export class TeamSession {
       this.state = {
         version: 5,
         workspaces,
-        activeWorkspaceId: workspaces[0]?.id ?? serverState.activeWorkspaceId,
+        activeWorkspaceId,
         recentBoardIds: prev.recentBoardIds.filter((id) => boardIdSet.has(id)),
         boards,
         settings: {
@@ -1387,6 +1429,7 @@ export class TeamSession {
       this.revisions = revs;
     }
 
+    activeWorkspaceRequestId = this.state?.activeWorkspaceId ?? '';
     this.user = res.user;
     this.role = role;
     this.server = res.server;
@@ -1404,8 +1447,11 @@ export class TeamSession {
     if (!this.state || !this.baseState) return false;
     const local = this.state;
     const base = this.baseState;
-    if (this.role === 'Admin' && workspaceKeyOf(local.workspaces[0]) !== workspaceKeyOf(base.workspaces[0])) {
-      return true;
+    if (this.role === 'Admin') {
+      for (const localWs of local.workspaces) {
+        const baseWs = base.workspaces.find((item) => item.id === localWs.id);
+        if (baseWs && workspaceKeyOf(localWs) !== workspaceKeyOf(baseWs)) return true;
+      }
     }
     const localName = local.settings.displayName.trim();
     if (localName && localName !== base.settings.displayName) return true;
@@ -1423,7 +1469,7 @@ export class TeamSession {
   async refresh(): Promise<void> {
     if (this.stopped) return;
     try {
-      const res = await teamApi.sync();
+      const res = await this.fetchSync();
       const wasOffline = !this.online;
       this.adoptSync(res);
       this.saveCache();
@@ -1460,7 +1506,7 @@ export class TeamSession {
 
   private async refreshDiscardPending(): Promise<void> {
     try {
-      const res = await teamApi.sync();
+      const res = await this.fetchSync();
       this.adoptSync(res, { discardPending: true });
       this.saveCache();
     } catch (err) {
@@ -1479,6 +1525,66 @@ export class TeamSession {
   /** Refreshes from the server after an admin action such as a restore. */
   async reloadFromServer(): Promise<void> {
     await this.refreshDiscardPending();
+  }
+
+  /** Creates a real server workspace, switches to it, and opens an empty board list. */
+  async createWorkspace(name: string): Promise<void> {
+    if (this.stopped || !this.state) {
+      throw new Error('The server session is not ready. Try again.');
+    }
+    if (this.online) await this.flushPending();
+    let created: { workspace: Workspace };
+    try {
+      created = await teamApi.createWorkspace(name);
+    } catch (err) {
+      throw new Error(
+        err instanceof TeamApiError
+          ? err.message
+          : 'Cannot reach the server. Check your connection, then try again.',
+      );
+    }
+    const previous = activeWorkspaceRequestId || this.state.activeWorkspaceId;
+    activeWorkspaceRequestId = created.workspace.id;
+    try {
+      const res = await teamApi.sync();
+      this.adoptSync(res, { discardPending: true });
+      this.saveCache();
+      this.restartStream();
+      void this.sendPresence();
+    } catch (err) {
+      activeWorkspaceRequestId = previous;
+      throw new Error(
+        err instanceof TeamApiError
+          ? err.message
+          : 'The workspace was created, but Kando could not switch to it. Reload the page and pick it from the workspace menu.',
+      );
+    }
+  }
+
+  /** Switches to another workspace on the server and loads its boards. */
+  async switchWorkspace(workspaceId: string): Promise<boolean> {
+    if (this.stopped || !this.state) return false;
+    if (this.state.activeWorkspaceId === workspaceId) return true;
+    const previous = activeWorkspaceRequestId || this.state.activeWorkspaceId;
+    if (this.online) await this.flushPending();
+    if (this.stopped) return false;
+    activeWorkspaceRequestId = workspaceId;
+    try {
+      const res = await teamApi.sync();
+      this.adoptSync(res, { discardPending: true });
+      this.saveCache();
+      this.restartStream();
+      void this.sendPresence();
+      return true;
+    } catch (err) {
+      activeWorkspaceRequestId = previous;
+      this.handlers.onToast(
+        err instanceof TeamApiError
+          ? err.message
+          : 'Cannot reach the server. Check your connection, then try again.',
+      );
+      return false;
+    }
   }
 
   /* ---------- local edits & pushing ---------- */
@@ -1593,8 +1699,9 @@ export class TeamSession {
     }
 
     // 2. Workspace details (Admins only; the server is authoritative for members).
-    const localWs = local.workspaces[0];
-    const baseWs = base.workspaces[0];
+    const localWs =
+      local.workspaces.find((item) => item.id === local.activeWorkspaceId) ?? local.workspaces[0];
+    const baseWs = localWs ? base.workspaces.find((item) => item.id === localWs.id) : undefined;
     if (this.role === 'Admin' && localWs && baseWs && workspaceKeyOf(localWs) !== workspaceKeyOf(baseWs)) {
       try {
         const res = await teamApi.updateWorkspace(localWs);
@@ -1602,8 +1709,22 @@ export class TeamSession {
           ...res.workspace,
           collections: res.workspace.collections ?? [],
         };
-        if (this.baseState) this.baseState = { ...this.baseState, workspaces: [serverWs] };
-        if (this.state) this.state = { ...this.state, workspaces: [serverWs] };
+        if (this.baseState) {
+          this.baseState = {
+            ...this.baseState,
+            workspaces: this.baseState.workspaces.map((item) =>
+              item.id === serverWs.id ? serverWs : item,
+            ),
+          };
+        }
+        if (this.state) {
+          this.state = {
+            ...this.state,
+            workspaces: this.state.workspaces.map((item) =>
+              item.id === serverWs.id ? serverWs : item,
+            ),
+          };
+        }
       } catch (err) {
         const kind = classify(err);
         if (kind !== 'other') return kind;
@@ -1726,9 +1847,20 @@ export class TeamSession {
 
   /* ---------- realtime events ---------- */
 
+  private restartStream(): void {
+    if (this.sse) {
+      this.sse.close();
+      this.sse = null;
+    }
+    if (this.started && !this.stopped) this.openStream();
+  }
+
   private openStream(): void {
     if (this.sse || typeof EventSource === 'undefined') return;
-    const es = new EventSource('/api/events', { withCredentials: true });
+    const streamUrl = activeWorkspaceRequestId
+      ? `/api/events?workspace=${encodeURIComponent(activeWorkspaceRequestId)}`
+      : '/api/events';
+    const es = new EventSource(streamUrl, { withCredentials: true });
     this.sse = es;
     es.onopen = () => {
       if (this.stopped) return;
@@ -1880,17 +2012,27 @@ export class TeamSession {
     const workspace = data?.workspace;
     if (!workspace || !this.state || !this.baseState) return;
     const normalized: Workspace = { ...workspace, collections: workspace.collections ?? [] };
-    const localWs = this.state.workspaces[0];
-    const baseWs = this.baseState.workspaces[0];
+    const localWs = this.state.workspaces.find((item) => item.id === normalized.id);
+    const baseWs = this.baseState.workspaces.find((item) => item.id === normalized.id);
     const pendingLocal =
       !!localWs && !!baseWs && workspaceKeyOf(localWs) !== workspaceKeyOf(baseWs);
-    this.baseState = { ...this.baseState, workspaces: [normalized] };
-    const nextWs = pendingLocal && this.role === 'Admin' ? localWs : normalized;
+    this.baseState = {
+      ...this.baseState,
+      workspaces: this.baseState.workspaces.some((item) => item.id === normalized.id)
+        ? this.baseState.workspaces.map((item) =>
+            item.id === normalized.id ? normalized : item,
+          )
+        : [...this.baseState.workspaces, normalized],
+    };
+    const nextWs = pendingLocal && this.role === 'Admin' && localWs ? localWs : normalized;
+    const workspaces = this.state.workspaces.some((item) => item.id === normalized.id)
+      ? this.state.workspaces.map((item) => (item.id === normalized.id ? nextWs : item))
+      : [...this.state.workspaces, nextWs];
     const members = nextWs.members ?? [];
     const viewAs = this.state.settings.viewAsMemberId;
     this.state = {
       ...this.state,
-      workspaces: [nextWs],
+      workspaces,
       settings: {
         ...this.state.settings,
         viewAsMemberId: viewAs && members.some((member) => member.id === viewAs) ? viewAs : null,

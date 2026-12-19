@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"net/http"
 	"strings"
 	"time"
 
@@ -128,6 +129,48 @@ func (s *Server) createWorkspace(ctx context.Context, name, description string, 
 		return "", err
 	}
 	return id, nil
+}
+
+type createWorkspaceRequest struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// handleCreateWorkspace creates a new workspace owned by the signed-in user.
+// It starts empty, with the caller as its Admin, and never changes the
+// workspace the caller came from.
+func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
+	user, _, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var req createWorkspaceRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	name, msg := validateWorkspaceName(req.Name)
+	if msg != "" {
+		writeErr(w, http.StatusBadRequest, msg)
+		return
+	}
+	description := strings.TrimSpace(req.Description)
+	now := s.now()
+	ts := store.FormatTime(now)
+	wsID, err := s.createWorkspace(r.Context(), name, description, now)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not create the workspace.")
+		return
+	}
+	if err := s.store.AddMembership(r.Context(), wsID, user.ID, "Admin", ts); err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not add you to the new workspace.")
+		return
+	}
+	ws, err := s.loadWorkspace(r.Context(), wsID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not load the new workspace.")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"workspace": ws, "role": "Admin"})
 }
 
 // loadWorkspace reads one workspace and rebuilds its members from accounts.

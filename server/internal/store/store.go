@@ -809,6 +809,27 @@ func (s *Store) GetMembershipForUser(ctx context.Context, userID string) (*Membe
 	return scanMembership(row)
 }
 
+// ListMembershipsForUser returns every workspace membership of a user, oldest first.
+func (s *Store) ListMembershipsForUser(ctx context.Context, userID string) ([]Membership, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT m.workspace_id, m.user_id, m.role, m.created_at, u.email, u.display_name, u.disabled, u.email_verified, u.last_login_at, u.last_seen_at, u.is_admin
+		 FROM memberships m JOIN users u ON u.id = m.user_id
+		 WHERE m.user_id = ? ORDER BY m.created_at, m.workspace_id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []Membership
+	for rows.Next() {
+		m, err := scanMembership(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, *m)
+	}
+	return list, rows.Err()
+}
+
 // ListMemberships returns every member of a workspace.
 func (s *Store) ListMemberships(ctx context.Context, workspaceID string) ([]Membership, error) {
 	rows, err := s.db.QueryContext(ctx,

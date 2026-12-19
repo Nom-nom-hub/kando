@@ -38,6 +38,8 @@ interface WorkspaceDialogProps {
   workspace: KandoState;
   onClose: () => void;
   onChange: (updater: (state: KandoState) => KandoState, label?: string) => void;
+  onCreateWorkspace?: (name: string) => Promise<void>;
+  onSwitchWorkspace?: (workspaceId: string) => Promise<void>;
   focusNewWorkspace?: boolean;
   canUsePortfolios?: boolean;
 }
@@ -48,6 +50,8 @@ export function WorkspaceDialog({
   workspace,
   onClose,
   onChange,
+  onCreateWorkspace,
+  onSwitchWorkspace,
   focusNewWorkspace = false,
   canUsePortfolios = true,
 }: WorkspaceDialogProps) {
@@ -64,6 +68,8 @@ export function WorkspaceDialog({
   const [newMemberRole, setNewMemberRole] = useState<WorkspaceRole>('Member');
   const [newCollectionName, setNewCollectionName] = useState('');
   const [confirmDeleteWorkspaceId, setConfirmDeleteWorkspaceId] = useState<string | null>(null);
+  const [workspaceActionError, setWorkspaceActionError] = useState<string | null>(null);
+  const [creatingWorkspace, setCreatingWorkspace] = useState(false);
   const newWorkspaceRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -125,10 +131,27 @@ export function WorkspaceDialog({
     setNewCollectionName('');
   };
 
-  const createWorkspaceSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const createWorkspaceSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const workspaceName = newWorkspaceName.trim();
-    if (!workspaceName) return;
+    if (!workspaceName || creatingWorkspace) return;
+    setWorkspaceActionError(null);
+    if (onCreateWorkspace) {
+      setCreatingWorkspace(true);
+      try {
+        await onCreateWorkspace(workspaceName);
+        setNewWorkspaceName('');
+      } catch (error) {
+        setWorkspaceActionError(
+          error instanceof Error && error.message
+            ? error.message
+            : 'Could not create the workspace. Try again.',
+        );
+      } finally {
+        setCreatingWorkspace(false);
+      }
+      return;
+    }
     onChange((state) => createWorkspace(state, workspaceName), `Create workspace “${workspaceName}”`);
     setNewWorkspaceName('');
   };
@@ -221,12 +244,23 @@ export function WorkspaceDialog({
                       {!isActive && !item.archived ? (
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            if (onSwitchWorkspace) {
+                              setWorkspaceActionError(null);
+                              void onSwitchWorkspace(item.id).catch((error: unknown) => {
+                                setWorkspaceActionError(
+                                  error instanceof Error && error.message
+                                    ? error.message
+                                    : 'Could not switch the workspace. Try again.',
+                                );
+                              });
+                              return;
+                            }
                             onChange(
                               (state) => switchWorkspace(state, item.id),
                               `Switch to workspace “${item.name}”`,
-                            )
-                          }
+                            );
+                          }}
                           className="h-8 rounded-full bg-ink px-3 text-[11.5px] font-bold text-paper transition hover:bg-[#2b352f]"
                         >
                           Switch
@@ -339,13 +373,21 @@ export function WorkspaceDialog({
               />
               <button
                 type="submit"
-                disabled={!newWorkspaceName.trim()}
+                disabled={!newWorkspaceName.trim() || creatingWorkspace}
                 className="inline-flex h-10 items-center gap-1.5 rounded-full bg-ink px-4 text-[12.5px] font-bold text-paper transition hover:bg-[#2b352f] disabled:opacity-40"
               >
                 <Plus size={14} aria-hidden="true" />
-                Create workspace
+                {creatingWorkspace ? 'Creating…' : 'Create workspace'}
               </button>
             </form>
+            {workspaceActionError ? (
+              <p
+                role="alert"
+                className="mt-2 rounded-xl border border-[#F0D79A] bg-[#FBF0D2] px-3 py-2 text-[12px] font-semibold text-[#71500A]"
+              >
+                {workspaceActionError}
+              </p>
+            ) : null}
           </section>
 
           {/* Current workspace details */}
