@@ -35,7 +35,7 @@ import (
 
 // Version is printed by "kando version" and sent by /api/health. Release
 // builds set it with -ldflags "-X main.Version=<version>".
-var Version = "1.2.3"
+var Version = "1.2.5"
 
 //go:embed all:web
 var embeddedWeb embed.FS

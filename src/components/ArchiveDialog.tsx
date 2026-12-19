@@ -167,7 +167,7 @@ export function ArchiveDialog({
           description={
             <>
               <span className="font-semibold text-ink">“{pendingDelete.title}”</span> and everything
-              on it will be removed from this browser. This cannot be undone.
+              on it will be removed from your workspace. This cannot be undone.
             </>
           }
           confirmLabel="Delete forever"

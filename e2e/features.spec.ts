@@ -55,11 +55,18 @@ test('templates, views, filters, cover, attachments, members, archive and undo/r
   const errors = collectErrors(page);
   await page.goto('/');
 
-  // Templates gallery: six ready boards.
+  // Templates gallery: 26 ready boards, grouped and searchable by category.
   await page.getByRole('button', { name: 'New from template' }).click();
   const templates = page.getByRole('dialog', { name: 'Start from a ready board' });
   await expect(templates).toBeVisible();
-  await expect(templates.getByRole('button', { name: /^Use template:/ })).toHaveCount(6);
+  await expect(templates.getByRole('button', { name: /^Use template:/ })).toHaveCount(26);
+  await templates.getByTestId('templates-search').fill('wedding');
+  await expect(templates.getByRole('button', { name: /^Use template:/ })).toHaveCount(1);
+  await expect(templates.getByTestId('template-card-wedding-planning')).toBeVisible();
+  await templates.getByTestId('templates-search').fill('');
+  await templates.getByTestId('template-category-personal').click();
+  await expect(templates.getByRole('button', { name: /^Use template:/ })).toHaveCount(7);
+  await templates.getByTestId('template-category-all').click();
   await templates.getByRole('button', { name: 'Use template: Sprint' }).click();
   await expect(page).toHaveURL(/#\/board\//);
   await expect(page.getByRole('button', { name: 'Edit board title' })).toHaveText('Sprint');

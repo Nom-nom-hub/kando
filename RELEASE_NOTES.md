@@ -1,6 +1,6 @@
-# Kando {{VERSION}} — Windows desktop: the app updates itself
+# Kando {{VERSION}} — Desktop updates, clearer notices and more templates
 
-Kando 1.2.5 gives the Windows desktop app its own update check, notice, download, checksum check and silent installer relaunch. Hosted Kando and self-hosted servers are unchanged and stay on version 1.2.3.
+Kando 1.2.5 gives the Windows desktop app its own update check, notice, download, checksum check and silent installer relaunch. The web app and self-hosted server are also version 1.2.5, with clearer empty-workspace notices, corrected billing copy and a larger template gallery.
 
 ## Windows desktop app update
 
@@ -18,4 +18,10 @@ Kando 1.2.5 gives the Windows desktop app its own update check, notice, download
 - The installer is a per-user NSIS installer (`Kando-Setup-{{VERSION}}.exe`). It needs no Administrator rights, adds Start Menu and desktop shortcuts, and includes an uninstaller that asks whether to remove your Kando data.
 - **The Windows installer is not code-signed.** Windows SmartScreen may show “Windows protected your PC” on a new PC. Choose **More info**, then **Run anyway**. Code signing is not included in this release.
 - Existing local desktop installations keep their boards, saved mode and data in `%APPDATA%\Kando`.
-- Hosted Kando and self-hosted Kando servers stay on version 1.2.3 and are not changed by this desktop update.
+
+## Web app and server 1.2.5
+
+- Create-a-board notices clear as soon as a board exists, and the empty states follow create, import, delete and undo.
+- The footer tells the truth in each mode: local boards stay in this browser, and hosted boards sync to the workspace.
+- Billing shows Pro at `$39 / year`, hides the renewal row for Free, and keeps Team and Pro wording consistent.
+- The template gallery has 26 ready boards across work, life, home, school and research, with search and category filters.
