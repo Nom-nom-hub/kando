@@ -126,8 +126,10 @@ func (p *StripeProvider) CreateCheckout(ctx context.Context, req CheckoutRequest
 	form.Set("cancel_url", req.CancelURL)
 	form.Set("client_reference_id", req.WorkspaceID)
 	form.Set("line_items[0][price]", price)
-	// Both plans are flat prices: no quantity, no adjustable quantity and no
-	// per-seat metadata. Stripe bills one unit of the configured price.
+	// Stripe requires a quantity on every line item. Team is one flat price for
+	// the workspace and Pro is one seat for the buying user. No adjustable
+	// quantity and no per-seat metadata.
+	form.Set("line_items[0][quantity]", "1")
 	form.Set("metadata[workspace_id]", req.WorkspaceID)
 	form.Set("metadata[plan]", req.PlanID)
 	form.Set("subscription_data[metadata][workspace_id]", req.WorkspaceID)
