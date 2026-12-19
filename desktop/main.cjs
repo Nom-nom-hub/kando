@@ -3,27 +3,41 @@
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
 const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, net, shell } = require('electron');
 const {
   APP_NAME,
   CLOUD_PARTITION,
   CLOUD_URL,
+  DEFAULT_UPDATE_FEED_URL,
   DESKTOP_MODES,
+  DESKTOP_UPDATE_FIRST_DELAY_MS,
+  DESKTOP_UPDATE_INTERVAL_MS,
   MODE_LABELS,
   Sidecar,
+  UPDATE_USER_AGENT_PREFIX,
   WINDOW_DEFAULTS,
   buildDesktopAuthUrl,
+  buildWindowsUpdateScript,
+  checkForDesktopUpdate,
+  downloadFile,
   isCloudUrl,
   loginItemOptions,
   pickFreePort,
   readDesktopMode,
+  readDismissedVersion,
   resolveDataDir,
+  resolveDismissedFile,
   resolveModeFile,
   resolveSidecarPath,
+  shouldShowUpdate,
+  verifyFileSha256,
   windowCloseAction,
   writeDesktopMode,
+  writeDismissedVersion,
 } = require('./lib.cjs');
 
 app.setName(APP_NAME);
@@ -31,8 +45,9 @@ if (process.platform === 'win32') app.setAppUserModelId('com.kando.desktop');
 
 const SMOKE_TEST = process.argv.includes('--smoke-test');
 const SMOKE_CLOUD_OFFLINE = SMOKE_TEST && process.argv.includes('--smoke-cloud-offline');
-if (SMOKE_CLOUD_OFFLINE) {
-  // Test the offline screen without touching the real network.
+const SMOKE_UPDATE = SMOKE_TEST && process.argv.includes('--smoke-update');
+if (SMOKE_CLOUD_OFFLINE || SMOKE_UPDATE) {
+  // Test the offline screen and the update notice without touching the real network.
   app.commandLine.appendSwitch('host-resolver-rules', 'MAP app.kando.here 127.0.0.1');
 }
 if (SMOKE_TEST) {
@@ -49,6 +64,18 @@ let modeFile = '';
 let quitting = false;
 let closeHintShown = false;
 let switching = false;
+let updateWindow = null;
+let updateInfo = null;
+let dismissedFile = '';
+let dismissedVersion = null;
+let updateFirstTimer = null;
+let updateIntervalTimer = null;
+let updateCheckAbort = null;
+let updateDownloadAbort = null;
+let updateInProgress = false;
+let updatesStarted = false;
+let smokeUpdateFeedUrl = '';
+let smokeUpdateServer = null;
 
 function iconPath(file) {
   return path.join(__dirname, 'build', file);
@@ -192,6 +219,14 @@ function createBrowserWindow(options = {}) {
 function replaceWindow(win, oldWindow) {
   const previous = oldWindow ?? mainWindow;
   mainWindow = win;
+  if (updateWindow && !updateWindow.isDestroyed() && !updateInProgress) {
+    closeUpdateWindow();
+    if (updateInfo && shouldShowUpdate(updateInfo, { currentVersion: app.getVersion(), dismissedVersion })) {
+      setTimeout(() => {
+        if (mainWindow === win && !quitting && !updateInProgress) showUpdateNotice(updateInfo);
+      }, 350);
+    }
+  }
   if (previous && previous !== win && !previous.isDestroyed()) {
     previous.removeAllListeners('close');
     previous.destroy();
@@ -290,6 +325,7 @@ function openCloudWindow(oldWindow) {
   replaceWindow(win, oldWindow);
   console.log(`Loading Kando cloud at ${CLOUD_URL}`);
   void win.loadURL(CLOUD_URL).catch(() => {});
+  startUpdateChecks();
 }
 
 function openLocalWindow(oldWindow) {
@@ -300,6 +336,7 @@ function openLocalWindow(oldWindow) {
   });
   replaceWindow(win, oldWindow);
   void win.loadURL(authUrl);
+  startUpdateChecks();
 }
 
 async function ensureSidecar() {
@@ -378,9 +415,259 @@ async function switchMode(mode) {
   }
 }
 
+function getUpdateFeedUrl() {
+  if (SMOKE_UPDATE && smokeUpdateFeedUrl) return smokeUpdateFeedUrl;
+  const override = String(process.env.KANDO_UPDATE_FEED || '').trim();
+  return override || DEFAULT_UPDATE_FEED_URL;
+}
+
+function startUpdateChecks() {
+  if (updatesStarted) return;
+  if (SMOKE_TEST && !SMOKE_UPDATE) return;
+  if (SMOKE_CLOUD_OFFLINE) return;
+  updatesStarted = true;
+  const delay = SMOKE_UPDATE ? 700 : DESKTOP_UPDATE_FIRST_DELAY_MS;
+  updateFirstTimer = setTimeout(() => {
+    updateFirstTimer = null;
+    void checkForUpdates();
+    updateIntervalTimer = setInterval(() => void checkForUpdates(), DESKTOP_UPDATE_INTERVAL_MS);
+  }, delay);
+}
+
+function stopUpdateChecks() {
+  if (updateFirstTimer) {
+    clearTimeout(updateFirstTimer);
+    updateFirstTimer = null;
+  }
+  if (updateIntervalTimer) {
+    clearInterval(updateIntervalTimer);
+    updateIntervalTimer = null;
+  }
+  if (updateCheckAbort) {
+    updateCheckAbort.abort();
+    updateCheckAbort = null;
+  }
+  if (updateDownloadAbort) {
+    updateDownloadAbort.abort();
+    updateDownloadAbort = null;
+  }
+}
+
+function markUpdateDismissed(version) {
+  try {
+    dismissedVersion = writeDismissedVersion(dismissedFile, version);
+  } catch (error) {
+    console.error('Could not remember the dismissed Kando version:', error?.message || error);
+  }
+}
+
+function closeUpdateWindow() {
+  const win = updateWindow;
+  updateWindow = null;
+  if (win && !win.isDestroyed()) {
+    win.removeAllListeners('close');
+    win.destroy();
+  }
+}
+
+function showUpdateNotice(info) {
+  if (!info || quitting || updateInProgress) return;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (currentMode !== 'local' && currentMode !== 'cloud') return;
+  if (updateWindow && !updateWindow.isDestroyed()) {
+    updateWindow.show();
+    updateWindow.focus();
+    return;
+  }
+  showWindow();
+  const win = new BrowserWindow({
+    width: 580,
+    height: 560,
+    minWidth: 480,
+    minHeight: 420,
+    resizable: true,
+    parent: mainWindow,
+    modal: false,
+    show: false,
+    title: 'Kando update',
+    icon: iconPath('icon.png'),
+    autoHideMenuBar: true,
+    backgroundColor: '#F8F4EC',
+    webPreferences: {
+      preload: pagePath('preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+    },
+  });
+  win.setMenuBarVisibility(false);
+  win.once('ready-to-show', () => {
+    if (!win.isDestroyed()) {
+      win.show();
+      win.focus();
+    }
+  });
+  win.on('close', () => {
+    if (win === updateWindow && !quitting && !updateInProgress && updateInfo) {
+      markUpdateDismissed(updateInfo.version);
+    }
+  });
+  win.on('closed', () => {
+    if (updateWindow === win) updateWindow = null;
+  });
+  updateWindow = win;
+  void win.loadFile(pagePath('update.html')).catch((error) => {
+    console.error('Could not show the Kando update notice:', error);
+  });
+}
+
+async function checkForUpdates() {
+  if (quitting || updateInProgress) return;
+  const feedUrl = getUpdateFeedUrl();
+  if (!feedUrl || feedUrl.toLowerCase() === 'off') return;
+  const controller = new AbortController();
+  updateCheckAbort = controller;
+  const currentVersion = app.getVersion();
+  try {
+    const info = await checkForDesktopUpdate({
+      currentVersion,
+      feedUrl,
+      userAgent: `${UPDATE_USER_AGENT_PREFIX}/${currentVersion}`,
+      signal: controller.signal,
+    });
+    if (quitting || controller.signal.aborted || !info) return;
+    if (!shouldShowUpdate(info, { currentVersion, dismissedVersion })) return;
+    updateInfo = info;
+    showUpdateNotice(info);
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      console.error('Kando desktop update check failed:', error?.message || error);
+    }
+  } finally {
+    if (updateCheckAbort === controller) updateCheckAbort = null;
+  }
+}
+
+function sendUpdateState(payload) {
+  if (updateWindow && !updateWindow.isDestroyed()) {
+    updateWindow.webContents.send('kando:update-progress', payload);
+  }
+}
+
+async function startDesktopUpdate() {
+  if (updateInProgress || quitting || !updateInfo) return;
+  const info = updateInfo;
+  updateInProgress = true;
+  const controller = new AbortController();
+  updateDownloadAbort = controller;
+  let destPath = '';
+  let installerVerified = false;
+  try {
+    const userAgent = `${UPDATE_USER_AGENT_PREFIX}/${app.getVersion()}`;
+    const tempDir = path.join(app.getPath('temp'), 'Kando-Update');
+    fs.mkdirSync(tempDir, { recursive: true });
+    destPath = path.join(tempDir, `Kando-Setup-${info.version}.exe`);
+    try {
+      fs.rmSync(destPath, { force: true });
+    } catch {
+      // No old download to remove.
+    }
+    sendUpdateState({ phase: 'downloading', received: 0, total: info.size || 0, percent: 0 });
+    const result = await downloadFile({
+      url: info.installerUrl,
+      destPath,
+      size: info.size || 0,
+      userAgent,
+      signal: controller.signal,
+      onProgress: (progress) => sendUpdateState({ phase: 'downloading', ...progress }),
+    });
+    if (quitting) {
+      try {
+        fs.rmSync(destPath, { force: true });
+      } catch {
+        // The download is already gone.
+      }
+      return;
+    }
+    sendUpdateState({ phase: 'verifying', received: result.bytes, total: result.bytes, percent: 100 });
+    const matches = await verifyFileSha256(destPath, info.sha256);
+    if (!matches) {
+      try {
+        fs.rmSync(destPath, { force: true });
+      } catch {
+        // Already removed.
+      }
+      destPath = '';
+      const message =
+        'The downloaded installer did not match its SHA256 checksum. Kando deleted it and did not run it. Try again, or download the installer from the Kando release page.';
+      console.error(message);
+      sendUpdateState({ phase: 'error', message });
+      updateInProgress = false;
+      return;
+    }
+    installerVerified = true;
+    if (process.platform !== 'win32' || !app.isPackaged) {
+      const message =
+        process.platform === 'win32'
+          ? 'Automatic installation is only available in the installed Windows app.'
+          : 'Automatic installation is only available in the Windows desktop app.';
+      sendUpdateState({ phase: 'error', message });
+      updateInProgress = false;
+      return;
+    }
+    sendUpdateState({ phase: 'installing', received: result.bytes, total: result.bytes, percent: 100 });
+    const script = buildWindowsUpdateScript({
+      installerPath: destPath,
+      appPath: process.execPath,
+      appArgs: [],
+      pid: process.pid,
+    });
+    const encoded = Buffer.from(script, 'utf16le').toString('base64');
+    const helper = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
+      { detached: true, stdio: 'ignore', windowsHide: true },
+    );
+    helper.on('error', (error) => console.error('Could not start the Kando update helper:', error));
+    helper.unref();
+    updateDownloadAbort = null;
+    // Let the installing message reach the notice window, then stop the sidecar and quit.
+    setTimeout(() => {
+      void quitApp();
+    }, 350);
+  } catch (error) {
+    if (!installerVerified && destPath) {
+      try {
+        fs.rmSync(destPath, { force: true });
+      } catch {
+        // Already removed.
+      }
+    }
+    if (quitting || controller.signal.aborted) return;
+    const message = error?.message
+      ? `The update could not be downloaded: ${error.message}`
+      : 'The update could not be downloaded. Check your internet connection and try again.';
+    sendUpdateState({ phase: 'error', message });
+    updateInProgress = false;
+  } finally {
+    if (updateDownloadAbort === controller) updateDownloadAbort = null;
+  }
+}
+
 async function quitApp() {
   if (quitting) return;
   quitting = true;
+  stopUpdateChecks();
+  closeUpdateWindow();
+  try {
+    if (smokeUpdateServer) {
+      smokeUpdateServer.close();
+      smokeUpdateServer = null;
+    }
+  } catch {
+    // Test server already closed.
+  }
   try {
     if (sidecar) {
       const current = sidecar;
@@ -401,6 +688,50 @@ async function quitApp() {
   app.quit();
 }
 
+async function startSmokeUpdateServer() {
+  const payload = Buffer.from('fake Kando desktop installer for smoke tests\n');
+  const sha256 = crypto.createHash('sha256').update(payload).digest('hex');
+  const feed = {
+    schemaVersion: 1,
+    releases: [
+      {
+        version: '9.9.9',
+        date: '2026-12-19',
+        title: 'Kando 9.9.9',
+        summary: 'A test desktop update.',
+        changes: [
+          {
+            heading: 'Desktop update',
+            items: ['Update notice works over the cloud window.', 'Later remembers this version.'],
+          },
+        ],
+        downloads: {
+          'windows-desktop': { url: '', sha256, size: payload.length },
+        },
+      },
+    ],
+  };
+  const server = http.createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/updates.json') {
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(feed));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/Kando-Setup-9.9.9.exe') {
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': payload.length });
+      res.end(payload);
+      return;
+    }
+    res.writeHead(404);
+    res.end('not found');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  feed.releases[0].downloads['windows-desktop'].url = `http://127.0.0.1:${port}/Kando-Setup-9.9.9.exe`;
+  smokeUpdateServer = server;
+  return `http://127.0.0.1:${port}/updates.json`;
+}
+
 async function runSmokeTest() {
   const deadline = Date.now() + 45_000;
   let choseLocal = false;
@@ -415,6 +746,33 @@ async function runSmokeTest() {
       }
       await new Promise((resolve) => setTimeout(resolve, 300));
       continue;
+    }
+    if (SMOKE_UPDATE && updateWindow && !updateWindow.isDestroyed()) {
+      try {
+        const notice = await updateWindow.webContents.executeJavaScript(`(() => {
+          const button = document.getElementById('update-now');
+          return { text: document.body.innerText, ready: Boolean(document.querySelector('[data-screen="update"]') && button && !button.disabled) };
+        })()`);
+        if (
+          notice.ready &&
+          notice.text.includes('9.9.9') &&
+          notice.text.includes('Update notice works over the cloud window.') &&
+          notice.text.includes('Update now') &&
+          notice.text.includes('Later')
+        ) {
+          await updateWindow.webContents.executeJavaScript("document.getElementById('later-update').click()");
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          const saved = readDismissedVersion(dismissedFile);
+          if (saved === '9.9.9' && (!updateWindow || updateWindow.isDestroyed())) {
+            console.log('DESKTOP_SMOKE_UPDATE_OK');
+            await quitApp();
+            return;
+          }
+          console.error('Desktop update smoke: dismiss was not saved:', saved);
+        }
+      } catch {
+        // The update notice is still loading.
+      }
     }
     try {
       const state = await win.webContents.executeJavaScript(`(() => {
@@ -471,13 +829,39 @@ ipcMain.on('kando:retry-cloud', (event) => {
   if (typeof mainWindow.kandoRetryCloud === 'function') mainWindow.kandoRetryCloud();
 });
 
+ipcMain.handle('kando:get-update-info', (event) => {
+  if (!updateWindow || updateWindow.isDestroyed() || event.sender !== updateWindow.webContents) return null;
+  if (!updateInfo) return null;
+  return { currentVersion: app.getVersion(), version: updateInfo.version, notes: updateInfo.notes };
+});
+
+ipcMain.on('kando:update-later', (event) => {
+  if (!updateWindow || updateWindow.isDestroyed() || event.sender !== updateWindow.webContents) return;
+  if (!updateInfo) return;
+  markUpdateDismissed(updateInfo.version);
+  closeUpdateWindow();
+});
+
+ipcMain.on('kando:update-now', (event) => {
+  if (!updateWindow || updateWindow.isDestroyed() || event.sender !== updateWindow.webContents) return;
+  void startDesktopUpdate();
+});
+
 async function boot() {
   const userData = app.getPath('userData');
   fs.mkdirSync(userData, { recursive: true });
   modeFile = resolveModeFile({ userData });
+  dismissedFile = resolveDismissedFile({ userData });
+  dismissedVersion = readDismissedVersion(dismissedFile);
   let saved = readDesktopMode(modeFile);
   if (SMOKE_TEST) {
-    if (SMOKE_CLOUD_OFFLINE) {
+    try {
+      fs.rmSync(dismissedFile, { force: true });
+    } catch {
+      // The smoke test always uses a fresh temporary folder.
+    }
+    dismissedVersion = null;
+    if (SMOKE_CLOUD_OFFLINE || SMOKE_UPDATE) {
       writeDesktopMode(modeFile, 'cloud');
       saved = 'cloud';
     } else {
@@ -496,6 +880,7 @@ async function boot() {
     if (!SMOKE_TEST) createTray();
   } else if (saved === 'cloud') {
     if (SMOKE_TEST) console.log('Desktop smoke: booting cloud mode');
+    if (SMOKE_UPDATE) smokeUpdateFeedUrl = await startSmokeUpdateServer();
     openCloudWindow(null);
     if (!SMOKE_TEST) createTray();
   } else {

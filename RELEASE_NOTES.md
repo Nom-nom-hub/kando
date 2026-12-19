@@ -1,20 +1,21 @@
-# Kando {{VERSION}} — Windows desktop: choose this PC or Kando cloud
+# Kando {{VERSION}} — Windows desktop: the app updates itself
 
-Kando 1.2.4 updates the Windows desktop app so it can sign in to Kando cloud. Hosted Kando and self-hosted servers are unchanged.
+Kando 1.2.5 gives the Windows desktop app its own update check, notice, download, checksum check and silent installer relaunch. Hosted Kando and self-hosted servers are unchanged and stay on version 1.2.3.
 
-## Windows desktop app
+## Windows desktop app update
 
-- On first launch the app shows a start screen inside the desktop window with two choices:
-  - **Use Kando on this PC** keeps boards on this PC with no account, exactly as before.
-  - **Sign in to Kando cloud** opens your kando.here account and hosted workspaces at `https://app.kando.here` inside the same app window.
-- The cloud session is kept in a persistent Electron partition, so you stay signed in between launches. The app does not inject or proxy anything.
-- Kando remembers your choice. Later launches open cloud directly (showing sign in if the session expired) or open the local workspace directly, with no start screen.
-- The tray menu now has **Use this PC (local)** and **Sign in to Kando cloud**, checked against the current mode. Switching restarts the window into that mode. Closing to tray, start on sign-in and **Quit** keep working in both modes, and start on sign-in restores the chosen mode without showing the start screen.
-- If the PC goes offline in cloud mode, the app shows a simple offline message with **Try again**, never the local workspace.
+- The desktop shell checks for a newer desktop version in both local and cloud mode, shortly after the window is ready and again every 6 hours.
+- It uses the update feed at `https://kando.here/updates.json` by default, and `KANDO_UPDATE_FEED` can override the feed for testing. It reads the desktop/Windows installer entry: version, notes, installer URL and SHA256.
+- If the feed has no desktop entry, it falls back to the public GitHub latest release API for `Nom-nom-hub/kando`. It sends a `User-Agent`, needs no token, uses the asset `Kando-Setup-<version>.exe` and reads its hash from `SHA256SUMS.txt`.
+- When a newer version exists, a clean child window drawn by the shell shows the new version, short bullet lines from the release notes, and **Update now** and **Later**. It works over the cloud page at `https://app.kando.here` without injecting scripts into the page.
+- **Later** remembers the dismissed version in `%APPDATA%\Kando\desktop-update-dismissed.json`, so the same version does not nag on every launch. A newer version shows later.
+- Nothing is downloaded or installed without clicking **Update now**. Then the installer downloads to a temp folder with progress shown, and its SHA256 is checked against the feed value or `SHA256SUMS.txt`. If the hash does not match, Kando deletes the file and shows a plain error; it never runs it.
+- When the hash matches, Kando stops the local server when local mode is on, quits, runs the installer silently with NSIS `/S`, and opens the new app again in the same saved mode. Boards and data in `%APPDATA%\Kando` stay untouched.
+- The existing hosted/server Admin update notice is unchanged.
+
+## Installer and upgrade notes
+
 - The installer is a per-user NSIS installer (`Kando-Setup-{{VERSION}}.exe`). It needs no Administrator rights, adds Start Menu and desktop shortcuts, and includes an uninstaller that asks whether to remove your Kando data.
 - **The Windows installer is not code-signed.** Windows SmartScreen may show “Windows protected your PC” on a new PC. Choose **More info**, then **Run anyway**. Code signing is not included in this release.
-
-## Upgrade notes
-
-- Existing local desktop installations keep their boards in `%APPDATA%\Kando`. The first launch after upgrading asks for your choice unless a mode was already saved.
+- Existing local desktop installations keep their boards, saved mode and data in `%APPDATA%\Kando`.
 - Hosted Kando and self-hosted Kando servers stay on version 1.2.3 and are not changed by this desktop update.

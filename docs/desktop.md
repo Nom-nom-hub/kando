@@ -25,11 +25,39 @@ The cloud window uses Electron's persistent `persist:kando-cloud` partition, so 
 - **Cloud mode:** the window loads `https://app.kando.here` directly. Links to other sites open in your normal browser. If the PC goes offline, the window shows a simple offline message with **Retry** and never falls back to the local workspace.
 - **Close and tray:** closing the window keeps Kando running in the notification area (tray) in both modes. Right-click the tray icon for **Open Kando**, **Use this PC (local)**, **Sign in to Kando cloud**, **Start Kando when I sign in** and **Quit**. The two mode items are checked against the current mode; choosing the other one saves the choice and restarts the window into that mode. **Quit** stops the local server cleanly when it is running, then exits.
 - **Start on sign-in:** tick **Start Kando when I sign in** in the tray menu to launch Kando when you sign in to Windows. Untick it to stop.
-- **Updates (local mode):** the local workspace uses the existing update feed. When a newer release is available, the usual update notice appears inside the app for the workspace Admin, with **What's new**, **Update now** and **Later**. Kando only notifies you; it downloads and installs an update when you click **Update now**, after taking a safety backup.
-- **Installer:** a per-user Windows installer (`Kando-Setup-1.2.4.exe` for this desktop release; future builds use `Kando-Setup-<version>.exe`). It installs under your user account without Administrator rights, adds a Start Menu shortcut, offers a desktop shortcut and has a normal uninstaller in **Settings → Apps**.
+- **Updates (local workspace):** the local workspace still uses the existing server update notice for the workspace Admin, with **What's new**, **Update now** and **Later**. That hosted/server update notice is unchanged. It is separate from the desktop app update described next.
+- **Installer:** a per-user Windows installer (`Kando-Setup-1.2.5.exe` for this desktop release; future builds use `Kando-Setup-<version>.exe`). It installs under your user account without Administrator rights, adds a Start Menu shortcut, offers a desktop shortcut and has a normal uninstaller in **Settings → Apps**.
 - **Uninstall:** removes the app and its programs. The uninstaller asks whether to remove your Kando data too; **No** is the default, so your boards and the saved desktop mode in `%APPDATA%\Kando` are kept unless you choose to delete them.
 
 Local browser mode, self-hosted team servers and hosted mode are unchanged. The desktop app is an extra way to run Kando.
+
+## Desktop self-update
+
+The desktop shell updates itself in both local and cloud mode. It does not inject scripts into `https://app.kando.here` and does not proxy the cloud page.
+
+### When it checks
+
+- The app checks shortly after the main window is ready, then again every 6 hours.
+- The default feed is `https://kando.here/updates.json`.
+- `KANDO_UPDATE_FEED` overrides the feed URL for testing or a mirror. Set `KANDO_UPDATE_FEED=off` to turn desktop update checks off.
+- The desktop entry in the feed is `downloads["windows-desktop"]` inside a release: `url` (the installer), `sha256`, optional `size`, and optional `version`. Notes come from the entry's `notes` or `changelog`, or from the release `changes`, `summary` and `title`. A top-level `desktop` object with the same fields is also accepted. Server archives such as `downloads["windows-amd64"]` are not used for the desktop app.
+- If the feed has no desktop entry, or the feed cannot be read, the app falls back to the public GitHub latest release API at `https://api.github.com/repos/Nom-nom-hub/kando/releases/latest`. It sends a `User-Agent` and needs no token. It uses the release asset `Kando-Setup-<version>.exe` and reads the matching hash from the release asset `SHA256SUMS.txt`. Release notes come from the release body.
+
+### The notice
+
+- When a newer version exists, a child window drawn by the shell shows the new version, a short bullet list of what changed, and **Update now** and **Later**.
+- The notice is a separate shell window over the main window. It works in local mode and over the loaded cloud page without adding a preload script or injecting anything into the page.
+- **Later** closes the notice and saves the dismissed version in `%APPDATA%\Kando\desktop-update-dismissed.json`. The same version does not show again on later launches or checks. A newer version shows later.
+- Nothing is downloaded or installed until you click **Update now**.
+
+### Update now
+
+1. The installer downloads to a temporary folder (`Kando-Update` under the Windows temp folder) with a progress bar and byte counts.
+2. The shell checks the file's SHA256 against the feed value or the GitHub `SHA256SUMS.txt` value. If it does not match, the shell deletes the file and shows a plain error. It never runs that file.
+3. When the hash matches, the shell sends the installing message, stops the local sidecar if local mode is on, quits the app and tray, runs the installer silently with NSIS `/S`, then opens the new app again. The saved mode stays local or cloud. The installer is per-user, so it needs no elevation.
+4. The boards and data in `%APPDATA%\Kando` are not changed by the update. The new app keeps the saved mode, boards and local workspace.
+
+The installer is still not code-signed. SmartScreen can show a warning when the installer is started; the silent `/S` install does not add a signature.
 
 ## SmartScreen and code signing
 
@@ -44,16 +72,18 @@ Code signing removes that prompt. A standard organisation-validated (OV) code-si
 ## What is checked where
 
 - Node tests on Linux cover the desktop shell logic: free port pick, `%APPDATA%\Kando` data folder, sidecar start and stop, close-to-tray behaviour, start-on-sign-in options, local/cloud mode persistence, the hosted URL and persistent cloud partition, the start screen copy and the offline retry screen, plus a real sidecar run that signs in, reads the update notice and shuts down cleanly.
-- The Windows workflow builds the Go sidecar, loads the app in Electron in a smoke test (first-launch start screen, then the local workspace), runs the sidecar integration test, and builds the NSIS installer on `windows-latest`. The installer itself is uploaded as a workflow artifact.
-- Electron can also run headless on Linux to check the first-launch start screen and the cloud offline screen. Installing and running the installer on a real Windows desktop, tray behaviour, Start Menu and desktop shortcuts, start-on-sign-in and the uninstaller data prompt are checked on a Windows PC after the workflow artifact is available.
+- Desktop update unit tests cover semantic version comparison, feed parsing for the desktop/Windows entry, GitHub latest-release fallback parsing with `SHA256SUMS.txt`, feed-to-GitHub fallback without a token, SHA256 verification, download progress and cleanup, dismissed-version memory, the Windows `/S` update helper, and the update notice page.
+- The Windows workflow builds the Go sidecar, runs typecheck, Vitest and desktop tests, runs the headless Electron smokes for the first-launch local workspace and the cloud offline screen, runs the real sidecar integration test, and builds the NSIS installer on `windows-latest`. The installer is uploaded as a workflow artifact.
+- Electron can run headless on Linux to check the first-launch start screen, the cloud offline screen and the desktop update notice over the cloud window (`--smoke-test --smoke-update`, with a local test feed and **Later** memory). Installing and running the installer on a real Windows desktop, tray behaviour, Start Menu and desktop shortcuts, start-on-sign-in, the actual silent `/S` update and relaunch, and the uninstaller data prompt are checked on a Windows PC after the workflow artifact is available.
 
 ## Build files
 
-- `desktop/main.cjs` — Electron main process: window, tray, local/cloud mode, offline screen, sign-in setting, update notice host.
-- `desktop/lib.cjs` — pure helpers for the sidecar, data folder, port pick, saved mode, cloud URL and partition, close behaviour and start-on-sign-in.
-- `desktop/preload.cjs` — small bridge for the local start and offline screens only. Cloud and local app windows do not use a preload script.
+- `desktop/main.cjs` — Electron main process: window, tray, local/cloud mode, offline screen, sign-in setting, desktop update checks, notice window, progress, hash check, installer launch and relaunch.
+- `desktop/lib.cjs` — pure helpers for the sidecar, data folder, port pick, saved mode, cloud URL and partition, close behaviour, start-on-sign-in, version compare, feed/GitHub parsing, hash verification, download, dismissed-version memory and the Windows update helper.
+- `desktop/preload.cjs` — small bridge for the local start, offline and update notice screens only. Cloud and local app windows do not use a preload script.
 - `desktop/start.html` — first-launch choice screen.
 - `desktop/offline.html` — cloud offline screen with Retry.
-- `desktop/test/` — Node tests and the real-sidecar integration test.
+- `desktop/update.html` — desktop update notice with what's new, progress, error and **Update now** / **Later**.
+- `desktop/test/` — Node tests, update tests and the real-sidecar integration test.
 - `server/internal/server/desktop.go` — desktop mode on the Go server: local account and workspace on first launch, one-time desktop sign-in and clean shutdown.
-- `.github/workflows/desktop.yml` — Windows build, smoke test, integration test and installer artifact.
+- `.github/workflows/desktop.yml` — Windows build, smoke tests, integration test and installer artifact.

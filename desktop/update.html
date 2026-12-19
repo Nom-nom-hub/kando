@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kando update</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --paper: #f8f4ec;
+        --card: #fffdf8;
+        --ink: #1f1b16;
+        --muted: #655d52;
+        --line: #ded5c5;
+        --ember: #c4552d;
+        --ember-dark: #a84320;
+        --error: #a1281d;
+      }
+      * { box-sizing: border-box; }
+      html, body { min-height: 100%; }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+        display: flex;
+        justify-content: center;
+        padding: 28px;
+      }
+      main {
+        width: min(100%, 500px);
+        align-self: flex-start;
+        padding: 28px 30px 24px;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--card);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 16px;
+        font-weight: 700;
+        margin-bottom: 18px;
+      }
+      .mark {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        background: var(--ink);
+        color: var(--paper);
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 19px;
+        font-weight: 700;
+      }
+      .eyebrow {
+        margin: 0 0 8px;
+        color: var(--ember);
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 29px;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+      }
+      .lead { margin: 0 0 18px; color: var(--muted); font-size: 15px; line-height: 1.45; }
+      h2 { margin: 0 0 8px; font-size: 14px; font-weight: 700; }
+      .notes {
+        margin: 0 0 20px;
+        padding: 14px 16px 14px 30px;
+        max-height: 190px;
+        overflow: auto;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--paper);
+        color: var(--ink);
+        font-size: 14px;
+        line-height: 1.45;
+      }
+      .notes li { margin: 0 0 7px; padding-left: 2px; }
+      .notes li:last-child { margin-bottom: 0; }
+      .progress-wrap { margin: 0 0 18px; }
+      .bar {
+        height: 8px;
+        border-radius: 999px;
+        background: var(--line);
+        overflow: hidden;
+      }
+      .bar-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 999px;
+        background: var(--ember);
+        transition: width 120ms linear;
+      }
+      .status { min-height: 20px; margin: 9px 0 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+      .error {
+        margin: 0 0 16px;
+        padding: 12px 14px;
+        border: 1px solid rgba(161, 40, 29, 0.28);
+        border-radius: 10px;
+        background: rgba(161, 40, 29, 0.07);
+        color: var(--error);
+        font-size: 14px;
+        line-height: 1.45;
+      }
+      .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+      button {
+        appearance: none;
+        border: 1px solid transparent;
+        border-radius: 10px;
+        padding: 11px 20px;
+        font: inherit;
+        font-size: 15px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button.primary { background: var(--ink); color: var(--paper); }
+      button.primary:hover:not(:disabled),
+      button.primary:focus-visible { background: var(--ember-dark); outline: none; }
+      button.secondary { background: var(--card); color: var(--ink); border-color: var(--line); }
+      button.secondary:hover:not(:disabled),
+      button.secondary:focus-visible { border-color: var(--ember); outline: none; }
+      button:disabled { cursor: default; opacity: 0.6; }
+      .foot { margin: 16px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+    </style>
+  </head>
+  <body data-screen="update">
+    <main>
+      <div class="brand"><span class="mark" aria-hidden="true">K</span><span>Kando</span></div>
+      <p class="eyebrow">Desktop update</p>
+      <h1 id="update-title">A new version of Kando is available</h1>
+      <p class="lead" id="update-lead"></p>
+      <h2>What's new</h2>
+      <ul class="notes" id="update-notes"></ul>
+      <div class="progress-wrap" id="update-progress-wrap" hidden>
+        <div class="bar" aria-hidden="true"><div class="bar-fill" id="update-bar"></div></div>
+        <p class="status" id="update-progress-text" role="status" aria-live="polite"></p>
+      </div>
+      <p class="error" id="update-error" role="alert" hidden></p>
+      <div class="actions">
+        <button type="button" class="primary" id="update-now" disabled>Update now</button>
+        <button type="button" class="secondary" id="later-update" disabled>Later</button>
+      </div>
+      <p class="foot">Kando will close and reopen in the same mode. Your boards and data stay where they are.</p>
+    </main>
+    <script>
+      const api = window.kandoDesktop;
+      const title = document.getElementById('update-title');
+      const lead = document.getElementById('update-lead');
+      const notes = document.getElementById('update-notes');
+      const progressWrap = document.getElementById('update-progress-wrap');
+      const progressBar = document.getElementById('update-bar');
+      const progressText = document.getElementById('update-progress-text');
+      const errorBox = document.getElementById('update-error');
+      const updateNow = document.getElementById('update-now');
+      const later = document.getElementById('later-update');
+      let info = null;
+      let busy = false;
+
+      function setBusy(value) {
+        busy = value;
+        updateNow.disabled = value || !info;
+        later.disabled = value || !info;
+      }
+
+      function megabytes(value) {
+        const bytes = Number(value || 0);
+        return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+      }
+
+      function renderInfo() {
+        if (!info) return;
+        title.textContent = `Kando ${info.version} is available`;
+        lead.textContent = `You have Kando ${info.currentVersion}. Update to get the latest fixes and features.`;
+        notes.textContent = '';
+        for (const line of info.notes || []) {
+          const item = document.createElement('li');
+          item.textContent = line;
+          notes.appendChild(item);
+        }
+        setBusy(false);
+      }
+
+      async function load() {
+        if (!api?.getUpdateInfo) return;
+        try {
+          info = await api.getUpdateInfo();
+          renderInfo();
+        } catch {
+          // The main process will close the notice if there is no update info.
+        }
+      }
+
+      updateNow.addEventListener('click', () => {
+        if (!info || busy) return;
+        setBusy(true);
+        errorBox.hidden = true;
+        progressWrap.hidden = false;
+        progressBar.style.width = '0%';
+        progressText.textContent = 'Starting download…';
+        api.updateNow?.();
+      });
+
+      later.addEventListener('click', () => {
+        if (busy) return;
+        api.laterUpdate?.();
+      });
+
+      api?.onUpdateProgress?.((data) => {
+        if (!data) return;
+        if (data.phase === 'downloading') {
+          setBusy(true);
+          errorBox.hidden = true;
+          progressWrap.hidden = false;
+          const percent = Number(data.percent || 0);
+          progressBar.style.width = `${percent}%`;
+          progressText.textContent =
+            data.total > 0
+              ? `Downloading Kando ${info?.version || ''}… ${percent}% (${megabytes(data.received)} of ${megabytes(data.total)})`
+              : `Downloading Kando ${info?.version || ''}… ${megabytes(data.received)}`;
+        } else if (data.phase === 'verifying') {
+          setBusy(true);
+          errorBox.hidden = true;
+          progressWrap.hidden = false;
+          progressBar.style.width = '100%';
+          progressText.textContent = 'Checking the download…';
+        } else if (data.phase === 'installing') {
+          setBusy(true);
+          errorBox.hidden = true;
+          progressWrap.hidden = false;
+          progressBar.style.width = '100%';
+          progressText.textContent = `Installing Kando ${info?.version || ''}… Kando will close and reopen.`;
+        } else if (data.phase === 'error') {
+          setBusy(false);
+          progressWrap.hidden = true;
+          errorBox.hidden = false;
+          errorBox.textContent = data.message || 'The update could not be installed. Try again or click Later.';
+        }
+      });
+
+      load();
+    </script>
+  </body>
+</html>

@@ -2,11 +2,14 @@
 // file touches Electron, so the logic runs on Linux and Windows alike.
 'use strict';
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { Readable, Transform } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 
 const APP_NAME = 'Kando';
 const CLOUD_URL = 'https://app.kando.here';
@@ -25,6 +28,20 @@ const WINDOW_DEFAULTS = {
   backgroundColor: '#F8F4EC',
 };
 const DEFAULT_PORT = 8080;
+const DEFAULT_UPDATE_FEED_URL = 'https://kando.here/updates.json';
+const GITHUB_LATEST_RELEASE_URL = 'https://api.github.com/repos/Nom-nom-hub/kando/releases/latest';
+const DESKTOP_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const DESKTOP_UPDATE_FIRST_DELAY_MS = 2500;
+const UPDATE_DISMISSED_FILE = 'desktop-update-dismissed.json';
+const UPDATE_USER_AGENT_PREFIX = 'KandoDesktop';
+const DESKTOP_DOWNLOAD_KEYS = [
+  'windows-desktop',
+  'desktop-windows',
+  'windows-installer',
+  'desktop-windows-x64',
+  'windows-desktop-x64',
+  'desktop',
+];
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -330,12 +347,534 @@ class Sidecar {
   }
 }
 
+// ---------- desktop self-update ----------
+
+function normalizeSha256(value) {
+  const text = String(value ?? '').trim().toLowerCase();
+  return /^[a-f0-9]{64}$/.test(text) ? text : '';
+}
+
+// Parse a semantic version with an optional leading v and optional
+// prerelease/build metadata. Returns null for strings that are not versions.
+function parseVersion(raw) {
+  if (typeof raw !== 'string') return null;
+  let value = raw.trim();
+  if (value.startsWith('v') || value.startsWith('V')) value = value.slice(1);
+  if (!value) return null;
+  let build = '';
+  const plus = value.indexOf('+');
+  if (plus >= 0) {
+    build = value.slice(plus + 1);
+    value = value.slice(0, plus);
+    if (!build) return null;
+  }
+  let prerelease = '';
+  const dash = value.indexOf('-');
+  if (dash >= 0) {
+    prerelease = value.slice(dash + 1);
+    value = value.slice(0, dash);
+    if (!prerelease) return null;
+  }
+  const parts = value.split('.');
+  if (parts.length !== 3) return null;
+  const nums = [];
+  for (const part of parts) {
+    if (!/^(0|[1-9][0-9]*)$/.test(part)) return null;
+    const n = Number(part);
+    if (!Number.isSafeInteger(n)) return null;
+    nums.push(n);
+  }
+  const pre = [];
+  if (prerelease) {
+    for (const id of prerelease.split('.')) {
+      if (!id || !/^[0-9A-Za-z-]+$/.test(id)) return null;
+      if (/^[0-9]+$/.test(id) && id.length > 1 && id.startsWith('0')) return null;
+      pre.push(id);
+    }
+  }
+  return { major: nums[0], minor: nums[1], patch: nums[2], prerelease: pre };
+}
+
+function normalizeVersion(raw) {
+  const v = parseVersion(raw);
+  if (!v) return null;
+  const base = `${v.major}.${v.minor}.${v.patch}`;
+  return v.prerelease.length ? `${base}-${v.prerelease.join('.')}` : base;
+}
+
+// Compare two versions. Returns 1 when a is newer, -1 when b is newer and 0
+// when they are equal or either value is not a version.
+function compareVersions(a, b) {
+  const va = parseVersion(a);
+  const vb = parseVersion(b);
+  if (!va || !vb) return 0;
+  for (const [x, y] of [[va.major, vb.major], [va.minor, vb.minor], [va.patch, vb.patch]]) {
+    if (x < y) return -1;
+    if (x > y) return 1;
+  }
+  if (!va.prerelease.length && !vb.prerelease.length) return 0;
+  if (!va.prerelease.length) return 1;
+  if (!vb.prerelease.length) return -1;
+  const len = Math.max(va.prerelease.length, vb.prerelease.length);
+  for (let i = 0; i < len; i += 1) {
+    const idA = va.prerelease[i];
+    const idB = vb.prerelease[i];
+    if (idA === undefined) return -1;
+    if (idB === undefined) return 1;
+    if (idA === idB) continue;
+    const numA = /^[0-9]+$/.test(idA);
+    const numB = /^[0-9]+$/.test(idB);
+    if (numA && numB) return Number(idA) < Number(idB) ? -1 : 1;
+    if (numA) return -1;
+    if (numB) return 1;
+    return idA < idB ? -1 : 1;
+  }
+  return 0;
+}
+
+function isNewerVersion(candidate, current) {
+  if (!parseVersion(candidate) || !parseVersion(current)) return false;
+  return compareVersions(candidate, current) > 0;
+}
+
+function cleanNoteLine(line) {
+  let text = String(line ?? '').trim();
+  text = text.replace(/^[-*•]\s+/, '').replace(/^\d+[.)]\s+/, '');
+  text = text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (text.length > 180) text = `${text.slice(0, 177).trimEnd()}...`;
+  return text;
+}
+
+function notesFromText(text) {
+  if (typeof text !== 'string') return [];
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const bullets = lines
+    .filter((line) => /^([-*•]|\d+[.)])\s+/.test(line))
+    .map(cleanNoteLine)
+    .filter(Boolean);
+  if (bullets.length) return bullets;
+  return lines
+    .filter((line) => !/^#{1,6}\s/.test(line))
+    .map(cleanNoteLine)
+    .filter(Boolean);
+}
+
+function notesFromChanges(changes) {
+  if (typeof changes === 'string') return notesFromText(changes);
+  if (!Array.isArray(changes)) return [];
+  const out = [];
+  for (const item of changes) {
+    if (typeof item === 'string') {
+      const text = cleanNoteLine(item);
+      if (text) out.push(text);
+      continue;
+    }
+    if (!item || typeof item !== 'object') continue;
+    const items = Array.isArray(item.items) ? item.items : Array.isArray(item.changes) ? item.changes : [];
+    for (const line of items) {
+      const text = cleanNoteLine(line);
+      if (text) out.push(text);
+    }
+  }
+  return out;
+}
+
+function collectUpdateNotes(release, entry) {
+  const candidates = [
+    entry?.notes,
+    entry?.changelog,
+    entry?.releaseNotes,
+    entry?.changes,
+    release?.notes,
+    release?.changelog,
+    release?.releaseNotes,
+    release?.changes,
+    entry?.summary,
+    release?.summary,
+    entry?.title,
+    release?.title,
+  ];
+  for (const candidate of candidates) {
+    const notes = Array.isArray(candidate) ? notesFromChanges(candidate) : notesFromText(candidate);
+    if (notes.length) return notes.slice(0, 12);
+  }
+  return ['Bug fixes and improvements.'];
+}
+
+function validHttpUrl(value) {
+  try {
+    const url = new URL(String(value ?? '').trim());
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : '';
+  } catch {
+    return '';
+  }
+}
+
+function firstString(...values) {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
+function desktopEntryFromRelease(release) {
+  if (!release || typeof release !== 'object') return null;
+  const downloads = release.downloads;
+  if (downloads && typeof downloads === 'object' && !Array.isArray(downloads)) {
+    const keys = Object.keys(downloads);
+    const ordered = [];
+    for (const preferred of DESKTOP_DOWNLOAD_KEYS) {
+      const match = keys.find((key) => key.toLowerCase() === preferred);
+      if (match) ordered.push(match);
+    }
+    for (const key of keys) {
+      if (!ordered.includes(key) && /(desktop.*win|win.*desktop)/i.test(key)) ordered.push(key);
+    }
+    for (const key of ordered) {
+      const entry = downloads[key];
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) return entry;
+    }
+  }
+  for (const key of ['desktop', 'desktopWindows', 'desktop_windows', 'windowsDesktop', 'windows_desktop', 'windowsInstaller', 'windows_installer', 'installer']) {
+    const entry = release[key];
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) return entry;
+  }
+  return null;
+}
+
+// Parse one desktop installer entry from the update feed. Returns null when the
+// release has no desktop installer entry, so the shell can fall back to GitHub.
+function parseFeedUpdate(data) {
+  let feed = data;
+  if (typeof feed === 'string') {
+    try {
+      feed = JSON.parse(feed);
+    } catch {
+      return null;
+    }
+  }
+  if (!feed || typeof feed !== 'object') return null;
+  const releases = Array.isArray(feed.releases) ? feed.releases.slice() : [];
+  for (const key of ['desktop', 'windowsDesktop', 'desktopWindows', 'windows_desktop', 'desktop_windows']) {
+    const top = feed[key];
+    if (top && typeof top === 'object' && !Array.isArray(top) && normalizeVersion(top.version)) {
+      releases.push({ ...top, desktop: top });
+    }
+  }
+  const found = [];
+  for (const release of releases) {
+    if (!release || typeof release !== 'object') continue;
+    const entry = desktopEntryFromRelease(release);
+    if (!entry) continue;
+    const version = normalizeVersion(firstString(entry.version, release.version));
+    if (!version) continue;
+    const installerUrl = validHttpUrl(firstString(entry.url, entry.assetUrl, entry.assetURL, entry.downloadUrl, entry.downloadURL, entry.installerUrl, entry.installerURL, entry.href));
+    const sha256 = normalizeSha256(firstString(entry.sha256, entry.sha256sum, entry.sha, entry.checksum));
+    if (!installerUrl || !sha256) continue;
+    const size = Number(entry.size) > 0 ? Number(entry.size) : 0;
+    found.push({
+      source: 'feed',
+      version,
+      notes: collectUpdateNotes(release, entry),
+      installerUrl,
+      sha256,
+      size,
+    });
+  }
+  if (!found.length) return null;
+  found.sort((a, b) => compareVersions(b.version, a.version));
+  return found[0];
+}
+
+function parseSha256Sums(text, fileName = '') {
+  if (typeof text !== 'string') return '';
+  const wanted = fileName ? path.basename(String(fileName)).toLowerCase() : '';
+  let first = '';
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const bsd = line.match(/^SHA256\s*\((.+)\)\s*=\s*([a-fA-F0-9]{64})$/i);
+    if (bsd) {
+      const hash = normalizeSha256(bsd[2]);
+      const name = path.basename(bsd[1].trim()).toLowerCase();
+      if (wanted && name !== wanted) continue;
+      if (!first) first = hash;
+      if (!wanted || name === wanted) return hash;
+      continue;
+    }
+    const match = line.match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
+    if (!match) continue;
+    const hash = normalizeSha256(match[1]);
+    const name = path.basename(match[2].trim().replace(/^\*/, '')).toLowerCase();
+    if (!first) first = hash;
+    if (!wanted || name === wanted) return hash;
+  }
+  return wanted ? '' : first;
+}
+
+function githubSumsAsset(release) {
+  if (!release || typeof release !== 'object' || !Array.isArray(release.assets)) return null;
+  const asset = release.assets.find((item) => item && String(item.name || '').toLowerCase() === 'sha256sums.txt');
+  if (!asset) return null;
+  const url = validHttpUrl(firstString(asset.browser_download_url, asset.url));
+  return url ? { url, name: asset.name || 'SHA256SUMS.txt' } : null;
+}
+
+function parseGitHubLatestRelease(releaseData, sumsText) {
+  let release = releaseData;
+  if (typeof release === 'string') {
+    try {
+      release = JSON.parse(release);
+    } catch {
+      return null;
+    }
+  }
+  if (!release || typeof release !== 'object' || Array.isArray(release)) return null;
+  const version = normalizeVersion(firstString(release.tag_name, release.name, release.version));
+  if (!version) return null;
+  const assets = Array.isArray(release.assets) ? release.assets : [];
+  const expectedName = `Kando-Setup-${version}.exe`.toLowerCase();
+  const installer = assets.find((asset) => asset && String(asset.name || '').toLowerCase() === expectedName);
+  if (!installer) return null;
+  const installerUrl = validHttpUrl(firstString(installer.browser_download_url, installer.url));
+  if (!installerUrl) return null;
+  const sha256 = parseSha256Sums(sumsText, installer.name || `Kando-Setup-${version}.exe`);
+  if (!sha256) return null;
+  const notes = collectUpdateNotes({ title: release.name, summary: release.body, body: release.body }, null);
+  return {
+    source: 'github',
+    version,
+    notes,
+    installerUrl,
+    sha256,
+    size: Number(installer.size) > 0 ? Number(installer.size) : 0,
+  };
+}
+
+async function fetchText(url, options = {}) {
+  const target = validHttpUrl(url);
+  if (!target) throw new Error('The update URL is not valid.');
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 15_000;
+  const controller = new AbortController();
+  let timer = null;
+  const abort = () => controller.abort();
+  if (options.signal) {
+    if (options.signal.aborted) controller.abort();
+    else options.signal.addEventListener('abort', abort, { once: true });
+  }
+  if (timeoutMs > 0) timer = setTimeout(abort, timeoutMs);
+  try {
+    const response = await fetchImpl(target, {
+      headers: {
+        'User-Agent': options.userAgent ?? `${UPDATE_USER_AGENT_PREFIX}/0`,
+        Accept: options.accept ?? 'application/json, text/plain, */*',
+        ...(options.headers ?? {}),
+      },
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+    if (!response || !response.ok) {
+      throw new Error(`The update request returned HTTP ${response?.status ?? 0}.`);
+    }
+    return await response.text();
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (options.signal) options.signal.removeEventListener('abort', abort);
+  }
+}
+
+// Check the update feed first. If the feed has no desktop installer entry (or
+// cannot be read), fall back to the public GitHub latest release.
+async function checkForDesktopUpdate(options = {}) {
+  const currentVersion = normalizeVersion(options.currentVersion ?? '');
+  if (!currentVersion) return null;
+  const feedUrl = String(options.feedUrl ?? DEFAULT_UPDATE_FEED_URL).trim();
+  if (!feedUrl || feedUrl.toLowerCase() === 'off') return null;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const userAgent = options.userAgent ?? `${UPDATE_USER_AGENT_PREFIX}/${currentVersion}`;
+  const timeoutMs = options.timeoutMs ?? 15_000;
+  const signal = options.signal;
+  let fromFeed = null;
+  try {
+    const data = await fetchText(feedUrl, { fetchImpl, userAgent, signal, timeoutMs });
+    fromFeed = parseFeedUpdate(data);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+  }
+  if (fromFeed) return isNewerVersion(fromFeed.version, currentVersion) ? fromFeed : null;
+
+  try {
+    const releaseUrl = validHttpUrl(options.githubReleaseUrl ?? GITHUB_LATEST_RELEASE_URL) || GITHUB_LATEST_RELEASE_URL;
+    const releaseText = await fetchText(releaseUrl, { fetchImpl, userAgent, signal, timeoutMs, accept: 'application/vnd.github+json' });
+    const release = JSON.parse(releaseText);
+    const sums = githubSumsAsset(release);
+    if (!sums) return null;
+    const sumsText = await fetchText(sums.url, { fetchImpl, userAgent, signal, timeoutMs, accept: 'text/plain, */*' });
+    const fromGitHub = parseGitHubLatestRelease(release, sumsText);
+    return fromGitHub && isNewerVersion(fromGitHub.version, currentVersion) ? fromGitHub : null;
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return null;
+  }
+}
+
+function resolveDismissedFile(options = {}) {
+  const userData = options.userData;
+  if (!userData) throw new Error('The desktop user data folder is missing.');
+  const platform = options.platform ?? process.platform;
+  const join = platform === 'win32' ? path.win32.join : path.posix.join;
+  return join(userData, UPDATE_DISMISSED_FILE);
+}
+
+function readDismissedVersion(file) {
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return normalizeVersion(data?.dismissedVersion ?? data?.version ?? '');
+  } catch {
+    return null;
+  }
+}
+
+function writeDismissedVersion(file, version) {
+  const normalized = normalizeVersion(version);
+  if (!normalized) throw new Error(`Unknown desktop version: ${version}`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify({ dismissedVersion: normalized }, null, 2)}\n`);
+  return normalized;
+}
+
+function shouldShowUpdate(update, options = {}) {
+  if (!update || !normalizeVersion(update.version)) return false;
+  const current = normalizeVersion(options.currentVersion ?? '');
+  if (!current || !isNewerVersion(update.version, current)) return false;
+  const dismissed = normalizeVersion(options.dismissedVersion ?? '');
+  return !dismissed || dismissed !== normalizeVersion(update.version);
+}
+
+async function sha256File(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(filePath);
+    stream.on('error', reject);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+async function verifyFileSha256(filePath, expected) {
+  const wanted = normalizeSha256(expected);
+  if (!wanted || !filePath) return false;
+  try {
+    return (await sha256File(filePath)) === wanted;
+  } catch {
+    return false;
+  }
+}
+
+async function downloadFile(options = {}) {
+  const target = validHttpUrl(options.url);
+  if (!target) throw new Error('The update download URL is not valid.');
+  const destPath = options.destPath;
+  if (!destPath) throw new Error('The update download folder is missing.');
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 15 * 60_000;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (options.signal) {
+    if (options.signal.aborted) controller.abort();
+    else options.signal.addEventListener('abort', abort, { once: true });
+  }
+  let timer = null;
+  if (timeoutMs > 0) timer = setTimeout(abort, timeoutMs);
+  const report = (received, total) => {
+    const percent = total > 0 ? Math.min(100, Math.floor((received / total) * 100)) : 0;
+    if (typeof options.onProgress === 'function') options.onProgress({ received, total, percent });
+  };
+  try {
+    const response = await fetchImpl(target, {
+      headers: { 'User-Agent': options.userAgent ?? `${UPDATE_USER_AGENT_PREFIX}/0` },
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+    if (!response || !response.ok) {
+      throw new Error(`The update download returned HTTP ${response?.status ?? 0}.`);
+    }
+    const headerTotal = Number(response.headers?.get?.('content-length')) || 0;
+    const total = headerTotal || Number(options.size) || 0;
+    fs.mkdirSync(path.dirname(destPath), { recursive: true });
+    const hash = crypto.createHash('sha256');
+    let received = 0;
+    let lastPercent = -1;
+    report(0, total);
+    const body = response.body;
+    const source = body && typeof body.getReader === 'function' ? Readable.fromWeb(body) : Readable.from(body ?? []);
+    const meter = new Transform({
+      transform(chunk, _encoding, callback) {
+        hash.update(chunk);
+        received += chunk.length;
+        const percent = total > 0 ? Math.min(100, Math.floor((received / total) * 100)) : 0;
+        if (percent !== lastPercent) {
+          lastPercent = percent;
+          report(received, total);
+        }
+        callback(null, chunk);
+      },
+    });
+    await pipeline(source, meter, fs.createWriteStream(destPath));
+    report(received, total);
+    return { path: destPath, bytes: received, sha256: hash.digest('hex') };
+  } catch (error) {
+    try {
+      fs.rmSync(destPath, { force: true });
+    } catch {
+      // The partial file was already removed.
+    }
+    throw error;
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (options.signal) options.signal.removeEventListener('abort', abort);
+  }
+}
+
+function buildInstallerArgs() {
+  return ['/S'];
+}
+
+// Build the PowerShell helper that waits for the old app to exit, runs the NSIS
+// installer silently, then opens the new app in the saved mode.
+function buildWindowsUpdateScript({ installerPath, appPath, appArgs = [], pid }) {
+  const quote = (value) => `'${String(value).replace(/'/g, "''")}'`;
+  const waitPid = Number.isInteger(Number(pid)) && Number(pid) > 0 ? Number(pid) : 0;
+  const argsLiteral = appArgs.length ? ` -ArgumentList @(${appArgs.map(quote).join(', ')})` : '';
+  const lines = [
+    '$ErrorActionPreference = "SilentlyContinue"',
+  ];
+  if (waitPid) lines.push(`Wait-Process -Id ${waitPid} -Timeout 30`);
+  lines.push(`Start-Process -FilePath ${quote(installerPath)} -ArgumentList ${quote(buildInstallerArgs().join(' '))} -Wait`);
+  lines.push(`Start-Process -FilePath ${quote(appPath)}${argsLiteral}`);
+  return lines.join('; ');
+}
+
 module.exports = {
   APP_NAME,
   CLOUD_PARTITION,
   CLOUD_URL,
   DEFAULT_PORT,
+  DEFAULT_UPDATE_FEED_URL,
   DESKTOP_MODES,
+  DESKTOP_DOWNLOAD_KEYS,
+  DESKTOP_UPDATE_FIRST_DELAY_MS,
+  DESKTOP_UPDATE_INTERVAL_MS,
+  GITHUB_LATEST_RELEASE_URL,
+  UPDATE_DISMISSED_FILE,
+  UPDATE_USER_AGENT_PREFIX,
   MODE_FILE,
   MODE_LABELS,
   WINDOW_DEFAULTS,
@@ -350,11 +889,35 @@ module.exports = {
   pickFreePort,
   portIsFree,
   readDesktopMode,
+  readDismissedVersion,
   resolveDataDir,
+  resolveDismissedFile,
   resolveModeFile,
   resolveSidecarPath,
   sidecarBinaryName,
+  sha256File,
+  shouldShowUpdate,
+  verifyFileSha256,
   waitForHealth,
   windowCloseAction,
   writeDesktopMode,
+  writeDismissedVersion,
+  checkForDesktopUpdate,
+  compareVersions,
+  downloadFile,
+  fetchText,
+  buildInstallerArgs,
+  buildWindowsUpdateScript,
+  cleanNoteLine,
+  collectUpdateNotes,
+  githubSumsAsset,
+  isNewerVersion,
+  normalizeSha256,
+  normalizeVersion,
+  notesFromChanges,
+  notesFromText,
+  parseFeedUpdate,
+  parseGitHubLatestRelease,
+  parseSha256Sums,
+  parseVersion,
 };
