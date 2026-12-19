@@ -56,11 +56,9 @@ export function WorkspaceBar({
               title={title}
               onClick={() => onToggle(pane)}
               className={`pane-toggle inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-bold transition ${
-                current
+                pressed
                   ? 'bg-ink text-paper'
-                  : pressed
-                    ? 'border border-line-strong/70 bg-surface text-ink'
-                    : 'text-ink-soft hover:bg-canvas hover:text-ink'
+                  : 'text-ink-soft hover:bg-canvas hover:text-ink'
               }`}
             >
               <Icon size={14} aria-hidden="true" />
@@ -69,7 +67,7 @@ export function WorkspaceBar({
                 <span
                   aria-hidden="true"
                   className={`rounded-full px-1.5 py-0.5 text-[11px] leading-none ${
-                    current ? 'bg-paper/20 text-paper' : 'bg-ink/[0.07] text-ink-soft'
+                    pressed ? 'bg-paper/20 text-paper' : 'bg-ink/[0.07] text-ink-soft'
                   }`}
                 >
                   {inboxCount > 99 ? '99+' : inboxCount}

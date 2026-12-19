@@ -75,6 +75,7 @@ html[data-theme="dark"] {
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
     color-scheme: light;
+    overscroll-behavior-y: none;
   }
 
   body {
@@ -90,6 +91,7 @@ html[data-theme="dark"] {
     -moz-osx-font-smoothing: grayscale;
     overflow-wrap: anywhere;
     overflow-x: clip;
+    overscroll-behavior-y: none;
   }
 
   button,
@@ -175,7 +177,9 @@ html[data-theme="dark"] {
 }
 
 @keyframes kando-status-fade {
-  0%,
+  0% {
+    opacity: 1;
+  }
   82% {
     opacity: 1;
   }
@@ -243,6 +247,7 @@ html[data-theme="dark"] {
 .board-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
+  overscroll-behavior: contain;
 }
 
 .board-scroll::-webkit-scrollbar {
@@ -263,6 +268,7 @@ html[data-theme="dark"] {
 .kando-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb-soft) transparent;
+  overscroll-behavior: contain;
 }
 
 .kando-scroll::-webkit-scrollbar {
@@ -972,7 +978,7 @@ html.pane-resizing * {
   .kando-card .card-quick-actions {
     position: static;
     display: flex;
-    margin: 0 0.875rem 0.75rem;
+    margin: 0 0 0.75rem 0;
     padding: 0.35rem 0 0;
     border: 0;
     border-top: 1px solid var(--color-line);
