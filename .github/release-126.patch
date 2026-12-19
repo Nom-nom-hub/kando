@@ -1,0 +1,258 @@
+diff --git a/PRODUCT.md b/PRODUCT.md
+index d6d37d7..e6274fe 100644
+--- a/PRODUCT.md
++++ b/PRODUCT.md
+@@ -196,7 +196,7 @@ Kando is a free, local-first project-management workspace for the browser, with
+ - Double-click or press Enter on a title to edit it; Enter saves and Escape cancels.
+ - Escape closes modals and menus.
+ - Deleting a board and resetting sample data use confirmation dialogs.
+-- Reset sample data restores the three original sample boards; it lives in Settings, and only demo builds also show it in the footer. The normal app footer shows the real app version (for example Kando · v1.2.5).
++- Reset sample data restores the three original sample boards; it lives in Settings, and only demo builds also show it in the footer. The normal app footer shows the real app version (for example Kando · v1.2.6).
+ - Settings hold the local display name (default “You”) used for comments, activity, and reactions.
+ 
+ ### Responsive layout
+ diff --git a/RELEASE_NOTES.md b/RELEASE_NOTES.md
+index d9cbe0e..3b03cd3 100644
+--- a/RELEASE_NOTES.md
++++ b/RELEASE_NOTES.md
+@@ -1,27 +1,22 @@
+-# Kando {{VERSION}} — Desktop updates, clearer notices and more templates
++# Kando {{VERSION}} — Integrations, CSV import and the full MCP tool set
+ 
+-Kando 1.2.5 gives the Windows desktop app its own update check, notice, download, checksum check and silent installer relaunch. The web app and self-hosted server are also version 1.2.5, with clearer empty-workspace notices, corrected billing copy and a larger template gallery.
++Kando 1.2.6 adds six integrations, the full MCP tool set for agents, and a small CSV import fix. The web app and self-hosted server are version 1.2.6.
+ 
+-## Windows desktop app update
++## Integrations
+ 
+-- The desktop shell checks for a newer desktop version in both local and cloud mode, shortly after the window is ready and again every 6 hours.
+-- It uses the update feed at `https://kando.here/updates.json` by default, and `KANDO_UPDATE_FEED` can override the feed for testing. It reads the desktop/Windows installer entry: version, notes, installer URL and SHA256.
+-- If the feed has no desktop entry, it falls back to the public GitHub latest release API for `Nom-nom-hub/kando`. It sends a `User-Agent`, needs no token, uses the asset `Kando-Setup-<version>.exe` and reads its hash from `SHA256SUMS.txt`.
+-- When a newer version exists, a clean child window drawn by the shell shows the new version, short bullet lines from the release notes, and **Update now** and **Later**. It works over the cloud page at `https://app.kando.here` without injecting scripts into the page.
+-- **Later** remembers the dismissed version in `%APPDATA%\Kando\desktop-update-dismissed.json`, so the same version does not nag on every launch. A newer version shows later.
+-- Nothing is downloaded or installed without clicking **Update now**. Then the installer downloads to a temp folder with progress shown, and its SHA256 is checked against the feed value or `SHA256SUMS.txt`. If the hash does not match, Kando deletes the file and shows a plain error; it never runs it.
+-- When the hash matches, Kando stops the local server when local mode is on, quits, runs the installer silently with NSIS `/S`, and opens the new app again in the same saved mode. Boards and data in `%APPDATA%\Kando` stay untouched.
+-- The existing hosted/server Admin update notice is unchanged.
++- **Outbound webhooks:** Send signed JSON POST requests when boards and cards change. Choose events such as card created, moved, updated, commented, assigned or due soon, and board created. Each request sends an `X-Kando-Signature` HMAC-SHA256 signature over the timestamp and body. You can send a test delivery and see recent deliveries.
++- **CSV import:** Import cards from Jira, Asana or Linear CSV exports into a new board. Kando guesses the columns, lets you remap them, and shows a preview with a row-level error report before anything is created.
++- **Slack:** Connect a Slack incoming webhook to post board activity, such as new, moved, assigned, commented or due-soon cards. A `/kando` slash command creates a card from Slack.
++- **GitHub:** Link a GitHub repository to a board. Pull requests and commits that mention a card are shown on that card. Opening a pull request moves matching cards to a review list when one exists, and merging moves them to a done list. Setup uses a repository webhook and an optional token.
++- **Browser push notifications:** Turn on browser notifications on each device for mentions, assignments and due-soon alerts. This uses Web Push with VAPID.
++- **OIDC / SSO:** Self-hosted servers can use an OpenID Connect provider for sign-in. Set `KANDO_OIDC_ISSUER`, `KANDO_OIDC_CLIENT_ID` and the other OIDC settings to show a sign-in button on the login screen.
+ 
+-## Installer and upgrade notes
++## MCP tools for agents
+ 
+-- The installer is a per-user NSIS installer (`Kando-Setup-{{VERSION}}.exe`). It needs no Administrator rights, adds Start Menu and desktop shortcuts, and includes an uninstaller that asks whether to remove your Kando data.
+-- **The Windows installer is not code-signed.** Windows SmartScreen may show “Windows protected your PC” on a new PC. Choose **More info**, then **Run anyway**. Code signing is not included in this release.
+-- Existing local desktop installations keep their boards, saved mode and data in `%APPDATA%\Kando`.
++- The `kando mcp` server now has 44 tools for AI agents such as Claude Code, Codex, Cursor and Freebuff.
++- Agents can read workspace and member details, manage boards, lists, cards, labels, comments and checklists, search cards, and read your inbox and due cards.
++- Every tool uses the existing workspace token permissions and roles. Viewer tokens can read and search, but cannot make changes.
+ 
+-## Web app and server 1.2.5
++## Fixes
+ 
+-- Create-a-board notices clear as soon as a board exists, and the empty states follow create, import, delete and undo.
+-- The footer tells the truth in each mode: local boards stay in this browser, and hosted boards sync to the workspace.
+-- Billing shows Pro at `$39 / year`, hides the renewal row for Free, and keeps Team and Pro wording consistent.
+-- The template gallery has 26 ready boards across work, life, home, school and research, with search and category filters.
++- After a CSV import, the confirmation now says “from CSV” instead of “from Trello”. Trello imports still say “from Trello”.
+diff --git a/SELF-HOSTING.md b/SELF-HOSTING.md
+index 34e5f59..53a40d1 100644
+--- a/SELF-HOSTING.md
++++ b/SELF-HOSTING.md
+@@ -44,7 +44,7 @@ Useful options (pass them to the script, or set them as environment variables):
+ ```powershell
+ # A specific version
+ $script = irm https://raw.githubusercontent.com/Nom-nom-hub/kando/main/scripts/install.ps1
+-& ([scriptblock]::Create($script)) -Version v1.2.5
++& ([scriptblock]::Create($script)) -Version v1.2.6
+ 
+ # Another port or data folder
+ & ([scriptblock]::Create($script)) -Port 8081 -DataDir "D:\Kando\data"
+@@ -63,7 +63,7 @@ curl -fsSL https://raw.githubusercontent.com/Nom-nom-hub/kando/main/scripts/inst
+ 
+ The script installs `kando` into `~/.local/share/kando/kando`, keeps data in
+ `~/.local/share/kando/data`, and starts the server. Press `Ctrl+C` to stop it. Use
+-`KANDO_VERSION=v1.2.5`, `PORT=8081`, `KANDO_DATA_DIR=/srv/kando/data`,
++`KANDO_VERSION=v1.2.6`, `PORT=8081`, `KANDO_DATA_DIR=/srv/kando/data`,
+ `KANDO_INSTALL_DIR=~/.local/bin` or `KANDO_NO_START=1` to change the defaults.
+ 
+ ### macOS
+@@ -111,7 +111,7 @@ also holds `start-kando.cmd`.
+ The server prints its addresses at start:
+ 
+ ```
+-Kando team server 1.2.5 (selfhosted mode)
++Kando team server 1.2.6 (selfhosted mode)
+   Local:   http://localhost:8080
+   Network: http://192.168.1.20:8080
+   Data:    /path/to/kando-data
+@@ -477,7 +477,7 @@ The feed is a JSON document with these fields:
+ - `changes`: a list of plain sentences (`["One change."]`) or grouped sections (`[{ "heading": "Boards", "items": ["One change."] }]`). At least one change is required.
+ - `downloads`: must include `windows-amd64`, `linux-amd64`, `darwin-arm64` and `darwin-amd64`. Each entry needs `url` (an `http` or `https` URL), `sha256` (64 hex characters) and `size` (bytes, a number).
+ 
+-See the sample [`docs/updates.json`](docs/updates.json) for 1.2.3; replace its placeholder checksums and download URLs with the public links when the feed is published. A custom feed is used for the update notice and for the built-in **Update now** flow, so its download archives must contain the right Kando binary for each platform.
++See the sample [`docs/updates.json`](docs/updates.json) for 1.2.6; replace its placeholder checksums and download URLs with the public links when the feed is published. A custom feed is used for the update notice and for the built-in **Update now** flow, so its download archives must contain the right Kando binary for each platform.
+ 
+ Kando checks the feed shortly after start and every 6 hours, plus when an Admin presses **Check for updates** in **Admin → Updates**. Each check is a plain `GET` of the feed URL only: no account, email, installation ID, usage or telemetry is sent. A failed background check is silent. If a manual check fails, the Updates panel says **Could not check right now.** and nothing else changes.
+ 
+@@ -487,7 +487,7 @@ In **Admin → Updates** the **Check for updates** toggle is on by default. Swit
+ 
+ ### What the Admin sees
+ 
+-- A small banner at the top of the app says **Kando 1.2.3 is available** (the version comes from the feed). **What's new** opens a panel with the version, date, title, summary and the full change list. **Later** hides the notice for that version for that Admin until a newer version appears. Nothing is installed until the Admin clicks **Update now** and confirms.
++- A small banner at the top of the app says **Kando 1.2.6 is available** (the version comes from the feed). **What's new** opens a panel with the version, date, title, summary and the full change list. **Later** hides the notice for that version for that Admin until a newer version appears. Nothing is installed until the Admin clicks **Update now** and confirms.
+ - **Admin → Updates** shows the current version, last checked time, the **Check for updates** on/off toggle (on by default), the **Check for updates** button, the feed URL for transparency, the available release, and a history of applied updates with times and results.
+ 
+ ### What Update now does
+@@ -532,7 +532,7 @@ You can still update by hand or use the install script; the in-app updater is op
+    needs it.
+ 
+ Releases are built by the `.github/workflows/release.yml` workflow when a version tag such as
+-`v1.2.5` is pushed. The workflow runs the typecheck and tests, builds Windows, Linux and macOS
++`v1.2.6` is pushed. The workflow runs the typecheck and tests, builds Windows, Linux and macOS
+ files, writes `SHA256SUMS.txt`, and publishes a GitHub Release with the notes from
+ `RELEASE_NOTES.md`.
+ 
+@@ -584,7 +584,7 @@ $env:KANDO_OWNER_PRO = "1"
+ & "$env:LOCALAPPDATA\Kando\kando.exe" serve --port 8080 --data-dir "$env:LOCALAPPDATA\Kando\data"
+ ```
+ 
+-From an unzipped release folder (for example `kando-1.2.5-windows-amd64`):
++From an unzipped release folder (for example `kando-1.2.6-windows-amd64`):
+ 
+ ```powershell
+ $env:KANDO_OWNER_PRO = "1"
+diff --git a/desktop/package-lock.json b/desktop/package-lock.json
+index 3346fef..0de50a9 100644
+--- a/desktop/package-lock.json
++++ b/desktop/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "kando-desktop",
+-  "version": "1.2.5",
++  "version": "1.2.6",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "kando-desktop",
+-      "version": "1.2.5",
++      "version": "1.2.6",
+       "license": "AGPL-3.0-only",
+       "devDependencies": {
+         "electron": "45.8.2",
+diff --git a/desktop/package.json b/desktop/package.json
+index 8d2fc5f..fb8bfd9 100644
+--- a/desktop/package.json
++++ b/desktop/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "kando-desktop",
+-  "version": "1.2.5",
++  "version": "1.2.6",
+   "private": true,
+   "description": "Kando desktop app for Windows",
+   "main": "main.cjs",
+diff --git a/docs/desktop.md b/docs/desktop.md
+index 2445ea3..4dc39c3 100644
+--- a/docs/desktop.md
++++ b/docs/desktop.md
+@@ -26,7 +26,7 @@ The cloud window uses Electron's persistent `persist:kando-cloud` partition, so
+ - **Close and tray:** closing the window keeps Kando running in the notification area (tray) in both modes. Right-click the tray icon for **Open Kando**, **Use this PC (local)**, **Sign in to Kando cloud**, **Start Kando when I sign in** and **Quit**. The two mode items are checked against the current mode; choosing the other one saves the choice and restarts the window into that mode. **Quit** stops the local server cleanly when it is running, then exits.
+ - **Start on sign-in:** tick **Start Kando when I sign in** in the tray menu to launch Kando when you sign in to Windows. Untick it to stop.
+ - **Updates (local workspace):** the local workspace still uses the existing server update notice for the workspace Admin, with **What's new**, **Update now** and **Later**. That hosted/server update notice is unchanged. It is separate from the desktop app update described next.
+-- **Installer:** a per-user Windows installer (`Kando-Setup-1.2.5.exe` for this desktop release; future builds use `Kando-Setup-<version>.exe`). It installs under your user account without Administrator rights, adds a Start Menu shortcut, offers a desktop shortcut and has a normal uninstaller in **Settings → Apps**.
++- **Installer:** a per-user Windows installer (`Kando-Setup-1.2.6.exe` for this desktop release; future builds use `Kando-Setup-<version>.exe`). It installs under your user account without Administrator rights, adds a Start Menu shortcut, offers a desktop shortcut and has a normal uninstaller in **Settings → Apps**.
+ - **Uninstall:** removes the app and its programs. The uninstaller asks whether to remove your Kando data too; **No** is the default, so your boards and the saved desktop mode in `%APPDATA%\Kando` are kept unless you choose to delete them.
+ 
+ Local browser mode, self-hosted team servers and hosted mode are unchanged. The desktop app is an extra way to run Kando.
+diff --git a/e2e/kando.spec.ts b/e2e/kando.spec.ts
+index 708b596..c5a1a55 100644
+--- a/e2e/kando.spec.ts
++++ b/e2e/kando.spec.ts
+@@ -880,7 +880,7 @@ test('workspace home: star, rename, cover, delete confirm, search jump, undo, se
+   // Reset sample data lives in Settings (not the footer) and restores the original three boards.
+   await goHome(page);
+   await expect(page.locator('article')).toHaveCount(2);
+-  await expect(page.getByTestId('home-version')).toHaveText('Kando · v1.2.5');
++  await expect(page.getByTestId('home-version')).toHaveText('Kando · v1.2.6');
+   await expect(page.getByTestId('home-view').getByRole('button', { name: 'Reset sample data' })).toHaveCount(0);
+   await expect(page.locator('footer').getByRole('button', { name: 'Reset sample data' })).toHaveCount(0);
+   await openSettingsFromAvatar(page);
+diff --git a/package-lock.json b/package-lock.json
+index 717950e..24e0777 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -1,12 +1,12 @@
+ {
+   "name": "kando",
+-  "version": "1.2.5",
++  "version": "1.2.6",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "kando",
+-      "version": "1.2.5",
++      "version": "1.2.6",
+       "dependencies": {
+         "@dnd-kit/core": "^6.3.1",
+         "@dnd-kit/sortable": "^10.0.0",
+diff --git a/package.json b/package.json
+index 9c4a20d..e40776b 100644
+--- a/package.json
++++ b/package.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "kando",
+   "private": true,
+-  "version": "1.2.5",
++  "version": "1.2.6",
+   "type": "module",
+   "description": "Kando \u2014 a calm, local-first kanban workspace.",
+   "scripts": {
+ diff --git a/server/main.go b/server/main.go
+index b29878e..c4995cb 100644
+--- a/server/main.go
++++ b/server/main.go
+@@ -35,7 +35,7 @@ import (
+ 
+ // Version is printed by "kando version" and sent by /api/health. Release
+ // builds set it with -ldflags "-X main.Version=<version>".
+-var Version = "1.2.5"
++var Version = "1.2.6"
+ 
+ //go:embed all:web
+ var embeddedWeb embed.FS
+diff --git a/src/components/HomeView.test.ts b/src/components/HomeView.test.ts
+index d452b8d..d5b6ceb 100644
+--- a/src/components/HomeView.test.ts
++++ b/src/components/HomeView.test.ts
+@@ -19,7 +19,7 @@ function renderHome(teamMode: boolean): string {
+       onChangeCover: noop,
+       onRequestDeleteBoard: noop,
+       onExportCsv: noop,
+-      appVersion: '1.2.5',
++      appVersion: '1.2.6',
+       teamMode,
+     }),
+   );
+@@ -30,13 +30,13 @@ describe('HomeView footer', () => {
+     const html = renderHome(false);
+     expect(html).toContain('Local-first. Your boards stay in this browser.');
+     expect(html).not.toContain('Your boards sync to your workspace.');
+-    expect(html).toContain('Kando · v1.2.5');
++    expect(html).toContain('Kando · v1.2.6');
+   });
+ 
+   it('uses the sync line in hosted team mode', () => {
+     const html = renderHome(true);
+     expect(html).toContain('Your boards sync to your workspace.');
+     expect(html).not.toContain('Local-first. Your boards stay in this browser.');
+-    expect(html).toContain('Kando · v1.2.5');
++    expect(html).toContain('Kando · v1.2.6');
+   });
+ });
