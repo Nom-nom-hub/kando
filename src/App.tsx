@@ -1979,7 +1979,10 @@ export default function App() {
   ) : null;
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-canvas" data-shell="kando">
+    <div
+      className="fixed inset-x-0 top-0 flex h-dvh flex-col overflow-hidden bg-canvas pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
+      data-shell="kando"
+    >
       <AppHeader
         workspace={workspace}
         board={currentBoard}

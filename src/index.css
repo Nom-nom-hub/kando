@@ -72,14 +72,16 @@ html[data-theme="dark"] {
   }
 
   html {
+    height: 100%;
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
     color-scheme: light;
-    overscroll-behavior-y: none;
+    overscroll-behavior: none;
   }
 
   body {
     margin: 0;
+    min-height: 100%;
     min-width: 320px;
     background-color: var(--color-canvas);
     color: var(--color-ink);
@@ -91,7 +93,17 @@ html[data-theme="dark"] {
     -moz-osx-font-smoothing: grayscale;
     overflow-wrap: anywhere;
     overflow-x: clip;
-    overscroll-behavior-y: none;
+    overscroll-behavior: none;
+  }
+
+  /* The app shell is fixed to the viewport. Lock the page behind it so the
+     browser cannot scroll or rubber-band the whole app out of view. */
+  html:has([data-shell="kando"]),
+  body:has([data-shell="kando"]),
+  #root:has([data-shell="kando"]) {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
   }
 
   button,
@@ -243,9 +255,10 @@ html[data-theme="dark"] {
 /* -------------------------------------------------------------------------- */
 
 .board-scroll {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb) transparent;
-  overscroll-behavior: contain;
 }
 
 .board-scroll::-webkit-scrollbar {
@@ -264,9 +277,10 @@ html[data-theme="dark"] {
 }
 
 .kando-scroll {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
   scrollbar-color: var(--scroll-thumb-soft) transparent;
-  overscroll-behavior: contain;
 }
 
 .kando-scroll::-webkit-scrollbar {
@@ -801,7 +815,11 @@ html.pane-resizing * {
   html,
   body,
   #root,
-  #root > div {
+  #root > div,
+  html:has([data-shell="kando"]),
+  body:has([data-shell="kando"]),
+  #root:has([data-shell="kando"]) {
+    position: static !important;
     height: auto !important;
     max-height: none !important;
     overflow: visible !important;

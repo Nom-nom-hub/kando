@@ -352,7 +352,7 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
         </p>
       </aside>
 
-      <main className="relative flex min-h-dvh flex-col px-5 py-7 sm:px-10 lg:justify-center lg:px-14 lg:py-12">
+      <main className="relative flex min-h-dvh flex-col px-5 pb-7 pt-[calc(1.75rem+env(safe-area-inset-top))] sm:px-10 lg:justify-center lg:px-14 lg:py-12">
         <div className="mb-8 flex items-center justify-between gap-3 lg:hidden">
           <Wordmark />
           <span className="min-w-0 max-w-[46%] break-words rounded-full border border-line bg-surface px-3 py-1.5 text-left text-[11.5px] font-bold leading-snug text-ink-soft">
