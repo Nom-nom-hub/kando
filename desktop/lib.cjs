@@ -34,6 +34,8 @@ const DESKTOP_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const DESKTOP_UPDATE_FIRST_DELAY_MS = 2500;
 const UPDATE_DISMISSED_FILE = 'desktop-update-dismissed.json';
 const UPDATE_USER_AGENT_PREFIX = 'KandoDesktop';
+const UPDATE_DOWNLOAD_URL = 'https://kando.here';
+const UPDATE_THEME_COLORS = { light: '#F8F4EC', dark: '#111613' };
 const DESKTOP_DOWNLOAD_KEYS = [
   'windows-desktop',
   'desktop-windows',
@@ -847,19 +849,100 @@ function buildInstallerArgs() {
   return ['/S'];
 }
 
-// Build the PowerShell helper that waits for the old app to exit, runs the NSIS
-// installer silently, then opens the new app in the saved mode.
-function buildWindowsUpdateScript({ installerPath, appPath, appArgs = [], pid }) {
+function resolveUpdateTheme(value, fallback = 'light') {
+  if (value === 'dark' || value === 'light') return value;
+  return fallback === 'dark' ? 'dark' : 'light';
+}
+
+function updateThemeBackground(theme) {
+  return theme === 'dark' ? UPDATE_THEME_COLORS.dark : UPDATE_THEME_COLORS.light;
+}
+
+function parseDesktopModeArg(argv = []) {
+  const args = Array.isArray(argv) ? argv.map(String) : [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    let value = '';
+    if (arg === '--mode') value = args[index + 1] || '';
+    else if (arg.startsWith('--mode=')) value = arg.slice('--mode='.length);
+    if (value) return DESKTOP_MODES.includes(value) ? value : null;
+  }
+  return null;
+}
+
+function parseUpdateErrorArg(argv = []) {
+  const args = Array.isArray(argv) ? argv.map(String) : [];
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    let value = '';
+    if (arg === '--update-error') value = args[index + 1] || '';
+    else if (arg.startsWith('--update-error=')) value = arg.slice('--update-error='.length);
+    if (value) return value;
+  }
+  return null;
+}
+
+// Build the PowerShell helper that waits for the old app to exit, runs the
+// one-click NSIS installer silently, verifies the installed version, then
+// opens the app again with the same mode arguments. On failure it reopens the
+// app with an error flag so the shell can show a clear error and download link.
+function buildWindowsUpdateScript({
+  installerPath,
+  appPath,
+  appArgs = [],
+  pid,
+  expectedVersion = '',
+  downloadUrl = UPDATE_DOWNLOAD_URL,
+}) {
   const quote = (value) => `'${String(value).replace(/'/g, "''")}'`;
   const waitPid = Number.isInteger(Number(pid)) && Number(pid) > 0 ? Number(pid) : 0;
-  const argsLiteral = appArgs.length ? ` -ArgumentList @(${appArgs.map(quote).join(', ')})` : '';
+  const expected = normalizeVersion(expectedVersion);
+  const argsLiteral = appArgs.length ? `@(${appArgs.map(quote).join(', ')})` : '@()';
   const lines = [
-    '$ErrorActionPreference = "SilentlyContinue"',
+    '$ErrorActionPreference = "Stop"',
+    `$downloadUrl = ${quote(downloadUrl)}`,
+    `$appPath = ${quote(appPath)}`,
+    `$appArgs = ${argsLiteral}`,
+    'function Start-KandoWithError([string]$code) {',
+    '  $errorArgs = @($appArgs) + @("--update-error=$code")',
+    '  try { Start-Process -FilePath $appPath -ArgumentList $errorArgs | Out-Null } catch { try { Start-Process $downloadUrl | Out-Null } catch {} }',
+    '}',
+    'try {',
   ];
-  if (waitPid) lines.push(`Wait-Process -Id ${waitPid} -Timeout 30`);
-  lines.push(`Start-Process -FilePath ${quote(installerPath)} -ArgumentList ${quote(buildInstallerArgs().join(' '))} -Wait`);
-  lines.push(`Start-Process -FilePath ${quote(appPath)}${argsLiteral}`);
-  return lines.join('; ');
+  if (waitPid) lines.push(`  Wait-Process -Id ${waitPid} -Timeout 30 -ErrorAction SilentlyContinue`);
+  lines.push(
+    `  $installer = Start-Process -FilePath ${quote(installerPath)} -ArgumentList ${quote(buildInstallerArgs().join(' '))} -Wait -PassThru`,
+    '  if ($null -eq $installer -or $installer.ExitCode -ne 0) { throw "The installer did not finish successfully." }',
+  );
+  if (expected) {
+    lines.push(
+      `  $expectedVersion = ${quote(expected)}`,
+      '  $installedVersion = ""',
+      '  for ($attempt = 0; $attempt -lt 20; $attempt++) {',
+      '    if (Test-Path -LiteralPath $appPath) {',
+      '      $versionInfo = (Get-Item -LiteralPath $appPath -ErrorAction SilentlyContinue).VersionInfo',
+      '      $installedVersion = ([string]$versionInfo.ProductVersion).Trim()',
+      '      if (-not $installedVersion) { $installedVersion = ([string]$versionInfo.FileVersion).Trim() }',
+      '      if ($installedVersion -match ("^" + [regex]::Escape($expectedVersion) + "(?:\\.0+)?(?:\\s|$)")) { break }',
+      '    }',
+      '    Start-Sleep -Milliseconds 500',
+      '  }',
+      '  if ($installedVersion -notmatch ("^" + [regex]::Escape($expectedVersion) + "(?:\\.0+)?(?:\\s|$)")) { throw "Kando $expectedVersion was not installed." }',
+    );
+  }
+  lines.push(
+    '  try {',
+    `    Start-Process -FilePath $appPath${appArgs.length ? ' -ArgumentList $appArgs' : ''} | Out-Null`,
+    '  } catch {',
+    '    Start-KandoWithError "relaunch"',
+    '    exit 1',
+    '  }',
+    '} catch {',
+    '  Start-KandoWithError "install"',
+    '  exit 1',
+    '}',
+  );
+  return lines.join('\n');
 }
 
 module.exports = {
@@ -874,6 +957,8 @@ module.exports = {
   DESKTOP_UPDATE_INTERVAL_MS,
   GITHUB_LATEST_RELEASE_URL,
   UPDATE_DISMISSED_FILE,
+  UPDATE_DOWNLOAD_URL,
+  UPDATE_THEME_COLORS,
   UPDATE_USER_AGENT_PREFIX,
   MODE_FILE,
   MODE_LABELS,
@@ -909,6 +994,10 @@ module.exports = {
   buildInstallerArgs,
   buildWindowsUpdateScript,
   cleanNoteLine,
+  parseDesktopModeArg,
+  parseUpdateErrorArg,
+  resolveUpdateTheme,
+  updateThemeBackground,
   collectUpdateNotes,
   githubSumsAsset,
   isNewerVersion,

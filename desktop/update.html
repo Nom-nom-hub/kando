@@ -4,6 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Kando update</title>
+    <script>
+      (() => {
+        const value = new URLSearchParams(location.search).get('theme');
+        const theme = value === 'dark' ? 'dark' : 'light';
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme;
+      })();
+    </script>
     <style>
       :root {
         color-scheme: light;
@@ -12,9 +20,26 @@
         --ink: #1f1b16;
         --muted: #655d52;
         --line: #ded5c5;
+        --line-strong: #cfc8ba;
         --ember: #c4552d;
         --ember-dark: #a84320;
         --error: #a1281d;
+        --error-bg: rgba(161, 40, 29, 0.07);
+        --error-line: rgba(161, 40, 29, 0.28);
+      }
+      html[data-theme="dark"] {
+        color-scheme: dark;
+        --paper: #111613;
+        --card: #19201c;
+        --ink: #f2efe7;
+        --muted: #98a39c;
+        --line: #2c3731;
+        --line-strong: #3e4b43;
+        --ember: #e87a55;
+        --ember-dark: #f0906d;
+        --error: #ffb4a6;
+        --error-bg: rgba(232, 122, 85, 0.12);
+        --error-line: rgba(232, 122, 85, 0.38);
       }
       * { box-sizing: border-box; }
       html, body { min-height: 100%; }
@@ -103,14 +128,36 @@
       }
       .status { min-height: 20px; margin: 9px 0 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
       .error {
-        margin: 0 0 16px;
+        margin: 0 0 12px;
         padding: 12px 14px;
-        border: 1px solid rgba(161, 40, 29, 0.28);
+        border: 1px solid var(--error-line);
         border-radius: 10px;
-        background: rgba(161, 40, 29, 0.07);
+        background: var(--error-bg);
         color: var(--error);
         font-size: 14px;
         line-height: 1.45;
+      }
+      .error-actions { margin: 0 0 16px; }
+      .download-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 42px;
+        padding: 10px 18px;
+        border: 1px solid var(--line-strong);
+        border-radius: 10px;
+        background: var(--card);
+        color: var(--ink);
+        font-size: 14px;
+        font-weight: 700;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .download-link:hover,
+      .download-link:focus-visible {
+        border-color: var(--ember);
+        color: var(--ember);
+        outline: none;
       }
       .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
       button {
@@ -146,11 +193,20 @@
         <p class="status" id="update-progress-text" role="status" aria-live="polite"></p>
       </div>
       <p class="error" id="update-error" role="alert" hidden></p>
+      <p class="error-actions" id="update-error-actions" hidden>
+        <a
+          class="download-link"
+          id="open-download"
+          href="https://kando.here"
+          target="_blank"
+          rel="noreferrer"
+        >Download from kando.here</a>
+      </p>
       <div class="actions">
         <button type="button" class="primary" id="update-now" disabled>Update now</button>
         <button type="button" class="secondary" id="later-update" disabled>Later</button>
       </div>
-      <p class="foot">Kando will close and reopen in the same mode. Your boards and data stay where they are.</p>
+      <p class="foot">Kando will close and reopen in the same mode. Your boards and data stay where they are. If the update fails, Kando opens again with a link to download the installer.</p>
     </main>
     <script>
       const api = window.kandoDesktop;
@@ -161,10 +217,30 @@
       const progressBar = document.getElementById('update-bar');
       const progressText = document.getElementById('update-progress-text');
       const errorBox = document.getElementById('update-error');
+      const errorActions = document.getElementById('update-error-actions');
       const updateNow = document.getElementById('update-now');
       const later = document.getElementById('later-update');
       let info = null;
       let busy = false;
+
+      function applyTheme(value) {
+        const theme = value === 'dark' ? 'dark' : value === 'light' ? 'light' : '';
+        if (!theme) return;
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme;
+      }
+
+      function clearError() {
+        errorBox.hidden = true;
+        errorBox.textContent = '';
+        errorActions.hidden = true;
+      }
+
+      function showError(message) {
+        errorBox.hidden = false;
+        errorBox.textContent = message;
+        errorActions.hidden = false;
+      }
 
       function setBusy(value) {
         busy = value;
@@ -194,16 +270,20 @@
         if (!api?.getUpdateInfo) return;
         try {
           info = await api.getUpdateInfo();
+          if (info?.theme) applyTheme(info.theme);
           renderInfo();
         } catch {
           // The main process will close the notice if there is no update info.
         }
       }
 
+      applyTheme(new URLSearchParams(location.search).get('theme'));
+      api?.onThemeChange?.((theme) => applyTheme(theme));
+
       updateNow.addEventListener('click', () => {
         if (!info || busy) return;
         setBusy(true);
-        errorBox.hidden = true;
+        clearError();
         progressWrap.hidden = false;
         progressBar.style.width = '0%';
         progressText.textContent = 'Starting download…';
@@ -219,7 +299,7 @@
         if (!data) return;
         if (data.phase === 'downloading') {
           setBusy(true);
-          errorBox.hidden = true;
+          clearError();
           progressWrap.hidden = false;
           const percent = Number(data.percent || 0);
           progressBar.style.width = `${percent}%`;
@@ -229,21 +309,20 @@
               : `Downloading Kando ${info?.version || ''}… ${megabytes(data.received)}`;
         } else if (data.phase === 'verifying') {
           setBusy(true);
-          errorBox.hidden = true;
+          clearError();
           progressWrap.hidden = false;
           progressBar.style.width = '100%';
           progressText.textContent = 'Checking the download…';
         } else if (data.phase === 'installing') {
           setBusy(true);
-          errorBox.hidden = true;
+          clearError();
           progressWrap.hidden = false;
           progressBar.style.width = '100%';
           progressText.textContent = `Installing Kando ${info?.version || ''}… Kando will close and reopen.`;
         } else if (data.phase === 'error') {
           setBusy(false);
           progressWrap.hidden = true;
-          errorBox.hidden = false;
-          errorBox.textContent = data.message || 'The update could not be installed. Try again or click Later.';
+          showError(data.message || 'The update could not be installed. Try again or click Later.');
         }
       });
 

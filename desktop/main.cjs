@@ -7,7 +7,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, net, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, net, shell } = require('electron');
 const {
   APP_NAME,
   CLOUD_PARTITION,
@@ -18,6 +18,7 @@ const {
   DESKTOP_UPDATE_INTERVAL_MS,
   MODE_LABELS,
   Sidecar,
+  UPDATE_DOWNLOAD_URL,
   UPDATE_USER_AGENT_PREFIX,
   WINDOW_DEFAULTS,
   buildDesktopAuthUrl,
@@ -26,6 +27,8 @@ const {
   downloadFile,
   isCloudUrl,
   loginItemOptions,
+  parseDesktopModeArg,
+  parseUpdateErrorArg,
   pickFreePort,
   readDesktopMode,
   readDismissedVersion,
@@ -33,7 +36,9 @@ const {
   resolveDismissedFile,
   resolveModeFile,
   resolveSidecarPath,
+  resolveUpdateTheme,
   shouldShowUpdate,
+  updateThemeBackground,
   verifyFileSha256,
   windowCloseAction,
   writeDesktopMode,
@@ -72,6 +77,8 @@ let updateFirstTimer = null;
 let updateIntervalTimer = null;
 let updateCheckAbort = null;
 let updateDownloadAbort = null;
+let updateWindowTheme = 'light';
+let updateThemeTimer = null;
 let updateInProgress = false;
 let updatesStarted = false;
 let smokeUpdateFeedUrl = '';
@@ -223,7 +230,7 @@ function replaceWindow(win, oldWindow) {
     closeUpdateWindow();
     if (updateInfo && shouldShowUpdate(updateInfo, { currentVersion: app.getVersion(), dismissedVersion })) {
       setTimeout(() => {
-        if (mainWindow === win && !quitting && !updateInProgress) showUpdateNotice(updateInfo);
+        if (mainWindow === win && !quitting && !updateInProgress) void showUpdateNotice(updateInfo);
       }, 350);
     }
   }
@@ -461,7 +468,15 @@ function markUpdateDismissed(version) {
   }
 }
 
+function stopUpdateThemeWatch() {
+  if (updateThemeTimer) {
+    clearInterval(updateThemeTimer);
+    updateThemeTimer = null;
+  }
+}
+
 function closeUpdateWindow() {
+  stopUpdateThemeWatch();
   const win = updateWindow;
   updateWindow = null;
   if (win && !win.isDestroyed()) {
@@ -470,16 +485,75 @@ function closeUpdateWindow() {
   }
 }
 
-function showUpdateNotice(info) {
+async function readActiveTheme() {
+  const fallback = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  const win = mainWindow;
+  if (!win || win.isDestroyed()) return fallback;
+  try {
+    const value = await win.webContents.executeJavaScript(
+      "(() => { const value = document.documentElement.dataset.theme; return value === 'dark' || value === 'light' ? value : ''; })()",
+    );
+    return resolveUpdateTheme(value, fallback);
+  } catch {
+    return fallback;
+  }
+}
+
+function applyUpdateWindowTheme(value) {
+  const theme = resolveUpdateTheme(value, nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
+  updateWindowTheme = theme;
+  const win = updateWindow;
+  if (win && !win.isDestroyed()) {
+    win.setBackgroundColor(updateThemeBackground(theme));
+    if (!win.webContents.isLoading()) win.webContents.send('kando:theme-change', theme);
+  }
+  return theme;
+}
+
+function startUpdateThemeWatch(initialTheme) {
+  stopUpdateThemeWatch();
+  updateWindowTheme = initialTheme;
+  updateThemeTimer = setInterval(() => {
+    if (!updateWindow || updateWindow.isDestroyed()) {
+      stopUpdateThemeWatch();
+      return;
+    }
+    void readActiveTheme().then((theme) => {
+      if (!updateWindow || updateWindow.isDestroyed()) return;
+      if (theme !== updateWindowTheme) applyUpdateWindowTheme(theme);
+    });
+  }, 400);
+}
+
+function configureUpdateLinks(win) {
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event, url) => {
+    if (url.startsWith('file://')) return;
+    event.preventDefault();
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+  });
+}
+
+async function showUpdateNotice(info) {
   if (!info || quitting || updateInProgress) return;
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (currentMode !== 'local' && currentMode !== 'cloud') return;
   if (updateWindow && !updateWindow.isDestroyed()) {
+    applyUpdateWindowTheme(await readActiveTheme());
     updateWindow.show();
     updateWindow.focus();
     return;
   }
   showWindow();
+  const theme = applyUpdateWindowTheme(await readActiveTheme());
+  if (quitting || updateInProgress) return;
+  syncUpdateWindow(createUpdateWindow(theme), theme);
+}
+
+function createUpdateWindow(theme) {
   const win = new BrowserWindow({
     width: 580,
     height: 560,
@@ -492,7 +566,7 @@ function showUpdateNotice(info) {
     title: 'Kando update',
     icon: iconPath('icon.png'),
     autoHideMenuBar: true,
-    backgroundColor: '#F8F4EC',
+    backgroundColor: updateThemeBackground(theme),
     webPreferences: {
       preload: pagePath('preload.cjs'),
       contextIsolation: true,
@@ -502,6 +576,7 @@ function showUpdateNotice(info) {
     },
   });
   win.setMenuBarVisibility(false);
+  configureUpdateLinks(win);
   win.once('ready-to-show', () => {
     if (!win.isDestroyed()) {
       win.show();
@@ -514,12 +589,44 @@ function showUpdateNotice(info) {
     }
   });
   win.on('closed', () => {
-    if (updateWindow === win) updateWindow = null;
+    if (updateWindow === win) {
+      updateWindow = null;
+      stopUpdateThemeWatch();
+    }
   });
+  win.webContents.on('did-finish-load', () => {
+    if (!win.isDestroyed()) win.webContents.send('kando:theme-change', updateWindowTheme);
+  });
+  return win;
+}
+
+function syncUpdateWindow(win, theme) {
   updateWindow = win;
-  void win.loadFile(pagePath('update.html')).catch((error) => {
+  updateWindowTheme = theme;
+  startUpdateThemeWatch(theme);
+  void win.loadFile(pagePath('update.html'), { query: { theme } }).catch((error) => {
     console.error('Could not show the Kando update notice:', error);
   });
+}
+
+async function showUpdateFailedDialog(code) {
+  if (SMOKE_TEST) return;
+  const relaunchFailed = code === 'relaunch';
+  const message = relaunchFailed
+    ? 'Kando was updated, but it could not start again automatically.'
+    : 'Kando could not install the update.';
+  const detail = `${message}\n\nYour Kando app is still available. Download the latest installer from ${UPDATE_DOWNLOAD_URL} and run it to try again.`;
+  const result = await dialog.showMessageBox(mainWindow, {
+    type: 'error',
+    title: 'Kando update failed',
+    message,
+    detail,
+    buttons: [`Download from ${UPDATE_DOWNLOAD_URL}`, 'Close'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (result.response === 0) void shell.openExternal(UPDATE_DOWNLOAD_URL);
 }
 
 async function checkForUpdates() {
@@ -539,7 +646,7 @@ async function checkForUpdates() {
     if (quitting || controller.signal.aborted || !info) return;
     if (!shouldShowUpdate(info, { currentVersion, dismissedVersion })) return;
     updateInfo = info;
-    showUpdateNotice(info);
+    void showUpdateNotice(info);
   } catch (error) {
     if (!controller.signal.aborted) {
       console.error('Kando desktop update check failed:', error?.message || error);
@@ -599,8 +706,7 @@ async function startDesktopUpdate() {
         // Already removed.
       }
       destPath = '';
-      const message =
-        'The downloaded installer did not match its SHA256 checksum. Kando deleted it and did not run it. Try again, or download the installer from the Kando release page.';
+      const message = `The downloaded installer did not match its SHA256 checksum. Kando deleted it and did not run it. Try again, or download the installer from ${UPDATE_DOWNLOAD_URL}.`;
       console.error(message);
       sendUpdateState({ phase: 'error', message });
       updateInProgress = false;
@@ -610,8 +716,8 @@ async function startDesktopUpdate() {
     if (process.platform !== 'win32' || !app.isPackaged) {
       const message =
         process.platform === 'win32'
-          ? 'Automatic installation is only available in the installed Windows app.'
-          : 'Automatic installation is only available in the Windows desktop app.';
+          ? `Automatic installation is only available in the installed Windows app. Download the latest installer from ${UPDATE_DOWNLOAD_URL}.`
+          : `Automatic installation is only available in the Windows desktop app. Download the latest installer from ${UPDATE_DOWNLOAD_URL}.`;
       sendUpdateState({ phase: 'error', message });
       updateInProgress = false;
       return;
@@ -620,8 +726,10 @@ async function startDesktopUpdate() {
     const script = buildWindowsUpdateScript({
       installerPath: destPath,
       appPath: process.execPath,
-      appArgs: [],
+      appArgs: currentMode ? ['--mode', currentMode] : [],
       pid: process.pid,
+      expectedVersion: info.version,
+      downloadUrl: UPDATE_DOWNLOAD_URL,
     });
     const encoded = Buffer.from(script, 'utf16le').toString('base64');
     const helper = spawn(
@@ -629,7 +737,19 @@ async function startDesktopUpdate() {
       ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded],
       { detached: true, stdio: 'ignore', windowsHide: true },
     );
-    helper.on('error', (error) => console.error('Could not start the Kando update helper:', error));
+    const started = await new Promise((resolve) => {
+      helper.once('spawn', () => resolve(true));
+      helper.once('error', (error) => {
+        console.error('Could not start the Kando update helper:', error);
+        resolve(false);
+      });
+    });
+    if (!started) {
+      const message = `The update could not start. Kando is still running. Download the latest installer from ${UPDATE_DOWNLOAD_URL} and run it to try again.`;
+      sendUpdateState({ phase: 'error', message });
+      updateInProgress = false;
+      return;
+    }
     helper.unref();
     updateDownloadAbort = null;
     // Let the installing message reach the notice window, then stop the sidecar and quit.
@@ -646,8 +766,8 @@ async function startDesktopUpdate() {
     }
     if (quitting || controller.signal.aborted) return;
     const message = error?.message
-      ? `The update could not be downloaded: ${error.message}`
-      : 'The update could not be downloaded. Check your internet connection and try again.';
+      ? `The update could not be downloaded: ${error.message} Download the latest installer from ${UPDATE_DOWNLOAD_URL} and try again.`
+      : `The update could not be downloaded. Check your internet connection and try again, or download the latest installer from ${UPDATE_DOWNLOAD_URL}.`;
     sendUpdateState({ phase: 'error', message });
     updateInProgress = false;
   } finally {
@@ -832,7 +952,12 @@ ipcMain.on('kando:retry-cloud', (event) => {
 ipcMain.handle('kando:get-update-info', (event) => {
   if (!updateWindow || updateWindow.isDestroyed() || event.sender !== updateWindow.webContents) return null;
   if (!updateInfo) return null;
-  return { currentVersion: app.getVersion(), version: updateInfo.version, notes: updateInfo.notes };
+  return {
+    currentVersion: app.getVersion(),
+    version: updateInfo.version,
+    notes: updateInfo.notes,
+    theme: updateWindowTheme,
+  };
 });
 
 ipcMain.on('kando:update-later', (event) => {
@@ -853,7 +978,10 @@ async function boot() {
   modeFile = resolveModeFile({ userData });
   dismissedFile = resolveDismissedFile({ userData });
   dismissedVersion = readDismissedVersion(dismissedFile);
-  let saved = readDesktopMode(modeFile);
+  const modeArg = parseDesktopModeArg(process.argv);
+  const updateError = parseUpdateErrorArg(process.argv);
+  let saved = modeArg ?? readDesktopMode(modeFile);
+  if (modeArg) writeDesktopMode(modeFile, modeArg);
   if (SMOKE_TEST) {
     try {
       fs.rmSync(dismissedFile, { force: true });
@@ -894,6 +1022,9 @@ async function boot() {
     if (!SMOKE_TEST) createTray();
   }
 
+  if (updateError && !SMOKE_TEST) {
+    setTimeout(() => void showUpdateFailedDialog(updateError), 500);
+  }
   if (SMOKE_TEST) void runSmokeTest();
 }
 

@@ -46,7 +46,7 @@ The desktop shell updates itself in both local and cloud mode. It does not injec
 ### The notice
 
 - When a newer version exists, a child window drawn by the shell shows the new version, a short bullet list of what changed, and **Update now** and **Later**.
-- The notice is a separate shell window over the main window. It works in local mode and over the loaded cloud page without adding a preload script or injecting anything into the page.
+- The notice is a separate shell window over the main window. It works in local mode and over the loaded cloud page without adding a preload script or injecting anything into the page. The shell reads the current resolved Kando theme (light or dark, including system) from the main window, passes it to the notice before first paint and sets the window background to match. The notice follows later theme changes while it is open.
 - **Later** closes the notice and saves the dismissed version in `%APPDATA%\Kando\desktop-update-dismissed.json`. The same version does not show again on later launches or checks. A newer version shows later.
 - Nothing is downloaded or installed until you click **Update now**.
 
@@ -54,8 +54,9 @@ The desktop shell updates itself in both local and cloud mode. It does not injec
 
 1. The installer downloads to a temporary folder (`Kando-Update` under the Windows temp folder) with a progress bar and byte counts.
 2. The shell checks the file's SHA256 against the feed value or the GitHub `SHA256SUMS.txt` value. If it does not match, the shell deletes the file and shows a plain error. It never runs that file.
-3. When the hash matches, the shell sends the installing message, stops the local sidecar if local mode is on, quits the app and tray, runs the installer silently with NSIS `/S`, then opens the new app again. The saved mode stays local or cloud. The installer is per-user, so it needs no elevation.
-4. The boards and data in `%APPDATA%\Kando` are not changed by the update. The new app keeps the saved mode, boards and local workspace.
+3. When the hash matches, the shell starts the update helper and only then stops the local sidecar and quits the app and tray. The helper waits for the old app to exit, runs the per-user one-click NSIS installer silently with `/S`, checks the installer exit code, verifies the installed `Kando.exe` version matches the new version, then opens the app again with the same mode (local or cloud). It uses the same per-user install folder and Start menu/desktop shortcuts as before, so the old version is replaced.
+4. If the installer or relaunch fails, the helper starts Kando again with an error flag. Kando shows a clear update error and a link to download the installer from `https://kando.here`. If the helper cannot start at all, the current app stays open and shows the error and link instead of quitting. The update notice also shows the download link for download, checksum and installation errors.
+5. The boards and data in `%APPDATA%\Kando` are not changed by the update. The new app keeps the saved mode, boards and local workspace.
 
 The installer is still not code-signed. SmartScreen can show a warning when the installer is started; the silent `/S` install does not add a signature.
 
@@ -72,7 +73,7 @@ Code signing removes that prompt. A standard organisation-validated (OV) code-si
 ## What is checked where
 
 - Node tests on Linux cover the desktop shell logic: free port pick, `%APPDATA%\Kando` data folder, sidecar start and stop, close-to-tray behaviour, start-on-sign-in options, local/cloud mode persistence, the hosted URL and persistent cloud partition, the start screen copy and the offline retry screen, plus a real sidecar run that signs in, reads the update notice and shuts down cleanly.
-- Desktop update unit tests cover semantic version comparison, feed parsing for the desktop/Windows entry, GitHub latest-release fallback parsing with `SHA256SUMS.txt`, feed-to-GitHub fallback without a token, SHA256 verification, download progress and cleanup, dismissed-version memory, the Windows `/S` update helper, and the update notice page.
+- Desktop update unit tests cover semantic version comparison, feed parsing for the desktop/Windows entry, GitHub latest-release fallback parsing with `SHA256SUMS.txt`, feed-to-GitHub fallback without a token, SHA256 verification, download progress and cleanup, dismissed-version memory, the one-click NSIS config, the Windows `/S` update helper with version check, mode arguments and failure path, theme resolution, and the themed update notice page.
 - The Windows workflow builds the Go sidecar, runs typecheck, Vitest and desktop tests, runs the headless Electron smokes for the first-launch local workspace and the cloud offline screen, runs the real sidecar integration test, and builds the NSIS installer on `windows-latest`. The installer is uploaded as a workflow artifact.
 - Electron can run headless on Linux to check the first-launch start screen, the cloud offline screen and the desktop update notice over the cloud window (`--smoke-test --smoke-update`, with a local test feed and **Later** memory). Installing and running the installer on a real Windows desktop, tray behaviour, Start Menu and desktop shortcuts, start-on-sign-in, the actual silent `/S` update and relaunch, and the uninstaller data prompt are checked on a Windows PC after the workflow artifact is available.
 

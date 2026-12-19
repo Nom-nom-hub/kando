@@ -18,13 +18,17 @@ const {
   isNewerVersion,
   normalizeSha256,
   normalizeVersion,
+  parseDesktopModeArg,
   parseFeedUpdate,
   parseGitHubLatestRelease,
   parseSha256Sums,
+  parseUpdateErrorArg,
   parseVersion,
   readDismissedVersion,
+  resolveUpdateTheme,
   resolveDismissedFile,
   shouldShowUpdate,
+  updateThemeBackground,
   verifyFileSha256,
   writeDismissedVersion,
 } = require('../lib.cjs');
@@ -352,22 +356,94 @@ test('dismissed version memory skips the same version but shows a newer one', ()
   }
 });
 
-test('Windows update helper runs the installer silently then reopens the app', () => {
-  assert.deepEqual(buildInstallerArgs(), ['/S']);
-  const script = buildWindowsUpdateScript({
-    installerPath: "C:\\Users\\Ada\\AppData\\Local\\Temp\\Kando-Update\\Kando-Setup-1.2.5.exe",
-    appPath: "C:\\Users\\Ada\\AppData\\Local\\Programs\\Kando\\Kando.exe",
-    appArgs: [],
-    pid: 4321,
-  });
-  assert.match(script, /Wait-Process -Id 4321 -Timeout 30/);
-  assert.match(script, /Start-Process -FilePath 'C:\\Users\\Ada\\AppData\\Local\\Temp\\Kando-Update\\Kando-Setup-1\.2\.5\.exe' -ArgumentList '\/S' -Wait/);
-  assert.match(script, /Start-Process -FilePath 'C:\\Users\\Ada\\AppData\\Local\\Programs\\Kando\\Kando\.exe'/);
-  const quoted = buildWindowsUpdateScript({ installerPath: "C:\\It's\\Setup.exe", appPath: 'C:\\Kando.exe', pid: 1 });
-  assert.match(quoted, /C:\\It''s\\Setup\.exe/);
+test('desktop NSIS config is a one-click per-user installer with the same shortcuts', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  assert.equal(pkg.build.appId, 'com.kando.desktop');
+  assert.equal(pkg.build.nsis.oneClick, true);
+  assert.equal(pkg.build.nsis.perMachine, false);
+  assert.equal(pkg.build.nsis.allowElevation, false);
+  assert.equal(pkg.build.nsis.createStartMenuShortcut, true);
+  assert.equal(pkg.build.nsis.createDesktopShortcut, true);
+  assert.equal(pkg.build.nsis.shortcutName, 'Kando');
+  assert.equal(pkg.build.nsis.runAfterFinish, false);
+  assert.equal(pkg.build.nsis.allowToChangeInstallationDirectory, undefined);
+  assert.equal(pkg.build.nsis.artifactName, 'Kando-Setup-${version}.${ext}');
 });
 
-test('update notice page has version, notes, Update now, Later and progress states', () => {
+test('Windows update helper runs the silent installer, checks the version and reopens the same mode', () => {
+  assert.deepEqual(buildInstallerArgs(), ['/S']);
+  const script = buildWindowsUpdateScript({
+    installerPath: "C:\\Users\\Ada\\AppData\\Local\\Temp\\Kando-Update\\Kando-Setup-1.2.7.exe",
+    appPath: "C:\\Users\\Ada\\AppData\\Local\\Programs\\Kando\\Kando.exe",
+    appArgs: ['--mode', 'cloud'],
+    pid: 4321,
+    expectedVersion: '1.2.7',
+  });
+  assert.match(script, /\$ErrorActionPreference = "Stop"/);
+  assert.match(script, /Wait-Process -Id 4321 -Timeout 30/);
+  assert.match(
+    script,
+    /\$installer = Start-Process -FilePath 'C:\\Users\\Ada\\AppData\\Local\\Temp\\Kando-Update\\Kando-Setup-1\.2\.7\.exe' -ArgumentList '\/S' -Wait -PassThru/,
+  );
+  assert.match(script, /\$installer\.ExitCode -ne 0/);
+  assert.match(script, /\$expectedVersion = '1\.2\.7'/);
+  assert.match(script, /VersionInfo/);
+  assert.match(script, /ProductVersion/);
+  assert.match(script, /Start-Process -FilePath \$appPath -ArgumentList \$appArgs/);
+  assert.match(script, /\$appArgs = @\('--mode', 'cloud'\)/);
+  assert.match(script, /Start-KandoWithError "install"/);
+  assert.match(script, /Start-KandoWithError "relaunch"/);
+  assert.match(script, /exit 1/);
+  assert.match(script, /https:\/\/kando\.here/);
+  assert.match(script, /--update-error=\$code/);
+
+  const quoted = buildWindowsUpdateScript({
+    installerPath: "C:\\It's\\Setup.exe",
+    appPath: 'C:\\Kando.exe',
+    pid: 1,
+    expectedVersion: '1.2.7',
+    appArgs: ['--mode=local'],
+  });
+  assert.match(quoted, /C:\\It''s\\Setup\.exe/);
+  assert.match(quoted, /\$appArgs = @\('--mode=local'\)/);
+});
+
+test('Windows update failure path reopens the app with an error flag and a download link', () => {
+  const script = buildWindowsUpdateScript({
+    installerPath: 'C:\\Update\\Kando-Setup-1.2.7.exe',
+    appPath: 'C:\\Kando\\Kando.exe',
+    appArgs: ['--mode', 'local'],
+    pid: 12,
+    expectedVersion: '1.2.7',
+    downloadUrl: 'https://kando.here',
+  });
+  assert.match(script, /catch \{/);
+  assert.match(script, /\$errorArgs = @\(\$appArgs\) \+ @\("--update-error=\$code"\)/);
+  assert.match(script, /Start-Process -FilePath \$appPath -ArgumentList \$errorArgs/);
+  assert.match(script, /Start-Process \$downloadUrl/);
+  assert.match(script, /Kando \$expectedVersion was not installed/);
+});
+
+test('desktop mode and update error flags parse from relaunch arguments', () => {
+  assert.equal(parseDesktopModeArg(['electron', '--mode', 'cloud']), 'cloud');
+  assert.equal(parseDesktopModeArg(['electron', '--mode=local']), 'local');
+  assert.equal(parseDesktopModeArg(['electron']), null);
+  assert.equal(parseDesktopModeArg(['electron', '--mode=other']), null);
+  assert.equal(parseUpdateErrorArg(['electron', '--update-error=install']), 'install');
+  assert.equal(parseUpdateErrorArg(['electron', '--update-error', 'relaunch']), 'relaunch');
+  assert.equal(parseUpdateErrorArg(['electron']), null);
+});
+
+test('desktop update theme resolves and picks matching window colors', () => {
+  assert.equal(resolveUpdateTheme('dark', 'light'), 'dark');
+  assert.equal(resolveUpdateTheme('light', 'dark'), 'light');
+  assert.equal(resolveUpdateTheme('', 'dark'), 'dark');
+  assert.equal(resolveUpdateTheme('unknown', 'light'), 'light');
+  assert.equal(updateThemeBackground('light'), '#F8F4EC');
+  assert.equal(updateThemeBackground('dark'), '#111613');
+});
+
+test('update notice page has version, notes, themes, errors, Update now, Later and progress states', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'update.html'), 'utf8');
   assert.match(html, /data-screen="update"/);
   assert.match(html, /id="update-title"/);
@@ -375,8 +451,22 @@ test('update notice page has version, notes, Update now, Later and progress stat
   assert.match(html, /id="update-now"[^>]*>Update now</);
   assert.match(html, /id="later-update"[^>]*>Later</);
   assert.match(html, /id="update-bar"/);
+  assert.match(html, /html\[data-theme="dark"\]/);
+  assert.match(html, /new URLSearchParams\(location\.search\)\.get\('theme'\)/);
+  assert.match(html, /onThemeChange/);
+  assert.match(html, /id="open-download"[^>]*href="https:\/\/kando\.here"/);
+  assert.match(html, /id="update-error-actions"/);
   assert.match(html, /data\.phase === 'downloading'/);
   assert.match(html, /data\.phase === 'error'/);
   assert.match(html, /getUpdateInfo/);
   assert.match(html, /laterUpdate/);
+
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.cjs'), 'utf8');
+  assert.match(main, /nativeTheme/);
+  assert.match(main, /kando:theme-change/);
+  assert.match(main, /query: \{ theme \}/);
+  assert.match(main, /expectedVersion: info\.version/);
+  assert.match(main, /\['--mode', currentMode\]/);
+  assert.match(main, /helper\.once\('spawn'/);
+  assert.match(main, /showUpdateFailedDialog/);
 });

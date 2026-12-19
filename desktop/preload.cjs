@@ -19,4 +19,10 @@ contextBridge.exposeInMainWorld('kandoDesktop', {
     ipcRenderer.on('kando:update-progress', listener);
     return () => ipcRenderer.removeListener('kando:update-progress', listener);
   },
+  onThemeChange: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, theme) => callback(theme);
+    ipcRenderer.on('kando:theme-change', listener);
+    return () => ipcRenderer.removeListener('kando:theme-change', listener);
+  },
 });
