@@ -27,16 +27,16 @@ function resolveDataDir(options = {}) {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
   const home = options.home ?? os.homedir();
+  const join = platform === 'win32' ? path.win32.join : path.posix.join;
   if (platform === 'win32') {
-    const win = path.win32;
-    const appData = env.APPDATA || win.join(home, 'AppData', 'Roaming');
-    return win.join(appData, APP_NAME);
+    const appData = env.APPDATA || join(home, 'AppData', 'Roaming');
+    return join(appData, APP_NAME);
   }
   if (platform === 'darwin') {
-    return path.join(home, 'Library', 'Application Support', APP_NAME);
+    return join(home, 'Library', 'Application Support', APP_NAME);
   }
-  const configHome = env.XDG_CONFIG_HOME || path.join(home, '.config');
-  return path.join(configHome, APP_NAME);
+  const configHome = env.XDG_CONFIG_HOME || join(home, '.config');
+  return join(configHome, APP_NAME);
 }
 
 function portIsFree(port, host = '127.0.0.1') {
