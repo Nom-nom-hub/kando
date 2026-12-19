@@ -1,0 +1,67 @@
+name: Merge MCP branch into main
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_url:
+        description: URL of the git bundle
+        required: true
+      bundle_sha:
+        description: SHA-256 of the git bundle
+        required: true
+      expected_sha:
+        description: Expected main commit SHA
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+
+      - name: Download and verify bundle
+        run: |
+          set -euo pipefail
+          curl -fsSL "${{ inputs.bundle_url }}" -o /tmp/main.bundle
+          echo "${{ inputs.bundle_sha }}  /tmp/main.bundle" | sha256sum -c -
+          git bundle verify /tmp/main.bundle
+          git fetch /tmp/main.bundle main:merged-main
+          test "$(git rev-parse merged-main)" = "${{ inputs.expected_sha }}"
+          git merge-base --is-ancestor HEAD merged-main
+          git checkout merged-main
+          git log --oneline -6
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Run full suite
+        run: |
+          set -euo pipefail
+          npx tsc --noEmit
+          npx vitest run
+          npm run build
+          git checkout -- dist
+          git clean -fd dist
+          cd server
+          go build ./...
+          go test ./... -count=1
+
+      - name: Push main
+        run: |
+          set -euo pipefail
+          git push origin HEAD:main
