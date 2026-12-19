@@ -25,9 +25,9 @@ jobs:
           python3 -c "import json;d=json.load(open('docs/updates.json'));print([r['version'] for r in d['releases']])"
           git config user.name 'Kando Release Bot'
           git config user.email 'actions@users.noreply.github.com'
-          git pull --rebase origin main
           git add docs/updates.json
           git commit -m 'Update docs/updates.json for Kando 1.2.3'
+          git pull --rebase origin main
           git push origin HEAD:main
       - name: Remove temporary workflow and marker
         run: |
