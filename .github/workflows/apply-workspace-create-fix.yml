@@ -14,7 +14,7 @@ jobs:
           fetch-depth: 0
       - name: Apply workspace create patch
         run: |
-          cat .github/wsfix/part-*.b64 | base64 -d | gunzip > /tmp/wsfix.patch
+          cat .github/wsfix/part-* | gunzip > /tmp/wsfix.patch
           git apply --whitespace=nowarn /tmp/wsfix.patch
           git config user.name "Teck"
           git config user.email "ftwenty903@gmail.com"
