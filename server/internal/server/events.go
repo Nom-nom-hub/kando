@@ -83,9 +83,16 @@ func (h *Hub) Unregister(c *sseClient) bool {
 	return false
 }
 
+// pushBroadcastHook is set by the web-push integration (push.go) so new
+// in-app notifications can also be mirrored to browser push subscriptions.
+var pushBroadcastHook func(workspaceID string, ev Event)
+
 // Broadcast sends an event to workspace connections. When only is non-nil,
 // just those user ids receive it.
 func (h *Hub) Broadcast(workspaceID string, ev Event, only map[string]bool) {
+	if pushBroadcastHook != nil {
+		pushBroadcastHook(workspaceID, ev)
+	}
 	if h.broadcastHook != nil {
 		h.broadcastHook(workspaceID, ev)
 	}
@@ -166,7 +173,7 @@ func (h *Hub) OnlineUserIDs(workspaceID string) map[string]bool {
 	defer h.mu.Unlock()
 	out := map[string]bool{}
 	for c := range h.clients {
-		if c.workspaceID == workspaceID {
+		if c.WorkspaceID == workspaceID {
 			out[c.userID] = true
 		}
 	}
