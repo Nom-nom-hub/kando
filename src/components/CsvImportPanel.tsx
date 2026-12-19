@@ -22,6 +22,7 @@ interface CsvImportPanelProps {
     raw: TrelloBoard,
     options: TrelloImportOptions,
     onProgress: (done: number, total: number) => void,
+    source?: 'trello' | 'csv',
   ) => Promise<void>;
 }
 
@@ -104,8 +105,11 @@ export function CsvImportPanel({ defaultBoardName, onImport }: CsvImportPanelPro
     setProgress({ done: 0, total: parsed.cards.length });
     try {
       const board = csvToTrelloBoard(parsed.cards, boardName);
-      await onImport(board, { ...DEFAULT_TRELLO_IMPORT_OPTIONS, archivedCards: false }, (done, total) =>
-        setProgress({ done, total }),
+      await onImport(
+        board,
+        { ...DEFAULT_TRELLO_IMPORT_OPTIONS, archivedCards: false },
+        (done, total) => setProgress({ done, total }),
+        'csv',
       );
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not import these cards. Try again.');
