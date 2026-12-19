@@ -160,12 +160,7 @@ jobs:
               -H "Authorization: Bearer ${GH_TOKEN}" \
               -H "Accept: application/vnd.github+json" \
               "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts?name=Kando-Setup-windows-x64&per_page=100" \
-              | TARGET_SHA="${TARGET_SHA}" python3 -c 'import json, os, sys
-data = json.load(sys.stdin)
-sha = os.environ["TARGET_SHA"]
-items = [a for a in data.get("artifacts", []) if not a.get("expired") and a.get("workflow_run", {}).get("head_sha") == sha]
-items.sort(key=lambda a: a.get("created_at", ""))
-print(items[-1]["id"] if items else "")')
+              | TARGET_SHA="${TARGET_SHA}" python3 -c 'import json, os, sys; data = json.load(sys.stdin); sha = os.environ["TARGET_SHA"]; items = [a for a in data.get("artifacts", []) if not a.get("expired") and a.get("workflow_run", {}).get("head_sha") == sha]; items.sort(key=lambda a: a.get("created_at", "")); print(items[-1]["id"] if items else "")')
             if [ -n "$ARTIFACT_ID" ]; then
               echo "Found Kando-Setup-windows-x64 artifact ${ARTIFACT_ID} for commit ${TARGET_SHA}"
               break
