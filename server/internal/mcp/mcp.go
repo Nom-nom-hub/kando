@@ -169,7 +169,7 @@ func (s *Server) handleInitialize(raw json.RawMessage) map[string]any {
 			"name":    "kando",
 			"version": s.version,
 		},
-		"instructions": "Kando workspace boards through a workspace token. Tools act as the token's user and the server enforces roles and board permissions. Start with list_workspaces, list_boards, get_board and search_cards. There are no delete or archive tools. Read-only roles can search and read but writes return a clear permission error.",
+		"instructions": "Kando workspaces, boards, lists, cards, comments, checklists, labels and members through a workspace token. Tools act as the token's user and the server enforces workspace roles, board permissions and plan rules. Start with list_workspaces, list_boards, get_board and search_cards. Delete and archive tools exist; deletes are permanent and need editor or admin rights. Read-only roles can search and read but writes return a clear permission error.",
 	}
 }
 
@@ -359,9 +359,20 @@ func copyArgs(args map[string]any, skip ...string) map[string]any {
 }
 
 func (s *Server) callTool(ctx context.Context, name string, args map[string]any) (map[string]any, error) {
+	esc := url.PathEscape
 	switch name {
 	case "list_workspaces":
 		return s.request(ctx, http.MethodGet, "/api/mcp/workspaces", nil, nil)
+	case "get_workspace":
+		return s.request(ctx, http.MethodGet, "/api/mcp/workspace", nil, nil)
+	case "update_workspace":
+		body := copyArgs(args)
+		if len(body) == 0 {
+			return nil, &inputError{message: "Invalid arguments: provide at least one field to update (name, description, default_background or collections)."}
+		}
+		return s.request(ctx, http.MethodPatch, "/api/mcp/workspace", nil, body)
+	case "list_members":
+		return s.request(ctx, http.MethodGet, "/api/mcp/workspace/members", nil, nil)
 	case "list_boards":
 		q := url.Values{}
 		include, has, err := argBool(args, "include_archived")
@@ -372,6 +383,14 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 			q.Set("include_archived", "true")
 		}
 		return s.request(ctx, http.MethodGet, "/api/mcp/boards", q, nil)
+	case "create_board":
+		title, err := argString(args, "title", true)
+		if err != nil {
+			return nil, err
+		}
+		body := copyArgs(args)
+		body["title"] = title
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards", nil, body)
 	case "get_board":
 		boardID, err := argString(args, "board_id", true)
 		if err != nil {
@@ -385,7 +404,105 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		if has && include {
 			q.Set("include_archived", "true")
 		}
-		return s.request(ctx, http.MethodGet, "/api/mcp/boards/"+url.PathEscape(boardID), q, nil)
+		return s.request(ctx, http.MethodGet, "/api/mcp/boards/"+esc(boardID), q, nil)
+	case "update_board":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		body := copyArgs(args, "board_id")
+		if len(body) == 0 {
+			return nil, &inputError{message: "Invalid arguments: provide at least one field to update (title, description or visibility)."}
+		}
+		return s.request(ctx, http.MethodPatch, "/api/mcp/boards/"+esc(boardID), nil, body)
+	case "archive_board":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/archive", nil, map[string]any{})
+	case "unarchive_board":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/unarchive", nil, map[string]any{})
+	case "delete_board":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodDelete, "/api/mcp/boards/"+esc(boardID), nil, nil)
+	case "create_list":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		title, err := argString(args, "title", true)
+		if err != nil {
+			return nil, err
+		}
+		body := copyArgs(args, "board_id")
+		body["title"] = title
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/lists", nil, body)
+	case "update_list":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		listID, err := argString(args, "list_id", true)
+		if err != nil {
+			return nil, err
+		}
+		body := copyArgs(args, "board_id", "list_id")
+		if len(body) == 0 {
+			return nil, &inputError{message: "Invalid arguments: provide at least one field to update (title, description, is_done_list or color)."}
+		}
+		return s.request(ctx, http.MethodPatch, "/api/mcp/boards/"+esc(boardID)+"/lists/"+esc(listID), nil, body)
+	case "move_list":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		listID, err := argString(args, "list_id", true)
+		if err != nil {
+			return nil, err
+		}
+		body := copyArgs(args, "board_id", "list_id")
+		if len(body) == 0 {
+			return nil, &inputError{message: "Invalid arguments: provide position (top or bottom) or index."}
+		}
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/lists/"+esc(listID)+"/move", nil, body)
+	case "archive_list":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		listID, err := argString(args, "list_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/lists/"+esc(listID)+"/archive", nil, map[string]any{})
+	case "unarchive_list":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		listID, err := argString(args, "list_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/lists/"+esc(listID)+"/unarchive", nil, map[string]any{})
+	case "delete_list":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		listID, err := argString(args, "list_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodDelete, "/api/mcp/boards/"+esc(boardID)+"/lists/"+esc(listID), nil, nil)
 	case "search_cards":
 		query, err := argString(args, "query", true)
 		if err != nil {
@@ -409,7 +526,7 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 			return nil, err
 		}
 		body := copyArgs(args, "board_id")
-		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+url.PathEscape(boardID)+"/cards", nil, body)
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/cards", nil, body)
 	case "update_card":
 		boardID, err := argString(args, "board_id", true)
 		if err != nil {
@@ -423,7 +540,7 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		if len(body) == 0 {
 			return nil, &inputError{message: "Invalid arguments: provide at least one field to update (title, description, priority, due_date, start_date, labels or members)."}
 		}
-		return s.request(ctx, http.MethodPatch, "/api/mcp/boards/"+url.PathEscape(boardID)+"/cards/"+url.PathEscape(cardID), nil, body)
+		return s.request(ctx, http.MethodPatch, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID), nil, body)
 	case "move_card":
 		boardID, err := argString(args, "board_id", true)
 		if err != nil {
@@ -437,11 +554,9 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		if err != nil {
 			return nil, err
 		}
-		body := map[string]any{"list_id": listID}
-		if position, _ := argString(args, "position", false); position != "" {
-			body["position"] = position
-		}
-		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+url.PathEscape(boardID)+"/cards/"+url.PathEscape(cardID)+"/move", nil, body)
+		body := copyArgs(args, "board_id", "card_id")
+		body["list_id"] = listID
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/move", nil, body)
 	case "complete_card":
 		boardID, err := argString(args, "board_id", true)
 		if err != nil {
@@ -451,7 +566,67 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		if err != nil {
 			return nil, err
 		}
-		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+url.PathEscape(boardID)+"/cards/"+url.PathEscape(cardID)+"/complete", nil, map[string]any{})
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/complete", nil, map[string]any{})
+	case "archive_card":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		cardID, err := argString(args, "card_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/archive", nil, map[string]any{})
+	case "unarchive_card":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		cardID, err := argString(args, "card_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/unarchive", nil, map[string]any{})
+	case "delete_card":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		cardID, err := argString(args, "card_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodDelete, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID), nil, nil)
+	case "assign_member":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		cardID, err := argString(args, "card_id", true)
+		if err != nil {
+			return nil, err
+		}
+		body := copyArgs(args, "board_id", "card_id")
+		if member, err := argString(args, "member", true); err != nil {
+			return nil, err
+		} else {
+			body["member"] = member
+		}
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/members", nil, body)
+	case "unassign_member":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		cardID, err := argString(args, "card_id", true)
+		if err != nil {
+			return nil, err
+		}
+		member, err := argString(args, "member", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodDelete, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/members/"+esc(member), nil, nil)
 	case "add_comment":
 		boardID, err := argString(args, "board_id", true)
 		if err != nil {
@@ -465,7 +640,191 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		if text, ok := args["text"]; ok {
 			body["text"] = text
 		}
-		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+url.PathEscape(boardID)+"/cards/"+url.PathEscape(cardID)+"/comments", nil, body)
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/comments", nil, body)
+	case "list_comments":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		cardID, err := argString(args, "card_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodGet, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/comments", nil, nil)
+	case "edit_comment":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		cardID, err := argString(args, "card_id", true)
+		if err != nil {
+			return nil, err
+		}
+		commentID, err := argString(args, "comment_id", true)
+		if err != nil {
+			return nil, err
+		}
+		body := copyArgs(args, "board_id", "card_id", "comment_id")
+		return s.request(ctx, http.MethodPatch, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/comments/"+esc(commentID), nil, body)
+	case "delete_comment":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		cardID, err := argString(args, "card_id", true)
+		if err != nil {
+			return nil, err
+		}
+		commentID, err := argString(args, "comment_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodDelete, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/comments/"+esc(commentID), nil, nil)
+	case "add_checklist":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		cardID, err := argString(args, "card_id", true)
+		if err != nil {
+			return nil, err
+		}
+		body := map[string]any{}
+		if items, ok := args["items"]; ok {
+			body["items"] = items
+		}
+		if title, ok := args["title"]; ok {
+			body["title"] = title
+		}
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/checklists", nil, body)
+	case "list_checklists":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		cardID, err := argString(args, "card_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodGet, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/checklists", nil, nil)
+	case "update_checklist":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		cardID, err := argString(args, "card_id", true)
+		if err != nil {
+			return nil, err
+		}
+		checklistID, err := argString(args, "checklist_id", true)
+		if err != nil {
+			return nil, err
+		}
+		body := copyArgs(args, "board_id", "card_id", "checklist_id")
+		return s.request(ctx, http.MethodPatch, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/checklists/"+esc(checklistID), nil, body)
+	case "delete_checklist":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		cardID, err := argString(args, "card_id", true)
+		if err != nil {
+			return nil, err
+		}
+		checklistID, err := argString(args, "checklist_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodDelete, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/checklists/"+esc(checklistID), nil, nil)
+	case "add_checklist_item":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		cardID, err := argString(args, "card_id", true)
+		if err != nil {
+			return nil, err
+		}
+		checklistID, err := argString(args, "checklist_id", true)
+		if err != nil {
+			return nil, err
+		}
+		body := copyArgs(args, "board_id", "card_id", "checklist_id")
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/checklists/"+esc(checklistID)+"/items", nil, body)
+	case "update_checklist_item":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		cardID, err := argString(args, "card_id", true)
+		if err != nil {
+			return nil, err
+		}
+		checklistID, err := argString(args, "checklist_id", true)
+		if err != nil {
+			return nil, err
+		}
+		itemID, err := argString(args, "item_id", true)
+		if err != nil {
+			return nil, err
+		}
+		body := copyArgs(args, "board_id", "card_id", "checklist_id", "item_id")
+		return s.request(ctx, http.MethodPatch, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/checklists/"+esc(checklistID)+"/items/"+esc(itemID), nil, body)
+	case "delete_checklist_item":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		cardID, err := argString(args, "card_id", true)
+		if err != nil {
+			return nil, err
+		}
+		checklistID, err := argString(args, "checklist_id", true)
+		if err != nil {
+			return nil, err
+		}
+		itemID, err := argString(args, "item_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodDelete, "/api/mcp/boards/"+esc(boardID)+"/cards/"+esc(cardID)+"/checklists/"+esc(checklistID)+"/items/"+esc(itemID), nil, nil)
+	case "list_labels":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodGet, "/api/mcp/boards/"+esc(boardID)+"/labels", nil, nil)
+	case "create_label":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		body := copyArgs(args, "board_id")
+		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+esc(boardID)+"/labels", nil, body)
+	case "update_label":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		labelID, err := argString(args, "label_id", true)
+		if err != nil {
+			return nil, err
+		}
+		body := copyArgs(args, "board_id", "label_id")
+		if len(body) == 0 {
+			return nil, &inputError{message: "Invalid arguments: provide at least one field to update (name or color)."}
+		}
+		return s.request(ctx, http.MethodPatch, "/api/mcp/boards/"+esc(boardID)+"/labels/"+esc(labelID), nil, body)
+	case "delete_label":
+		boardID, err := argString(args, "board_id", true)
+		if err != nil {
+			return nil, err
+		}
+		labelID, err := argString(args, "label_id", true)
+		if err != nil {
+			return nil, err
+		}
+		return s.request(ctx, http.MethodDelete, "/api/mcp/boards/"+esc(boardID)+"/labels/"+esc(labelID), nil, nil)
 	case "list_inbox":
 		q := url.Values{}
 		limit, has, err := argInt(args, "limit")
@@ -496,23 +855,6 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 			q.Set("board_id", boardID)
 		}
 		return s.request(ctx, http.MethodGet, "/api/mcp/due", q, nil)
-	case "add_checklist":
-		boardID, err := argString(args, "board_id", true)
-		if err != nil {
-			return nil, err
-		}
-		cardID, err := argString(args, "card_id", true)
-		if err != nil {
-			return nil, err
-		}
-		body := map[string]any{}
-		if items, ok := args["items"]; ok {
-			body["items"] = items
-		}
-		if title, ok := args["title"]; ok {
-			body["title"] = title
-		}
-		return s.request(ctx, http.MethodPost, "/api/mcp/boards/"+url.PathEscape(boardID)+"/cards/"+url.PathEscape(cardID)+"/checklists", nil, body)
 	default:
 		return nil, &inputError{message: "Unknown tool: " + name}
 	}
@@ -581,6 +923,26 @@ func tools() []toolDef {
 			InputSchema: schemaObject(map[string]any{}, nil),
 		},
 		{
+			Name:        "get_workspace",
+			Description: "Get the token's workspace details: name, description, default background, collections and your role.",
+			InputSchema: schemaObject(map[string]any{}, nil),
+		},
+		{
+			Name:        "update_workspace",
+			Description: "Change basic workspace settings: name, description, default_background or collections. Requires a workspace Admin. Collections need Pro or Team.",
+			InputSchema: schemaObject(map[string]any{
+				"name":               strProp("New workspace name (1-80 characters)."),
+				"description":        strProp("New workspace description."),
+				"default_background": strProp("Default board background ID: sunset, grove, iris, citrus, tide, rose, ink, meadow, dusk, lagoon, sand, linen, aurora, terrazzo or mesh."),
+				"collections":        map[string]any{"type": "array", "description": "Full collections list (portfolios). Needs Pro or Team.", "items": map[string]any{"type": "object"}},
+			}, nil),
+		},
+		{
+			Name:        "list_members",
+			Description: "List members of the token's workspace with IDs, names, emails and roles. Use IDs or names to assign card members.",
+			InputSchema: schemaObject(map[string]any{}, nil),
+		},
+		{
 			Name:        "list_boards",
 			Description: "List boards in the token's workspace that the token user can read, with list and card counts. Private boards of other users are not shown.",
 			InputSchema: schemaObject(map[string]any{
@@ -588,16 +950,110 @@ func tools() []toolDef {
 			}, nil),
 		},
 		{
+			Name:        "create_board",
+			Description: "Create a board with the web app defaults: eight default labels with colors, sunset background and a default “To do” list. Pass lists or list_title to choose lists. Requires a Member or Admin workspace role.",
+			InputSchema: schemaObject(map[string]any{
+				"title":       strProp("Board title (required, 1-80 characters)."),
+				"description": strProp("Optional board description."),
+				"visibility":  map[string]any{"type": "string", "enum": []string{"workspace", "private", "public"}, "default": "workspace", "description": "Board visibility. Default workspace."},
+				"background":  strProp("Board background ID. Default sunset."),
+				"lists":       map[string]any{"type": "array", "description": "Optional list titles or objects {title, is_done_list}. When omitted, one list is created.", "items": map[string]any{"type": "string"}},
+				"list_title":  strProp("Title for the default list when lists is omitted. Default “To do”."),
+			}, []string{"title"}),
+		},
+		{
 			Name:        "get_board",
-			Description: "Get one readable board with its lists and active cards (IDs, titles, descriptions, priorities, due dates, labels, members, checklists and completion state). Use this before changing cards to get current list and card IDs.",
+			Description: "Get one readable board with its lists and active cards (IDs, titles, descriptions, priorities, due dates, labels, members, checklists and completion state). Use this before changing lists or cards to get current IDs.",
 			InputSchema: schemaObject(map[string]any{
 				"board_id":         strProp("Board ID from list_boards."),
 				"include_archived": map[string]any{"type": "boolean", "description": "Include archived lists and cards. Default false."},
 			}, []string{"board_id"}),
 		},
 		{
+			Name:        "update_board",
+			Description: "Rename a board or change its description or visibility. Changing visibility needs a workspace Admin or board Admin.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id":    strProp("Board ID from list_boards."),
+				"title":       strProp("New board title."),
+				"description": strProp("New board description."),
+				"visibility":  map[string]any{"type": "string", "enum": []string{"workspace", "private", "public"}, "description": "New visibility. Needs a workspace Admin or board Admin."},
+			}, []string{"board_id"}),
+		},
+		{
+			Name:        "archive_board",
+			Description: "Archive a board. Archived boards stay readable with include_archived and can be restored.",
+			InputSchema: schemaObject(map[string]any{"board_id": strProp("Board ID from list_boards.")}, []string{"board_id"}),
+		},
+		{
+			Name:        "unarchive_board",
+			Description: "Restore an archived board.",
+			InputSchema: schemaObject(map[string]any{"board_id": strProp("Board ID from list_boards or list_boards with include_archived.")}, []string{"board_id"}),
+		},
+		{
+			Name:        "delete_board",
+			Description: "Permanently delete a board and all its lists and cards. Needs a workspace Admin or board Admin. This cannot be undone.",
+			InputSchema: schemaObject(map[string]any{"board_id": strProp("Board ID from list_boards.")}, []string{"board_id"}),
+		},
+		{
+			Name:        "create_list",
+			Description: "Create a list at the end of a board. Requires edit access to the board.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id":     strProp("Board ID from list_boards."),
+				"title":        strProp("List title (required)."),
+				"description":  strProp("Optional list description."),
+				"is_done_list": map[string]any{"type": "boolean", "description": "Cards moved here count as done. Default false."},
+				"color":        strProp("Optional list palette hex color."),
+			}, []string{"board_id", "title"}),
+		},
+		{
+			Name:        "update_list",
+			Description: "Rename a list or change its description, is_done_list flag or color.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id":     strProp("Board ID from list_boards."),
+				"list_id":      strProp("List ID from get_board."),
+				"title":        strProp("New list title."),
+				"description":  strProp("New list description."),
+				"is_done_list": map[string]any{"type": "boolean", "description": "Cards in this list count as done."},
+				"color":        map[string]any{"type": []string{"string", "null"}, "description": "List palette hex color or null to clear."},
+			}, []string{"board_id", "list_id"}),
+		},
+		{
+			Name:        "move_list",
+			Description: "Reorder a list within its board by position (top or bottom) or a zero-based index.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id": strProp("Board ID from list_boards."),
+				"list_id":  strProp("List ID from get_board."),
+				"position": map[string]any{"description": "top, bottom or a zero-based index."},
+				"index":    map[string]any{"type": "integer", "minimum": 0, "description": "Zero-based target position."},
+			}, []string{"board_id", "list_id"}),
+		},
+		{
+			Name:        "archive_list",
+			Description: "Archive a list and keep its cards.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id": strProp("Board ID from list_boards."),
+				"list_id":  strProp("List ID from get_board."),
+			}, []string{"board_id", "list_id"}),
+		},
+		{
+			Name:        "unarchive_list",
+			Description: "Restore an archived list.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id": strProp("Board ID from list_boards."),
+				"list_id":  strProp("List ID from get_board with include_archived."),
+			}, []string{"board_id", "list_id"}),
+		},
+		{
+			Name:        "delete_list",
+			Description: "Permanently delete a list and all its cards. This cannot be undone.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id": strProp("Board ID from list_boards."),
+				"list_id":  strProp("List ID from get_board."),
+			}, []string{"board_id", "list_id"}),
+		},
+		{
 			Name:        "search_cards",
-			Description: "Search active cards in readable boards by title, description, comment or checklist text. Returns compact matches with board, list and card IDs.",
+			Description: "Search readable boards by board title or description, and active cards by title, description, comment or checklist text. Returns compact matches with board, list, card and comment IDs.",
 			InputSchema: schemaObject(map[string]any{
 				"query":    map[string]any{"type": "string", "minLength": 1, "description": "Text to find (case-insensitive)."},
 				"board_id": strProp("Optional board ID to search inside one board."),
@@ -621,7 +1077,7 @@ func tools() []toolDef {
 		},
 		{
 			Name:        "update_card",
-			Description: "Update safe content fields on an active card. Only the fields you pass change. Sharing, permissions and archive state cannot be changed with MCP.",
+			Description: "Update safe content fields on an active card. Only the fields you pass change. Use archive_card, unarchive_card or delete_card for archive state and removal.",
 			InputSchema: schemaObject(map[string]any{
 				"board_id":    strProp("Board ID from list_boards."),
 				"card_id":     strProp("Card ID from get_board or search_cards."),
@@ -636,18 +1092,52 @@ func tools() []toolDef {
 		},
 		{
 			Name:        "move_card",
-			Description: "Move an active card to another active list (or reorder it in its current list). Moving into a Done list completes the card; moving out reopens it.",
+			Description: "Move an active card to another active list or reorder it in its current list. Target any list and position (top, bottom or zero-based index). Moving into a Done list completes the card; moving out reopens it.",
 			InputSchema: schemaObject(map[string]any{
 				"board_id": strProp("Board ID from list_boards."),
 				"card_id":  strProp("Card ID from get_board or search_cards."),
 				"list_id":  strProp("Target active list ID from get_board."),
-				"position": map[string]any{"type": "string", "enum": []string{"top", "bottom"}, "default": "bottom", "description": "Insert at the top or bottom of the target list. Default bottom."},
+				"position": map[string]any{"description": "top, bottom or a zero-based index. Default bottom."},
+				"index":    map[string]any{"type": "integer", "minimum": 0, "description": "Zero-based target position among active cards."},
 			}, []string{"board_id", "card_id", "list_id"}),
 		},
 		{
 			Name:        "complete_card",
 			Description: "Complete a card: move it to the board's active Done list, or set its completion flag when the board has no Done list. Completing an already completed card is safe and reports already_completed.",
 			InputSchema: schemaObject(requiredBoardCard(), []string{"board_id", "card_id"}),
+		},
+		{
+			Name:        "archive_card",
+			Description: "Archive an active card. It moves to the end of its list and stays visible with get_board include_archived.",
+			InputSchema: schemaObject(requiredBoardCard(), []string{"board_id", "card_id"}),
+		},
+		{
+			Name:        "unarchive_card",
+			Description: "Restore an archived card to its list.",
+			InputSchema: schemaObject(requiredBoardCard(), []string{"board_id", "card_id"}),
+		},
+		{
+			Name:        "delete_card",
+			Description: "Permanently delete a card. This cannot be undone.",
+			InputSchema: schemaObject(requiredBoardCard(), []string{"board_id", "card_id"}),
+		},
+		{
+			Name:        "assign_member",
+			Description: "Assign a real workspace member to an active card by member ID or name.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id": strProp("Board ID from list_boards."),
+				"card_id":  strProp("Card ID from get_board or search_cards."),
+				"member":   strProp("Workspace member ID or name from list_members."),
+			}, []string{"board_id", "card_id", "member"}),
+		},
+		{
+			Name:        "unassign_member",
+			Description: "Remove a workspace member from an active card by member ID or name.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id": strProp("Board ID from list_boards."),
+				"card_id":  strProp("Card ID from get_board or search_cards."),
+				"member":   strProp("Workspace member ID or name from list_members."),
+			}, []string{"board_id", "card_id", "member"}),
 		},
 		{
 			Name:        "add_comment",
@@ -657,6 +1147,130 @@ func tools() []toolDef {
 				"card_id":  strProp("Card ID from get_board or search_cards."),
 				"text":     map[string]any{"type": "string", "minLength": 1, "maxLength": 20000, "description": "Comment text (Markdown)."},
 			}, []string{"board_id", "card_id", "text"}),
+		},
+		{
+			Name:        "list_comments",
+			Description: "List comments on an active card with comment IDs, authors, text, edit times and reactions.",
+			InputSchema: schemaObject(requiredBoardCard(), []string{"board_id", "card_id"}),
+		},
+		{
+			Name:        "edit_comment",
+			Description: "Edit the text of a comment on an active card.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id":   strProp("Board ID from list_boards."),
+				"card_id":    strProp("Card ID from get_board or search_cards."),
+				"comment_id": strProp("Comment ID from list_comments or get_board."),
+				"text":       map[string]any{"type": "string", "minLength": 1, "maxLength": 20000, "description": "New comment text."},
+			}, []string{"board_id", "card_id", "comment_id", "text"}),
+		},
+		{
+			Name:        "delete_comment",
+			Description: "Delete a comment from an active card.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id":   strProp("Board ID from list_boards."),
+				"card_id":    strProp("Card ID from get_board or search_cards."),
+				"comment_id": strProp("Comment ID from list_comments or get_board."),
+			}, []string{"board_id", "card_id", "comment_id"}),
+		},
+		{
+			Name:        "list_checklists",
+			Description: "List checklists and items on an active card with checklist and item IDs.",
+			InputSchema: schemaObject(requiredBoardCard(), []string{"board_id", "card_id"}),
+		},
+		{
+			Name:        "add_checklist",
+			Description: "Add a new checklist with unchecked items to an active card.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id": strProp("Board ID from list_boards."),
+				"card_id":  strProp("Card ID from get_board or search_cards."),
+				"title":    map[string]any{"type": "string", "maxLength": 120, "default": "Checklist", "description": "Checklist title. Default “Checklist”."},
+				"items":    map[string]any{"type": "array", "minItems": 1, "maxItems": 100, "items": map[string]any{"type": "string", "minLength": 1}, "description": "Checklist item texts (non-empty strings)."},
+			}, []string{"board_id", "card_id", "items"}),
+		},
+		{
+			Name:        "update_checklist",
+			Description: "Rename a checklist on an active card.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id":     strProp("Board ID from list_boards."),
+				"card_id":      strProp("Card ID from get_board or search_cards."),
+				"checklist_id": strProp("Checklist ID from list_checklists or get_board."),
+				"title":        strProp("New checklist title."),
+			}, []string{"board_id", "card_id", "checklist_id", "title"}),
+		},
+		{
+			Name:        "delete_checklist",
+			Description: "Delete a checklist from an active card.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id":     strProp("Board ID from list_boards."),
+				"card_id":      strProp("Card ID from get_board or search_cards."),
+				"checklist_id": strProp("Checklist ID from list_checklists or get_board."),
+			}, []string{"board_id", "card_id", "checklist_id"}),
+		},
+		{
+			Name:        "add_checklist_item",
+			Description: "Add an unchecked item to a checklist on an active card.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id":     strProp("Board ID from list_boards."),
+				"card_id":      strProp("Card ID from get_board or search_cards."),
+				"checklist_id": strProp("Checklist ID from list_checklists or get_board."),
+				"text":         strProp("Checklist item text."),
+			}, []string{"board_id", "card_id", "checklist_id", "text"}),
+		},
+		{
+			Name:        "update_checklist_item",
+			Description: "Change the text of a checklist item and/or mark it done or not done.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id":     strProp("Board ID from list_boards."),
+				"card_id":      strProp("Card ID from get_board or search_cards."),
+				"checklist_id": strProp("Checklist ID from list_checklists or get_board."),
+				"item_id":      strProp("Checklist item ID from list_checklists or get_board."),
+				"text":         strProp("New item text."),
+				"done":         map[string]any{"type": "boolean", "description": "True to mark the item done, false to reopen it."},
+			}, []string{"board_id", "card_id", "checklist_id", "item_id"}),
+		},
+		{
+			Name:        "delete_checklist_item",
+			Description: "Remove an item from a checklist on an active card.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id":     strProp("Board ID from list_boards."),
+				"card_id":      strProp("Card ID from get_board or search_cards."),
+				"checklist_id": strProp("Checklist ID from list_checklists or get_board."),
+				"item_id":      strProp("Checklist item ID from list_checklists or get_board."),
+			}, []string{"board_id", "card_id", "checklist_id", "item_id"}),
+		},
+		{
+			Name:        "list_labels",
+			Description: "List labels on a readable board with IDs, names and colors.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id": strProp("Board ID from list_boards."),
+			}, []string{"board_id"}),
+		},
+		{
+			Name:        "create_label",
+			Description: "Create a label on a board. Color is a #RRGGBB hex value; when omitted, the next default palette color is used.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id": strProp("Board ID from list_boards."),
+				"name":     strProp("Label name (unique on the board)."),
+				"color":    strProp("Optional hex color like #E0653E."),
+			}, []string{"board_id", "name"}),
+		},
+		{
+			Name:        "update_label",
+			Description: "Rename a label and/or change its color.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id": strProp("Board ID from list_boards."),
+				"label_id": strProp("Label ID from list_labels or get_board."),
+				"name":     strProp("New label name."),
+				"color":    strProp("New hex color like #E0653E."),
+			}, []string{"board_id", "label_id"}),
+		},
+		{
+			Name:        "delete_label",
+			Description: "Delete a label and remove it from every card on the board.",
+			InputSchema: schemaObject(map[string]any{
+				"board_id": strProp("Board ID from list_boards."),
+				"label_id": strProp("Label ID from list_labels or get_board."),
+			}, []string{"board_id", "label_id"}),
 		},
 		{
 			Name:        "list_inbox",
@@ -673,16 +1287,6 @@ func tools() []toolDef {
 				"days":     map[string]any{"type": "integer", "minimum": 0, "maximum": 365, "default": 7, "description": "Include cards due today or within this many days. Overdue cards are always included."},
 				"board_id": strProp("Optional board ID to check one board."),
 			}, nil),
-		},
-		{
-			Name:        "add_checklist",
-			Description: "Add a new checklist with unchecked items to an active card.",
-			InputSchema: schemaObject(map[string]any{
-				"board_id": strProp("Board ID from list_boards."),
-				"card_id":  strProp("Card ID from get_board or search_cards."),
-				"title":    map[string]any{"type": "string", "maxLength": 120, "default": "Checklist", "description": "Checklist title. Default “Checklist”."},
-				"items":    map[string]any{"type": "array", "minItems": 1, "maxItems": 100, "items": map[string]any{"type": "string", "minLength": 1}, "description": "Checklist item texts (non-empty strings)."},
-			}, []string{"board_id", "card_id", "items"}),
 		},
 	}
 	return tools

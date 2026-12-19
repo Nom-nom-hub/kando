@@ -431,14 +431,54 @@ func (s *Server) Handler() http.Handler {
 
 	// MCP REST API: authenticated with a workspace personal access token.
 	mux.HandleFunc("GET /api/mcp/workspaces", s.handleMCPWorkspaces)
+	mux.HandleFunc("GET /api/mcp/workspace", s.handleMCPGetWorkspace)
+	mux.HandleFunc("PATCH /api/mcp/workspace", s.handleMCPUpdateWorkspace)
+	mux.HandleFunc("GET /api/mcp/workspace/members", s.handleMCPWorkspaceMembers)
+
 	mux.HandleFunc("GET /api/mcp/boards", s.handleMCPBoards)
+	mux.HandleFunc("POST /api/mcp/boards", s.handleMCPCreateBoard)
 	mux.HandleFunc("GET /api/mcp/boards/{id}", s.handleMCPBoard)
+	mux.HandleFunc("PATCH /api/mcp/boards/{id}", s.handleMCPUpdateBoard)
+	mux.HandleFunc("POST /api/mcp/boards/{id}/archive", s.handleMCPArchiveBoard)
+	mux.HandleFunc("POST /api/mcp/boards/{id}/unarchive", s.handleMCPUnarchiveBoard)
+	mux.HandleFunc("DELETE /api/mcp/boards/{id}", s.handleMCPDeleteBoard)
+
+	mux.HandleFunc("POST /api/mcp/boards/{id}/lists", s.handleMCPCreateList)
+	mux.HandleFunc("PATCH /api/mcp/boards/{id}/lists/{list_id}", s.handleMCPUpdateList)
+	mux.HandleFunc("POST /api/mcp/boards/{id}/lists/{list_id}/move", s.handleMCPMoveList)
+	mux.HandleFunc("POST /api/mcp/boards/{id}/lists/{list_id}/archive", s.handleMCPArchiveList)
+	mux.HandleFunc("POST /api/mcp/boards/{id}/lists/{list_id}/unarchive", s.handleMCPUnarchiveList)
+	mux.HandleFunc("DELETE /api/mcp/boards/{id}/lists/{list_id}", s.handleMCPDeleteList)
+
 	mux.HandleFunc("POST /api/mcp/boards/{id}/cards", s.handleMCPCreateCard)
 	mux.HandleFunc("PATCH /api/mcp/boards/{id}/cards/{card_id}", s.handleMCPUpdateCard)
 	mux.HandleFunc("POST /api/mcp/boards/{id}/cards/{card_id}/move", s.handleMCPMoveCard)
 	mux.HandleFunc("POST /api/mcp/boards/{id}/cards/{card_id}/complete", s.handleMCPCompleteCard)
+	mux.HandleFunc("POST /api/mcp/boards/{id}/cards/{card_id}/archive", s.handleMCPArchiveCard)
+	mux.HandleFunc("POST /api/mcp/boards/{id}/cards/{card_id}/unarchive", s.handleMCPUnarchiveCard)
+	mux.HandleFunc("DELETE /api/mcp/boards/{id}/cards/{card_id}", s.handleMCPDeleteCard)
+
+	mux.HandleFunc("POST /api/mcp/boards/{id}/cards/{card_id}/members", s.handleMCPAssignMember)
+	mux.HandleFunc("DELETE /api/mcp/boards/{id}/cards/{card_id}/members/{member_id}", s.handleMCPUnassignMember)
+
 	mux.HandleFunc("POST /api/mcp/boards/{id}/cards/{card_id}/comments", s.handleMCPAddComment)
+	mux.HandleFunc("GET /api/mcp/boards/{id}/cards/{card_id}/comments", s.handleMCPListComments)
+	mux.HandleFunc("PATCH /api/mcp/boards/{id}/cards/{card_id}/comments/{comment_id}", s.handleMCPEditComment)
+	mux.HandleFunc("DELETE /api/mcp/boards/{id}/cards/{card_id}/comments/{comment_id}", s.handleMCPDeleteComment)
+
 	mux.HandleFunc("POST /api/mcp/boards/{id}/cards/{card_id}/checklists", s.handleMCPAddChecklist)
+	mux.HandleFunc("GET /api/mcp/boards/{id}/cards/{card_id}/checklists", s.handleMCPListChecklists)
+	mux.HandleFunc("PATCH /api/mcp/boards/{id}/cards/{card_id}/checklists/{checklist_id}", s.handleMCPUpdateChecklist)
+	mux.HandleFunc("DELETE /api/mcp/boards/{id}/cards/{card_id}/checklists/{checklist_id}", s.handleMCPDeleteChecklist)
+	mux.HandleFunc("POST /api/mcp/boards/{id}/cards/{card_id}/checklists/{checklist_id}/items", s.handleMCPAddChecklistItem)
+	mux.HandleFunc("PATCH /api/mcp/boards/{id}/cards/{card_id}/checklists/{checklist_id}/items/{item_id}", s.handleMCPUpdateChecklistItem)
+	mux.HandleFunc("DELETE /api/mcp/boards/{id}/cards/{card_id}/checklists/{checklist_id}/items/{item_id}", s.handleMCPDeleteChecklistItem)
+
+	mux.HandleFunc("GET /api/mcp/boards/{id}/labels", s.handleMCPListLabels)
+	mux.HandleFunc("POST /api/mcp/boards/{id}/labels", s.handleMCPCreateLabel)
+	mux.HandleFunc("PATCH /api/mcp/boards/{id}/labels/{label_id}", s.handleMCPUpdateLabel)
+	mux.HandleFunc("DELETE /api/mcp/boards/{id}/labels/{label_id}", s.handleMCPDeleteLabel)
+
 	mux.HandleFunc("GET /api/mcp/search", s.handleMCPSearch)
 	mux.HandleFunc("GET /api/mcp/inbox", s.handleMCPInbox)
 	mux.HandleFunc("GET /api/mcp/due", s.handleMCPDue)
