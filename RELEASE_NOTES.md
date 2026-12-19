@@ -1,22 +1,42 @@
-# Kando {{VERSION}} — Integrations, CSV import and the full MCP tool set
+# Kando {{VERSION}} — Windows updates that finish, a better calendar and full-width pages
 
-Kando 1.2.6 adds six integrations, the full MCP tool set for agents, and a small CSV import fix. The web app and self-hosted server are version 1.2.6.
+Kando 1.2.7 fixes Windows auto-updates and brings every fix since 1.2.6: a compact top bar, an upgraded calendar, readable page headers, cloud workspace creation, and full-width pages with even side padding. The web app and self-hosted server are version 1.2.7.
 
-## Integrations
+## Windows desktop updates
 
-- **Outbound webhooks:** Send signed JSON POST requests when boards and cards change. Choose events such as card created, moved, updated, commented, assigned or due soon, and board created. Each request sends an `X-Kando-Signature` HMAC-SHA256 signature over the timestamp and body. You can send a test delivery and see recent deliveries.
-- **CSV import:** Import cards from Jira, Asana or Linear CSV exports into a new board. Kando guesses the columns, lets you remap them, and shows a preview with a row-level error report before anything is created.
-- **Slack:** Connect a Slack incoming webhook to post board activity, such as new, moved, assigned, commented or due-soon cards. A `/kando` slash command creates a card from Slack.
-- **GitHub:** Link a GitHub repository to a board. Pull requests and commits that mention a card are shown on that card. Opening a pull request moves matching cards to a review list when one exists, and merging moves them to a done list. Setup uses a repository webhook and an optional token.
-- **Browser push notifications:** Turn on browser notifications on each device for mentions, assignments and due-soon alerts. This uses Web Push with VAPID.
-- **OIDC / SSO:** Self-hosted servers can use an OpenID Connect provider for sign-in. Set `KANDO_OIDC_ISSUER`, `KANDO_OIDC_CLIENT_ID` and the other OIDC settings to show a sign-in button on the login screen.
+- The Windows updater now installs the new version, opens Kando again in the same mode (local or cloud), and checks that the app reports the new version. If an update fails, Kando opens with a clear message and a download link.
+- The update window follows your light or dark theme, including the system theme, and changes with it while open.
+- The installer is a one-click per-user NSIS setup (`Kando-Setup-{{VERSION}}.exe`). It needs no Administrator rights, adds Start Menu and desktop shortcuts, and keeps your boards and data in `%APPDATA%\Kando`.
+- Install Kando 1.2.7 by hand once. After that, updates install from inside the app.
+- The Windows installer is not code-signed. Windows SmartScreen may show “Windows protected your PC” on a new PC. Choose **More info**, then **Run anyway**.
 
-## MCP tools for agents
+## Calendar
 
-- The `kando mcp` server now has 44 tools for AI agents such as Claude Code, Codex, Cursor and Freebuff.
-- Agents can read workspace and member details, manage boards, lists, cards, labels, comments and checklists, search cards, and read your inbox and due cards.
-- Every tool uses the existing workspace token permissions and roles. Viewer tokens can read and search, but cannot make changes.
+- The board calendar has Month, Week and Day views.
+- Filters work in the calendar, so you can focus on the cards you need.
+- Drag a card to another day to change its due date. Cards that span several days show across their dates.
 
-## Fixes
+## Compact top bar and profile menu
 
-- After a CSV import, the confirmation now says “from CSV” instead of “from Trello”. Trello imports still say “from Trello”.
+- The top bar is more compact and leaves more room for your boards.
+- Plan & billing, Settings and Admin now live in your profile menu.
+
+## Readable page headers
+
+- Page headers use stronger contrast and are easier to read, including the Dashboard header over board backgrounds.
+- The desktop header and pane bar are tighter.
+
+## Cloud workspaces
+
+- You can create a new workspace in the cloud app. Kando saves the workspace on the server and opens it for you.
+
+## Full-width pages
+
+- Pages use the full width of your window on wide screens, with even side padding from phones to large monitors.
+- Top bars and page content share the same left and right edges.
+- Only narrow things stay centered: dialogs, forms, short text and empty states.
+
+## More fixes
+
+- Learn videos and links now load in the demo build, and the Learn section picker stays in view on phones.
+- Filter bars and toolbars wrap cleanly on phones and do not push board content off screen.

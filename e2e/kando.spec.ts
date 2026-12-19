@@ -880,7 +880,7 @@ test('workspace home: star, rename, cover, delete confirm, search jump, undo, se
   // Reset sample data lives in Settings (not the footer) and restores the original three boards.
   await goHome(page);
   await expect(page.locator('article')).toHaveCount(2);
-  await expect(page.getByTestId('home-version')).toHaveText('Kando · v1.2.6');
+  await expect(page.getByTestId('home-version')).toHaveText('Kando · v1.2.7');
   await expect(page.getByTestId('home-view').getByRole('button', { name: 'Reset sample data' })).toHaveCount(0);
   await expect(page.locator('footer').getByRole('button', { name: 'Reset sample data' })).toHaveCount(0);
   await openSettingsFromAvatar(page);
