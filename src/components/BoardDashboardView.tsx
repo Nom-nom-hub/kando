@@ -744,7 +744,15 @@ export function BoardDashboardView({
 
   return (
     <div className="mx-auto w-full max-w-[1180px] space-y-5" data-testid="board-dashboard">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      {/* The dashboard sits over the board background, so give the header its own theme surface. */}
+      <div
+        className="relative isolate flex flex-wrap items-end justify-between gap-3"
+        data-testid="board-dashboard-header"
+      >
+        <div
+          className="pointer-events-none absolute -inset-x-3 -inset-y-2 -z-10 rounded-2xl border border-line bg-surface/95 shadow-card backdrop-blur-md"
+          aria-hidden="true"
+        />
         <div className="min-w-0">
           <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted">Board overview</p>
           <h2 className="mt-0.5 font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-[30px]">
