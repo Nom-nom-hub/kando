@@ -4,6 +4,7 @@ import type { Board, Card, KandoState } from '../types';
 import { restoreCardVersion } from '../lib/boardState';
 import { formatFullTimestamp, formatTimestamp } from '../lib/date';
 import { MarkdownView } from './MarkdownView';
+import { CardGitHubLinks } from './CardGitHubLinks';
 
 interface CardHistorySectionProps {
   board: Board;
@@ -67,6 +68,7 @@ export function CardHistorySection({
         <p className="mt-2 text-[11px] leading-relaxed text-muted">
           Up to 20 versions are kept for each card.
         </p>
+        <CardGitHubLinks boardId={board.id} cardId={card.id} />
       </div>
     );
   }
@@ -187,6 +189,7 @@ export function CardHistorySection({
         Up to 20 versions are kept for each card. Restoring a version saves the current text as a new
         version, so you can undo it.
       </p>
+      <CardGitHubLinks boardId={board.id} cardId={card.id} />
     </div>
   );
 }

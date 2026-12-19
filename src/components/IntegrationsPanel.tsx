@@ -1,5 +1,6 @@
 import { IntegrationsWebhooks } from './IntegrationsWebhooks';
 import { IntegrationsSlack } from './IntegrationsSlack';
+import { IntegrationsGitHub } from './IntegrationsGitHub';
 
 /**
  * Workspace Admin → Integrations. Each integration is its own section so new
@@ -10,6 +11,7 @@ export function IntegrationsPanel() {
     <div className="space-y-4">
       <IntegrationsWebhooks />
       <IntegrationsSlack />
+      <IntegrationsGitHub />
     </div>
   );
 }
