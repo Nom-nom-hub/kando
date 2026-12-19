@@ -1,0 +1,28 @@
+name: Update docs updates feed for 1.2.6
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply updates feed patch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git apply .github/updates-126.patch
+          python3 -m json.tool docs/updates.json >/dev/null
+          git add docs/updates.json
+          git rm .github/workflows/docs-updates-126-tmp.yml .github/updates-126.patch
+          git commit -m "Update docs/updates.json for Kando 1.2.6"
+          git push origin HEAD:main
+          git log --oneline -5

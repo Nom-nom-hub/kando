@@ -1,0 +1,71 @@
+diff --git a/docs/updates.json b/docs/updates.json
+index ea1320e..4bbce82 100644
+--- a/docs/updates.json
++++ b/docs/updates.json
+@@ -1,6 +1,66 @@
+ {
+   "schemaVersion": 1,
+   "releases": [
++    {
++      "version": "1.2.6",
++      "date": "2026-12-19",
++      "title": "Integrations, CSV import and the full MCP tool set",
++      "summary": "Kando 1.2.6 adds six integrations: outbound webhooks, CSV import, Slack, GitHub card links, browser push notifications and OIDC/SSO sign-in. It also adds the full MCP tool set with 44 tools for AI agents, and fixes the CSV import confirmation wording.",
++      "changes": [
++        {
++          "heading": "Integrations",
++          "items": [
++            "Outbound webhooks send signed JSON POST requests when boards and cards change. Choose events such as card created, moved, updated, commented, assigned or due soon, and board created. Each request sends an X-Kando-Signature HMAC-SHA256 signature over the timestamp and body.",
++            "CSV import imports cards from Jira, Asana or Linear CSV exports into a new board, with column mapping, a preview and a row-level error report before anything is created.",
++            "Slack connects an incoming webhook to post board activity, such as new, moved, assigned, commented or due-soon cards. A /kando slash command creates a card from Slack.",
++            "GitHub links a repository to a board. Pull requests and commits that mention a card are shown on that card. Opening a pull request moves matching cards to a review list when one exists, and merging moves them to a done list.",
++            "Browser push notifications turn on Web Push with VAPID on each device for mentions, assignments and due-soon alerts.",
++            "OIDC / SSO lets self-hosted servers sign in with an OpenID Connect provider when the KANDO_OIDC_ settings are set."
++          ]
++        },
++        {
++          "heading": "MCP tools for agents",
++          "items": [
++            "The kando mcp server now has 44 tools for AI agents such as Claude Code, Codex, Cursor and Freebuff.",
++            "Agents can read workspace and member details, manage boards, lists, cards, labels, comments and checklists, search cards, and read your inbox and due cards.",
++            "Every tool uses the existing workspace token permissions and roles. Viewer tokens can read and search, but cannot make changes."
++          ]
++        },
++        {
++          "heading": "Fixes",
++          "items": [
++            "After a CSV import, the confirmation now says “from CSV” instead of “from Trello”. Trello imports still say “from Trello”."
++          ]
++        }
++      ],
++      "downloads": {
++        "windows-amd64": {
++          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.6/kando-1.2.6-windows-amd64.zip",
++          "sha256": "51fc1080e482a1332598acee7436fc1eefedf93e983798c1abf935d82df5bb67",
++          "size": 9299518
++        },
++        "linux-amd64": {
++          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.6/kando-1.2.6-linux-amd64.tar.gz",
++          "sha256": "e2f060ddfd4a792d9c963962c3fa1be8c86cb13d1c235caf991dd9f142ccff79",
++          "size": 9175568
++        },
++        "linux-arm64": {
++          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.6/kando-1.2.6-linux-arm64.tar.gz",
++          "sha256": "c0aa2b9f3db245af1de5ab40cf9ef1df4d651fe411beaaba9341618ccedbc30a",
++          "size": 8669402
++        },
++        "darwin-arm64": {
++          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.6/kando-1.2.6-macos-arm64.tar.gz",
++          "sha256": "079b2e8e85c68be3fcb046dbe8357cead98abe83781835249a97b351e476dcbd",
++          "size": 8906241
++        },
++        "darwin-amd64": {
++          "url": "https://github.com/Nom-nom-hub/kando/releases/download/v1.2.6/kando-1.2.6-macos-amd64.tar.gz",
++          "sha256": "1a64faaa54e928d7c39a03fbeb04f357eeb02f79ada1dfb18e8c31bde23e1ad7",
++          "size": 9267142
++        }
++      }
++    },
+     {
+       "version": "1.2.3",
+       "date": "2026-12-19",
