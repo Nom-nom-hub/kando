@@ -30,6 +30,7 @@ interface TrelloImportDialogProps {
     raw: TrelloBoard,
     options: TrelloImportOptions,
     onProgress: (done: number, total: number) => void,
+    source?: 'trello' | 'csv',
   ) => Promise<void>;
 }
 
