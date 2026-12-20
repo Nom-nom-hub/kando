@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { KandoState } from '../types';
 import { formatSize } from '../lib/attachments';
+import { isTeamServed } from '../lib/team';
 import {
   DEFAULT_TRELLO_IMPORT_OPTIONS,
   parseTrelloExport,
@@ -62,6 +63,7 @@ export function TrelloImportDialog({ workspace, onClose, onImport }: TrelloImpor
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [mode, setMode] = useState<'trello' | 'csv'>('trello');
+  const teamMode = isTeamServed();
 
   const activeWorkspace =
     workspace.workspaces.find((entry) => entry.id === workspace.activeWorkspaceId) ??
@@ -216,8 +218,9 @@ export function TrelloImportDialog({ workspace, onClose, onImport }: TrelloImpor
           ) : (
             <>
           <p className="text-sm leading-relaxed text-muted">
-            Move a Trello board into Kando in a few steps. Everything is read in this browser and
-            stays local.
+            {teamMode
+              ? 'Move a Trello board into Kando in a few steps. Everything is read in this browser, then added to your workspace.'
+              : 'Move a Trello board into Kando in a few steps. Everything is read in this browser and stays local.'}
           </p>
 
           <input
