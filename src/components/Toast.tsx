@@ -26,14 +26,14 @@ export function StatusChip({ toast, onDismiss }: ToastProps) {
       aria-label="Notification"
       aria-live="polite"
       data-status-chip
-      className="status-chip-fade pointer-events-none absolute right-4 top-1/2 z-40 inline-flex max-w-[min(360px,calc(100vw-2rem))] -translate-y-1/2 items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-[13px] font-bold text-ink-soft shadow-sm sm:right-6"
+      className="status-chip-fade pointer-events-none absolute right-4 top-[calc(env(safe-area-inset-top)+0.35rem)] z-40 inline-flex max-w-[min(360px,calc(100vw-2rem))] items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-[13px] font-bold text-ink-soft shadow-sm sm:right-6"
     >
       <span className="min-w-0 break-words">{toast.message}</span>
       {toast.actionLabel && toast.onAction ? (
         <button
           type="button"
           onClick={toast.onAction}
-          className="pointer-events-auto shrink-0 rounded-full px-2 py-0.5 text-[13px] font-bold text-ember-strong underline decoration-2 underline-offset-2 transition hover:bg-ember-soft"
+          className="pointer-events-auto inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-full px-2 py-0.5 text-[13px] font-bold leading-tight text-ember-strong underline decoration-2 underline-offset-2 transition hover:bg-ember-soft"
         >
           {toast.actionLabel}
         </button>

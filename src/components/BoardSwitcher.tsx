@@ -359,9 +359,8 @@ export function BoardSwitcher({
         <LayoutGrid size={14} aria-hidden="true" className="hidden shrink-0 text-ember-strong sm:block" />
         <span
           data-board-switcher-label
-          data-allow-ellipsis
           title={label}
-          className="line-clamp-2 min-w-0 flex-1 whitespace-normal break-words text-left leading-tight"
+          className="kando-chip-row min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-left leading-tight"
         >
           {label}
         </span>
