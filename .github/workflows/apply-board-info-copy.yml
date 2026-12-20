@@ -1,0 +1,32 @@
+name: Apply hosted board info copy fix
+on:
+  push:
+    paths:
+      - .github/workflows/apply-board-info-copy.yml
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Patch BoardView copy
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('src/components/BoardView.tsx')
+          s = p.read_text()
+          old = "                <p className=\"mt-2 text-[11.5px] leading-relaxed text-muted\">\n                  Visibility is stored locally for now. Sharing and public links arrive with the\n                  team server.\n                </p>"
+          new = "                <p className=\"mt-2 text-[11.5px] leading-relaxed text-muted\">\n                  {teamMode\n                    ? 'Visibility is saved with the board and enforced for your workspace roles.'\n                    : 'Visibility is stored locally for now. Sharing and public links arrive with the team server.'}\n                </p>"
+          print('old count', s.count(old))
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, new))
+          Path('.github/workflows/apply-board-info-copy.yml').unlink()
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/components/BoardView.tsx .github/workflows/apply-board-info-copy.yml
+          git commit -m "Make board info visibility note mode-aware"
+          git push
