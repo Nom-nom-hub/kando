@@ -493,7 +493,7 @@ export function HomeView({
               className="ml-auto hidden items-center gap-1.5 text-[11px] font-semibold text-muted sm:inline-flex"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-fern" aria-hidden="true" />
-              Saved locally
+              {teamMode ? 'Synced to your workspace' : 'Saved locally'}
             </span>
           </div>
         </div>

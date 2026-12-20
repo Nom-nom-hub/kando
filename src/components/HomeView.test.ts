@@ -30,6 +30,8 @@ describe('HomeView footer', () => {
     const html = renderHome(false);
     expect(html).toContain('Local-first. Your boards stay in this browser.');
     expect(html).not.toContain('Your boards sync to your workspace.');
+    expect(html).toContain('Saved locally');
+    expect(html).not.toContain('Synced to your workspace');
     expect(html).toContain('Kando · v1.2.6');
   });
 
@@ -37,6 +39,8 @@ describe('HomeView footer', () => {
     const html = renderHome(true);
     expect(html).toContain('Your boards sync to your workspace.');
     expect(html).not.toContain('Local-first. Your boards stay in this browser.');
+    expect(html).toContain('Synced to your workspace');
+    expect(html).not.toContain('Saved locally');
     expect(html).toContain('Kando · v1.2.6');
   });
 });
