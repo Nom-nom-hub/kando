@@ -1463,8 +1463,9 @@ export function BoardView({
                   {board.description || 'No description yet. Add one in board settings.'}
                 </p>
                 <p className="mt-2 text-[11.5px] leading-relaxed text-muted">
-                  Visibility is stored locally for now. Sharing and public links arrive with the
-                  team server.
+                  {teamMode
+                    ? 'Visibility is saved with the board and enforced for your workspace roles.'
+                    : 'Visibility is stored locally for now. Sharing and public links arrive with the team server.'}
                 </p>
               </div>
               <button
