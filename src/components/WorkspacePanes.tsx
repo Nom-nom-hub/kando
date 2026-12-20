@@ -127,13 +127,6 @@ function PaneSlot({ pane, open, active, closeArmed = false, onActivate, children
           >
             {children}
           </div>
-          {closeArmed ? (
-            <div
-              aria-hidden="true"
-              data-testid={`pane-close-overlay-${pane}`}
-              className="pointer-events-none absolute inset-0 z-20 bg-[#FBEDE7]/70 ring-2 ring-inset ring-[#C46A46]"
-            />
-          ) : null}
         </>
       ) : null}
     </div>

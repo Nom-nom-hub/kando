@@ -583,6 +583,28 @@ export function TeamAuthScreen({ initialMessage, onAuthed }: TeamAuthScreenProps
                   </button>
                 </form>
                 )}
+                {!forgot && effectiveMode !== 'signin' ? (
+                  <p
+                    data-testid="auth-terms"
+                    className="mt-4 text-center text-[12.5px] leading-relaxed text-muted"
+                  >
+                    By creating an account you agree to the{' '}
+                    <a
+                      href="/terms.html"
+                      className="font-bold text-ink underline decoration-ember/60 decoration-2 underline-offset-2 transition hover:text-ember-strong"
+                    >
+                      Terms
+                    </a>{' '}
+                    and{' '}
+                    <a
+                      href="/privacy.html"
+                      className="font-bold text-ink underline decoration-ember/60 decoration-2 underline-offset-2 transition hover:text-ember-strong"
+                    >
+                      Privacy Policy
+                    </a>
+                    .
+                  </p>
+                ) : null}
               </>
             )}
           </div>
